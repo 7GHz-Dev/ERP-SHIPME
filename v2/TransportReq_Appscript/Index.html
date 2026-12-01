@@ -1,0 +1,555 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<base target="_top">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แจ้งลากตู้สินค้า</title>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Thai:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#f4f6f5; --panel:#ffffff; --ink:#1d2421; --muted:#66716c; --line:#dde3e0;
+    --brand:#1f6f4a; --brand-ink:#fff; --brand-soft:#e3f1ea;
+    --ok:#1f7a4d; --ok-bg:#dcf2e5; --err:#b3261e; --err-bg:#fbe3e1;
+    --warn:#8a5a00; --warn-bg:#fdf0d2; --mute-bg:#eceeed; --info:#1a5fb4; --info-bg:#e2ecf9;
+    --mono:'IBM Plex Mono',ui-monospace,Menlo,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 'IBM Plex Sans Thai',system-ui,sans-serif}
+  header{display:flex;align-items:center;gap:16px;padding:12px 20px;background:var(--panel);border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+  header h1{font-size:17px;margin:0;font-weight:600}
+  header .sub{color:var(--muted);font-size:12px}
+  .tabs{display:flex;gap:4px;margin-left:auto}
+  .tab{border:0;background:transparent;padding:8px 14px;border-radius:8px;font:inherit;color:var(--muted);cursor:pointer}
+  .tab.on{background:var(--brand-soft);color:var(--brand);font-weight:600}
+  main{padding:16px 20px 90px}
+  .toolbar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-bottom:12px}
+  input[type=search],select{font:inherit;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--panel);color:var(--ink)}
+  input[type=search]{min-width:240px}
+  label.chk{display:flex;gap:6px;align-items:center;color:var(--muted);cursor:pointer}
+  .btn{font:inherit;border:1px solid var(--line);background:var(--panel);color:var(--ink);padding:7px 14px;border-radius:8px;cursor:pointer}
+  .btn:hover{border-color:#b9c3be}
+  .btn.primary{background:var(--brand);border-color:var(--brand);color:var(--brand-ink);font-weight:600}
+  .btn.danger{color:var(--err);border-color:#efc1bd}
+  .btn:disabled{opacity:.45;cursor:not-allowed}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:auto}
+  table{border-collapse:collapse;width:100%;min-width:900px}
+  th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:top}
+  th{position:sticky;top:0;background:#fafbfa;font-size:12px;color:var(--muted);font-weight:600;white-space:nowrap;z-index:1}
+  tr.sel td{background:#f0f8f3}
+  tr.done td{color:var(--muted)}
+  tbody tr:hover td{background:#f7faf8}
+  td.mono,.mono{font-family:var(--mono);font-size:12.5px}
+  .chips{display:flex;flex-wrap:wrap;gap:4px}
+  .chip{font-family:var(--mono);font-size:12px;padding:1px 7px;border-radius:999px;background:var(--mute-bg)}
+  .chip.bad{background:var(--err-bg);color:var(--err)}
+  .chip.prep{background:var(--info-bg);color:var(--info)}
+  .badge{display:inline-block;font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:999px;white-space:nowrap}
+  .b-ok{background:var(--ok-bg);color:var(--ok)} .b-err{background:var(--err-bg);color:var(--err)}
+  .b-warn{background:var(--warn-bg);color:var(--warn)} .b-mute{background:var(--mute-bg);color:var(--muted)}
+  .b-info{background:var(--info-bg);color:var(--info)}
+  .errs{color:var(--err);font-size:12px;margin-top:3px}
+  .actionbar{position:fixed;left:0;right:0;bottom:0;background:var(--panel);border-top:1px solid var(--line);padding:10px 20px;display:flex;gap:16px;align-items:center;z-index:6}
+  .actionbar .sum{color:var(--muted)} .actionbar b{color:var(--ink)}
+  .split{display:grid;grid-template-columns:340px 1fr;gap:16px;align-items:start}
+  .blist{display:flex;flex-direction:column;gap:8px}
+  .bitem{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:10px 12px;cursor:pointer}
+  .bitem.on{border-color:var(--brand);box-shadow:0 0 0 2px var(--brand-soft)}
+  .bitem .id{font-family:var(--mono);font-weight:500}
+  .bitem .meta{color:var(--muted);font-size:12px}
+  .sec{display:flex;align-items:center;gap:10px;margin:16px 0 8px}
+  .sec h3{margin:0;font-size:15px}
+  .sec .hint{color:var(--muted);font-size:12px}
+  .stats{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:6px}
+  .stat{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:8px 14px}
+  .stat .n{font-size:20px;font-weight:600} .stat .l{font-size:12px;color:var(--muted)}
+  pre.json{margin:0;font-family:var(--mono);font-size:11.5px;white-space:pre-wrap;max-width:420px;color:#33413a}
+  .modal-bg{position:fixed;inset:0;background:rgba(20,28,24,.45);display:none;align-items:flex-start;justify-content:center;z-index:20;overflow:auto;padding:30px 12px}
+  .modal-bg.show{display:flex}
+  .modal{background:var(--panel);border-radius:14px;width:min(1200px,100%);padding:18px 20px}
+  .modal h2{margin:0 0 4px;font-size:17px}
+  .modal .foot{display:flex;gap:10px;justify-content:flex-end;margin-top:16px}
+  .notice{padding:10px 12px;border-radius:8px;margin:10px 0}
+  .notice.err{background:var(--err-bg);color:var(--err)} .notice.warn{background:var(--warn-bg);color:var(--warn)}
+  .notice.ok{background:var(--ok-bg);color:var(--ok)}
+  .empty{padding:40px;text-align:center;color:var(--muted)}
+  .toast{position:fixed;right:20px;bottom:80px;background:#1d2421;color:#fff;padding:10px 14px;border-radius:8px;opacity:0;transition:opacity .2s;z-index:30}
+  .toast.show{opacity:1}
+  .loading{position:fixed;inset:0;background:rgba(255,255,255,.6);display:none;align-items:center;justify-content:center;z-index:40;font-weight:600}
+  .loading.show{display:flex}
+  .demo{background:var(--warn-bg);color:var(--warn);font-size:12px;padding:2px 8px;border-radius:6px}
+  @media (max-width:860px){.split{grid-template-columns:1fr} input[type=search]{min-width:0;flex:1}}
+</style>
+</head>
+<body>
+<header>
+  <div>
+    <h1>🚚 แจ้งลากตู้สินค้า</h1>
+    <div class="sub" id="srcInfo">กำลังโหลด…</div>
+  </div>
+  <span class="demo" id="demoTag" hidden>โหมดตัวอย่าง (ไม่ได้เชื่อม Sheet)</span>
+  <nav class="tabs">
+    <button class="tab on" data-tab="jobs">เลือกงาน</button>
+    <button class="tab" data-tab="batches">Batch / ตรวจข้อมูล</button>
+  </nav>
+</header>
+
+<main>
+  <!-- ===== TAB: JOBS ===== -->
+  <section id="tab-jobs">
+    <div class="toolbar">
+      <select id="fTransport"><option value="">วันที่ลาก: ทั้งหมด</option></select>
+      <select id="fPort"><option value="">PORT: ทั้งหมด</option></select>
+      <input type="search" id="fSearch" placeholder="ค้นหา B/L, เลขตู้, Shipper, เรือ…">
+      <label class="chk"><input type="checkbox" id="fHideDone" checked> ซ่อนงานที่เตรียมแล้ว</label>
+      <label class="chk"><input type="checkbox" id="fOnlySel"> แสดงเฉพาะที่เลือก</label>
+      <button class="btn primary" id="btnPasteBL" style="margin-left:auto">📋 วางรายการ B/L</button>
+      <button class="btn" id="btnReload">↻ โหลดใหม่</button>
+    </div>
+    <div class="card">
+      <table>
+        <thead><tr>
+          <th style="width:34px"><input type="checkbox" id="chkAll"></th>
+          <th>แถว</th><th>ETA</th><th>TRANSPORT</th><th>SHIPPER</th><th>CON</th>
+          <th>BILL OF LADING</th><th>CONTAINER NO.</th><th>SHIPLINE</th><th>VESSEL</th><th>PORT</th><th>สถานะ</th>
+        </tr></thead>
+        <tbody id="jobBody"></tbody>
+      </table>
+      <div class="empty" id="jobEmpty" hidden>ไม่มีงานตามเงื่อนไข</div>
+    </div>
+  </section>
+
+  <!-- ===== TAB: BATCHES ===== -->
+  <section id="tab-batches" hidden>
+    <div class="split">
+      <div>
+        <div class="toolbar"><b>รายการ Batch</b><button class="btn" id="btnReloadB" style="margin-left:auto">↻</button></div>
+        <div class="blist" id="batchList"></div>
+      </div>
+      <div id="batchDetail"><div class="empty">เลือก Batch ทางซ้ายเพื่อตรวจข้อมูล</div></div>
+    </div>
+  </section>
+</main>
+
+<div class="actionbar" id="actionbar">
+  <span class="sum">เลือก <b id="selJobs">0</b> ชุด · <b id="selConts">0</b> ตู้</span>
+  <button class="btn" id="btnClear">ล้างที่เลือก</button>
+  <button class="btn primary" id="btnPreview" style="margin-left:auto" disabled>ตรวจข้อมูลก่อนบันทึก →</button>
+</div>
+
+<div class="modal-bg" id="modal"><div class="modal" id="modalBody"></div></div>
+<div class="toast" id="toast"></div>
+<div class="loading" id="loading">กำลังทำงาน…</div>
+
+<script>
+/* ---------------- API bridge (google.script.run หรือโหมดตัวอย่าง) ---------------- */
+const IS_GAS = typeof google !== 'undefined' && google.script && google.script.run;
+function call(fn, ...args){
+  return new Promise((res, rej)=>{
+    if (!IS_GAS) { try { res(DEMO[fn](...args)); } catch(e){ rej(e); } return; }
+    google.script.run.withSuccessHandler(res).withFailureHandler(rej)[fn](...args);
+  });
+}
+
+/* ---------------- state ---------------- */
+let JOBS = [], SELECTED = new Set(), BATCHES = [], CUR_BATCH = null;
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+
+function busy(on){ $('#loading').classList.toggle('show', on); }
+function toast(msg){ const t=$('#toast'); t.textContent=msg; t.classList.add('show'); setTimeout(()=>t.classList.remove('show'),2600); }
+function fail(e){ busy(false); alert('เกิดข้อผิดพลาด: ' + (e && e.message || e)); }
+
+/* ---------------- tabs ---------------- */
+document.querySelectorAll('.tab').forEach(b=>b.onclick=()=>{
+  document.querySelectorAll('.tab').forEach(x=>x.classList.toggle('on', x===b));
+  const t=b.dataset.tab;
+  $('#tab-jobs').hidden = t!=='jobs';
+  $('#tab-batches').hidden = t!=='batches';
+  $('#actionbar').style.display = t==='jobs' ? 'flex' : 'none';
+  if (t==='batches') loadBatches();
+});
+
+/* ---------------- jobs ---------------- */
+async function loadJobs(){
+  busy(true);
+  try{
+    const r = await call('apiGetJobs');
+    JOBS = r.jobs;
+    const mp = r.mapping || {};
+    $('#srcInfo').innerHTML = 'ชีต: ' + esc(r.sheetName) + ' · ' + JOBS.length + ' รายการ' +
+      (mp.ETA ? ' · <span title="' + esc(Object.entries(mp).map(([k,v])=>k+'='+v).join(', ')) + '">อ่าน ETA จากคอลัมน์ <b>' + esc(mp.ETA) + '</b>, TRANSPORT จากคอลัมน์ <b>' + esc(mp.TRANSPORT) + '</b></span>' : '') +
+      (r.user ? ' · ' + esc(r.user) : '');
+    const keep = new Set([...SELECTED].filter(row => JOBS.some(j=>j.row===row)));
+    SELECTED = keep;
+    fillFilter('#fTransport', JOBS.map(j=>j.transport), 'วันที่ลาก');
+    fillFilter('#fPort', JOBS.map(j=>j.port), 'PORT');
+    renderJobs();
+  }catch(e){ fail(e); }
+  busy(false);
+}
+function fillFilter(sel, vals, label){
+  const el=$(sel), cur=el.value;
+  const uniq=[...new Set(vals.filter(Boolean))].sort((a,b)=>dkey(a)<dkey(b)?-1:1);
+  el.innerHTML = `<option value="">${label}: ทั้งหมด</option>` + uniq.map(v=>`<option>${esc(v)}</option>`).join('');
+  if (uniq.includes(cur)) el.value=cur;
+}
+const dkey = s => { const m=String(s).match(/^(\d{2})\/(\d{2})\/(\d{4})$/); return m ? m[3]+m[2]+m[1] : String(s); };
+const isDone = j => j.containers.length && j.containers.every(c=>j.prepared[c]);
+const isPartial = j => !isDone(j) && j.containers.some(c=>j.prepared[c]);
+
+function visibleJobs(){
+  const t=$('#fTransport').value, p=$('#fPort').value, q=$('#fSearch').value.trim().toUpperCase(), hide=$('#fHideDone').checked;
+  const onlySel=$('#fOnlySel').checked;
+  return JOBS.filter(j=>{
+    if (onlySel && !SELECTED.has(j.row)) return false;
+    if (t && j.transport!==t) return false;
+    if (p && j.port!==p) return false;
+    if (hide && isDone(j)) return false;
+    if (q){
+      const hay=[j.bl,j.shipper,j.vessel,j.shipline,j.port,...j.containers].join(' ').toUpperCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+function renderJobs(){
+  const list=visibleJobs();
+  $('#jobEmpty').hidden = list.length>0;
+  $('#jobBody').innerHTML = list.map(j=>{
+    const sel=SELECTED.has(j.row), done=isDone(j);
+    let st;
+    if (done) st='<span class="badge b-info">เตรียมแล้ว</span>';
+    else if (j.errors.length || j.invalid.length) st='<span class="badge b-err">ตรวจพบปัญหา</span>';
+    else if (isPartial(j)) st='<span class="badge b-warn">เตรียมบางตู้</span>';
+    else st='<span class="badge b-ok">พร้อม</span>';
+    const chips=j.containers.map(c=>{
+      const cls=j.invalid.includes(c)?'bad':(j.prepared[c]?'prep':'');
+      const tip=j.invalid.includes(c)?'check digit ไม่ถูกต้อง':(j.prepared[c]?'อยู่ใน '+j.prepared[c]:'');
+      return `<span class="chip ${cls}" title="${esc(tip)}">${esc(c)}</span>`;
+    }).join('');
+    const errs=j.errors.concat(j.invalid.map(c=>'เลขตู้ '+c+' ไม่ถูกต้อง'));
+    return `<tr class="${sel?'sel':''} ${done?'done':''}" data-row="${j.row}">
+      <td><input type="checkbox" class="rowchk" ${sel?'checked':''}></td>
+      <td class="mono">${j.row}</td><td>${esc(j.eta)}</td><td><b>${esc(j.transport)}</b></td>
+      <td>${esc(j.shipper)}</td><td>${j.conQty||''}</td>
+      <td class="mono"><b>${esc(j.bl)}</b></td>
+      <td><div class="chips">${chips}</div>${errs.length?`<div class="errs">${errs.map(esc).join('<br>')}</div>`:''}</td>
+      <td>${esc(j.shipline)}</td><td>${esc(j.vessel)}</td><td>${esc(j.port)}</td><td>${st}</td></tr>`;
+  }).join('');
+  const vis=list.map(j=>j.row);
+  $('#chkAll').checked = vis.length>0 && vis.every(r=>SELECTED.has(r));
+  updateSummary();
+}
+function updateSummary(){
+  const sel=JOBS.filter(j=>SELECTED.has(j.row));
+  $('#selJobs').textContent=sel.length;
+  $('#selConts').textContent=sel.reduce((n,j)=>n+j.containers.length,0);
+  $('#btnPreview').disabled = !sel.length;
+}
+$('#jobBody').addEventListener('click', e=>{
+  const tr=e.target.closest('tr'); if(!tr) return;
+  const row=Number(tr.dataset.row);
+  SELECTED.has(row)?SELECTED.delete(row):SELECTED.add(row);
+  renderJobs();
+});
+$('#chkAll').onchange = e=>{ visibleJobs().forEach(j=> e.target.checked?SELECTED.add(j.row):SELECTED.delete(j.row)); renderJobs(); };
+['#fTransport','#fPort','#fHideDone','#fOnlySel'].forEach(s=>$(s).onchange=renderJobs);
+
+/* ---------------- วางรายการ B/L เพื่อหางาน ---------------- */
+// "KG1222025-50716(ONEYTYOFM5201300)" -> ['KG1222025-50716(ONEYTYOFM5201300)','KG1222025-50716','ONEYTYOFM5201300']
+function blKeys(s){
+  const u=String(s||'').toUpperCase().replace(/\s+/g,'');
+  if (!u) return [];
+  const keys=[u];
+  const m=u.match(/^([^()]*)\(([^()]*)\)$/);
+  if (m){ if(m[1]) keys.push(m[1]); if(m[2]) keys.push(m[2]); }
+  return keys;
+}
+function matchBLs(text){
+  const inputs=[...new Set(String(text).split(/[\n\r,;\t]+/).map(s=>s.trim()).filter(Boolean))];
+  const full={}, part={};
+  JOBS.forEach(j=>{
+    const k=blKeys(j.bl); if(!k.length) return;
+    (full[k[0]]=full[k[0]]||[]).push(j);
+    k.slice(1).forEach(x=>(part[x]=part[x]||[]).push(j));
+  });
+  return inputs.map(bl=>{
+    const k=blKeys(bl);
+    let hits=full[k[0]]||[], how='ตรงทั้งหมด';
+    if (!hits.length){
+      const set=new Map();
+      k.forEach(x=>[...(full[x]||[]),...(part[x]||[])].forEach(j=>set.set(j.row,j)));
+      hits=[...set.values()]; how='ตรงบางส่วน';
+    }
+    return {bl, hits, how};
+  });
+}
+function openPasteBL(){
+  $('#modalBody').innerHTML=`
+    <h2>วางรายการ B/L เพื่อหางาน</h2>
+    <div class="sub" style="color:var(--muted)">วาง 1 B/L ต่อบรรทัด (คั่นด้วยจุลภาคก็ได้) — รองรับรูปแบบ KGxxxx(ONEY…) โดยจับคู่ได้ทั้งเลขนอกและในวงเล็บ</div>
+    <textarea id="blInput" style="width:100%;min-height:180px;margin-top:10px;font:13px var(--mono);padding:10px;border:1px solid var(--line);border-radius:8px" placeholder="KG1222025-50716(ONEYTYOFM5201300)&#10;ONEYNGOF35014300&#10;…">${esc(window.LAST_BL_INPUT||'')}</textarea>
+    <div class="foot" style="justify-content:flex-start"><button class="btn primary" id="btnMatch">ค้นหา</button>
+      <button class="btn" onclick="closeModal()" style="margin-left:auto">ปิด</button></div>
+    <div id="matchResult"></div>`;
+  $('#modal').classList.add('show');
+  $('#blInput').focus();
+  $('#btnMatch').onclick=runMatch;
+}
+function runMatch(){
+  const text=$('#blInput').value; window.LAST_BL_INPUT=text;
+  const res=matchBLs(text);
+  const pick=new Map();          // งานที่จะเลือก (พบ + ยังไม่ได้เตรียมครบ)
+  let nFound=0, nMissing=0, nMulti=0, nDone=0;
+  const rowsHtml=res.map(r=>{
+    let st;
+    if (!r.hits.length){ nMissing++; st='<span class="badge b-err">ไม่พบ</span>'; }
+    else {
+      nFound++;
+      if (r.hits.length>1){ nMulti++; }
+      const allDone=r.hits.every(isDone);
+      if (allDone){ nDone++; st='<span class="badge b-info">เตรียมแล้ว</span>'; }
+      else st = r.hits.length>1 ? `<span class="badge b-warn">พบ ${r.hits.length} แถว</span>` : '<span class="badge b-ok">พบ</span>';
+      r.hits.filter(j=>!isDone(j)).forEach(j=>pick.set(j.row,j));
+    }
+    const info=r.hits.map(j=>`แถว ${j.row} · ${esc(j.bl)} · ${esc(j.shipper)} · ${j.containers.length} ตู้ · ลาก ${esc(j.transport||'-')}${isDone(j)?' · <span style="color:var(--info)">'+esc(Object.values(j.prepared)[0])+'</span>':''}${(j.errors.length||j.invalid.length)?' · <span style="color:var(--err)">มีปัญหา</span>':''}`).join('<br>');
+    return `<tr><td class="mono">${esc(r.bl)}</td><td>${st}${r.hits.length&&r.how==='ตรงบางส่วน'?' <span class="badge b-mute">ตรงบางส่วน</span>':''}</td><td style="font-size:12.5px">${info||'—'}</td></tr>`;
+  }).join('');
+  const nConts=[...pick.values()].reduce((n,j)=>n+j.containers.length,0);
+  $('#matchResult').innerHTML=`
+    <div class="stats" style="margin-top:14px">${statBox(res.length,'B/L ที่วาง')}${statBox(nFound,'พบ')}${statBox(nMissing,'ไม่พบ')}${statBox(nDone,'เตรียมแล้ว')}${statBox(pick.size+' / '+nConts,'จะเลือก ชุด / ตู้')}</div>
+    ${nMissing?`<div class="notice err">ไม่พบ ${nMissing} รายการ — ตรวจเลข B/L หรือยังไม่ได้ลงในชีตหลัก <button class="btn" id="btnCopyMissing" style="margin-left:8px">คัดลอกรายการที่ไม่พบ</button></div>`:''}
+    ${nMulti?`<div class="notice warn">มี ${nMulti} B/L ที่พบมากกว่า 1 แถว — ตรวจให้แน่ใจก่อนบันทึก</div>`:''}
+    <div class="card"><table style="min-width:600px"><thead><tr><th>B/L ที่วาง</th><th>ผล</th><th>งานที่พบ</th></tr></thead><tbody>${rowsHtml}</tbody></table></div>
+    <div class="foot">
+      <label class="chk" style="margin-right:auto"><input type="checkbox" id="mReplace" checked> ล้างรายการที่เลือกไว้ก่อน</label>
+      <button class="btn primary" id="btnPick" ${pick.size?'':'disabled'}>เลือก ${pick.size} ชุด (${nConts} ตู้)</button>
+    </div>`;
+  if (nMissing) $('#btnCopyMissing').onclick=()=>{
+    const miss=res.filter(r=>!r.hits.length).map(r=>r.bl).join('\n');
+    navigator.clipboard.writeText(miss).then(()=>toast('คัดลอกแล้ว'),()=>alert(miss));
+  };
+  $('#btnPick').onclick=()=>{
+    if ($('#mReplace').checked) SELECTED.clear();
+    pick.forEach((_,row)=>SELECTED.add(row));
+    $('#fTransport').value=''; $('#fPort').value=''; $('#fSearch').value='';
+    $('#fOnlySel').checked=true;
+    closeModal(); renderJobs();
+    toast('เลือกแล้ว '+pick.size+' ชุด — กด "ตรวจข้อมูลก่อนบันทึก" เพื่อดูข้อมูล ERP');
+  };
+}
+$('#btnPasteBL').onclick=openPasteBL;
+$('#fSearch').oninput=renderJobs;
+$('#btnReload').onclick=loadJobs;
+$('#btnClear').onclick=()=>{ SELECTED.clear(); renderJobs(); };
+
+/* ---------------- preview & create batch ---------------- */
+$('#btnPreview').onclick = async ()=>{
+  busy(true);
+  try{
+    const rows=[...SELECTED];
+    const p=await call('apiPreview', rows);
+    busy(false);
+    showPreview(rows, p);
+  }catch(e){ fail(e); }
+};
+function statBox(n,l){ return `<div class="stat"><div class="n">${n}</div><div class="l">${l}</div></div>`; }
+function showPreview(rows, p){
+  const e1=p.erp1.filter(r=>r.STATUS==='ERROR').length, e2=p.erp2.filter(r=>r.STATUS==='ERROR').length;
+  $('#modalBody').innerHTML = `
+    <h2>ตรวจข้อมูลก่อนบันทึก</h2>
+    <div class="stats">${statBox(p.erp1.length,'ERP1 · รายชุด')}${statBox(p.erp2.length,'ERP2 · รายตู้')}${statBox(e1+' / '+e2,'ผิดพลาด ERP1 / ERP2')}</div>
+    ${p.duplicates.length?`<div class="notice warn">⚠️ มีตู้ที่เคยเตรียมแล้ว: ${p.duplicates.map(d=>esc(d.container)+' ('+esc(d.batchId)+')').join(', ')} — ถ้าบันทึกต่อ แถวเหล่านี้จะเป็นสถานะ ERROR</div>`:''}
+    ${(e1||e2)?'<div class="notice err">มีรายการที่ตรวจไม่ผ่าน (แถวสีแดง) — บันทึกได้แต่จะมีสถานะ ERROR และจะไม่ถูกส่งออก</div>':'<div class="notice ok">ข้อมูลผ่านการตรวจสอบทั้งหมด</div>'}
+    ${erp1Table(p.erp1,false)}
+    ${erp2Table(p.erp2,false)}
+    <div class="foot">
+      <button class="btn" onclick="closeModal()">กลับไปแก้ไข</button>
+      <button class="btn primary" id="btnConfirm">บันทึก Batch</button>
+    </div>`;
+  $('#modal').classList.add('show');
+  $('#btnConfirm').onclick = ()=>createBatch(rows, p.duplicates.length>0);
+}
+async function createBatch(rows, allowDup){
+  busy(true);
+  try{
+    const r=await call('apiCreateBatch', rows, allowDup);
+    busy(false);
+    if (r.needConfirm){ alert('มีตู้ซ้ำเพิ่มเติม กรุณาตรวจอีกครั้ง'); return; }
+    closeModal();
+    SELECTED.clear();
+    toast('บันทึกแล้ว ' + r.batchId + ' · ERP1 ' + r.erp1Count + ' / ERP2 ' + r.erp2Count);
+    await loadJobs();
+    CUR_BATCH=r.batchId;
+    document.querySelector('.tab[data-tab=batches]').click();
+  }catch(e){ fail(e); }
+}
+function closeModal(){ $('#modal').classList.remove('show'); }
+$('#modal').addEventListener('click', e=>{ if(e.target.id==='modal') closeModal(); });
+
+function stBadge(s){
+  const m={PENDING_REVIEW:'b-ok',ERROR:'b-err',CANCELLED:'b-mute',SENT:'b-info',MIXED:'b-warn'};
+  return `<span class="badge ${m[s]||'b-mute'}">${esc(s)}</span>`;
+}
+function valCell(v){ return v==='OK'?'<span class="badge b-ok">OK</span>':`<div class="errs">${esc(v).split(' | ').join('<br>')}</div>`; }
+function jsonCell(j,show){ if(!show) return ''; let t=j; try{t=JSON.stringify(JSON.parse(j),null,1);}catch(_){} return `<td><pre class="json">${esc(t)}</pre></td>`; }
+
+function erp1Table(rows, showJson){
+  return `<div class="sec"><h3>ERP1 — รายการละชุด</h3><span class="hint">1 แถว = 1 B/L</span></div>
+  <div class="card"><table><thead><tr><th>แถว</th><th>ETA</th><th>TRANSPORT</th><th>SHIPPER</th><th>B/L</th><th>ตู้</th><th>CON</th>
+  <th>SHIPLINE</th><th>VESSEL</th><th>VOYAGE</th><th>PORT</th><th>VALIDATION</th><th>STATUS</th>${showJson?'<th>PAYLOAD_JSON</th>':''}</tr></thead><tbody>
+  ${rows.map(r=>`<tr><td class="mono">${esc(r.SRC_ROW)}</td><td>${esc(r.ETA)}</td><td><b>${esc(r.TRANSPORT_DATE)}</b></td><td>${esc(r.SHIPPER)}</td>
+  <td class="mono"><b>${esc(r.BL_NO)}</b></td><td class="mono">${esc(r.CONTAINER_LIST)}</td><td>${esc(r.CONTAINER_COUNT)}${r.CON_QTY && String(r.CON_QTY)!==String(r.CONTAINER_COUNT)?' <span class="badge b-err">CON '+esc(r.CON_QTY)+'</span>':''}</td>
+  <td>${esc(r.SHIPLINE)}</td><td>${esc(r.VESSEL)}</td><td class="mono">${esc(r.VOYAGE)}</td><td>${esc(r.PORT)}</td>
+  <td>${valCell(r.VALIDATION)}</td><td>${stBadge(r.STATUS)}</td>${jsonCell(r.PAYLOAD_JSON,showJson)}</tr>`).join('')}
+  </tbody></table></div>`;
+}
+function erp2Table(rows, showJson){
+  return `<div class="sec"><h3>ERP2 — 1 รายการต่อ 1 ตู้</h3><span class="hint">1 แถว = 1 ตู้</span></div>
+  <div class="card"><table><thead><tr><th>แถว</th><th>B/L</th><th>CONTAINER</th><th>ลำดับ</th><th>ETA</th><th>TRANSPORT</th><th>SHIPPER</th>
+  <th>SHIPLINE</th><th>VESSEL</th><th>VOYAGE</th><th>PORT</th><th>VALIDATION</th><th>STATUS</th>${showJson?'<th>PAYLOAD_JSON</th>':''}</tr></thead><tbody>
+  ${rows.map(r=>`<tr><td class="mono">${esc(r.SRC_ROW)}</td><td class="mono">${esc(r.BL_NO)}</td><td class="mono"><b>${esc(r.CONTAINER_NO)}</b></td>
+  <td>${esc(r.CONTAINER_SEQ)}</td><td>${esc(r.ETA)}</td><td><b>${esc(r.TRANSPORT_DATE)}</b></td><td>${esc(r.SHIPPER)}</td><td>${esc(r.SHIPLINE)}</td>
+  <td>${esc(r.VESSEL)}</td><td class="mono">${esc(r.VOYAGE)}</td><td>${esc(r.PORT)}</td>
+  <td>${valCell(r.VALIDATION)}</td><td>${stBadge(r.STATUS)}</td>${jsonCell(r.PAYLOAD_JSON,showJson)}</tr>`).join('')}
+  </tbody></table></div>`;
+}
+
+/* ---------------- batches ---------------- */
+async function loadBatches(){
+  busy(true);
+  try{
+    BATCHES = await call('apiGetBatches');
+    renderBatchList();
+    if (CUR_BATCH && BATCHES.some(b=>b.batchId===CUR_BATCH)) await openBatch(CUR_BATCH);
+    else $('#batchDetail').innerHTML='<div class="empty">'+(BATCHES.length?'เลือก Batch ทางซ้ายเพื่อตรวจข้อมูล':'ยังไม่มี Batch')+'</div>';
+  }catch(e){ fail(e); }
+  busy(false);
+}
+function renderBatchList(){
+  $('#batchList').innerHTML = BATCHES.map(b=>`<div class="bitem ${b.batchId===CUR_BATCH?'on':''}" data-id="${esc(b.batchId)}">
+    <div style="display:flex;justify-content:space-between;gap:8px"><span class="id">${esc(b.batchId)}</span>${stBadge(b.status)}</div>
+    <div class="meta">${b.jobs} ชุด · ${b.containers} ตู้${b.errors?' · <span style="color:var(--err)">ผิดพลาด '+b.errors+'</span>':''}</div>
+    <div class="meta">ลาก ${esc(b.transportDates.join(', '))} · ${esc(b.createdAt)}</div></div>`).join('') || '<div class="empty">ยังไม่มี Batch</div>';
+  document.querySelectorAll('.bitem').forEach(el=>el.onclick=()=>openBatch(el.dataset.id));
+}
+let SHOW_JSON=false;
+async function openBatch(id){
+  CUR_BATCH=id; renderBatchList(); busy(true);
+  try{
+    const d=await call('apiGetBatchDetail', id);
+    const b=BATCHES.find(x=>x.batchId===id)||{};
+    const canCancel = d.erp1.some(r=>r.STATUS!=='CANCELLED' && r.STATUS!=='SENT');
+    const canSend = d.erp1.some(r=>r.STATUS==='PENDING_REVIEW');
+    $('#batchDetail').innerHTML = `
+      <div class="toolbar"><h2 class="mono" style="margin:0;font-size:17px">${esc(id)}</h2>${stBadge(b.status)}
+        <span class="sub" style="color:var(--muted)">${esc(b.createdBy||'')} · ${esc(b.createdAt||'')}</span>
+        <label class="chk" style="margin-left:auto"><input type="checkbox" id="tJson" ${SHOW_JSON?'checked':''}> แสดง PAYLOAD_JSON</label>
+        <button class="btn" id="btnCopy1">คัดลอก JSON ERP1</button>
+        <button class="btn" id="btnCopy2">คัดลอก JSON ERP2</button>
+        ${canSend?'<button class="btn primary" id="btnSend">📤 ส่งเข้า ERP SHIPME</button>':''}
+        ${canCancel?'<button class="btn danger" id="btnCancel">ยกเลิก Batch</button>':''}
+      </div>
+      <div class="stats">${statBox(d.erp1.length,'ERP1 · รายชุด')}${statBox(d.erp2.length,'ERP2 · รายตู้')}
+        ${statBox(d.erp1.filter(r=>r.STATUS==='ERROR').length+' / '+d.erp2.filter(r=>r.STATUS==='ERROR').length,'ผิดพลาด ERP1 / ERP2')}</div>
+      ${erp1Table(d.erp1,SHOW_JSON)}${erp2Table(d.erp2,SHOW_JSON)}`;
+    $('#tJson').onchange=e=>{SHOW_JSON=e.target.checked; openBatch(id);};
+    const copy=(rows)=>{ const arr=rows.filter(r=>r.STATUS==='PENDING_REVIEW').map(r=>JSON.parse(r.PAYLOAD_JSON));
+      navigator.clipboard.writeText(JSON.stringify(arr,null,2)).then(()=>toast('คัดลอก '+arr.length+' รายการ (เฉพาะ PENDING_REVIEW)'),()=>alert(JSON.stringify(arr,null,2))); };
+    $('#btnCopy1').onclick=()=>copy(d.erp1);
+    $('#btnCopy2').onclick=()=>copy(d.erp2);
+    if (canSend) $('#btnSend').onclick=async()=>{
+      const n=d.erp1.filter(r=>r.STATUS==='PENDING_REVIEW').length;
+      if(!confirm('ส่ง '+n+' B/L ของ '+id+' เข้า ERP SHIPME (เมนูแพลนงาน)?\nแถวที่ ERROR จะไม่ถูกส่ง')) return;
+      busy(true);
+      try{
+        const r=await call('apiSendToShipme', id);
+        busy(false);
+        let msg='ส่งเข้า ERP SHIPME แล้ว '+r.sent+' B/L (ใหม่ '+(r.created||0)+' · อัปเดต '+(r.updated||0)+')';
+        if(r.noShipping) msg+='\nยังไม่มีชิปปิ้งประจำท่า '+r.noShipping+' B/L — ไปตั้งที่ ERP: ตั้งค่าระบบ → ชิปปิ้งประจำท่า';
+        if(r.errors && r.errors.length) msg+='\n\nERP ไม่รับ:\n'+r.errors.map(e=>e.bl+' — '+e.error).join('\n');
+        if(r.message) msg=r.message;
+        alert(msg);
+        await loadBatches(); await openBatch(id);
+      }catch(e){ fail(e); }
+    };
+    if (canCancel) $('#btnCancel').onclick=async()=>{
+      if(!confirm('ยกเลิก '+id+' ? ตู้ใน Batch นี้จะกลับไปเลือกใหม่ได้')) return;
+      busy(true);
+      try{ const r=await call('apiCancelBatch', id); toast('ยกเลิกแล้ว '+r.cancelled+' แถว'); await loadJobs(); await loadBatches(); }catch(e){ fail(e); }
+    };
+  }catch(e){ fail(e); }
+  busy(false);
+}
+$('#btnReloadB').onclick=loadBatches;
+
+/* ---------------- DEMO (ใช้เมื่อเปิดไฟล์นอก Apps Script) ---------------- */
+const DEMO = (()=>{
+  if (IS_GAS) return null;
+  $('#demoTag').hidden=false;
+  const src=[
+    [5,'18/11/2026','28/11/2026','GMT BRIGHT',1,'AMP0572596A','TCNU4308126','CNC','CNC BANGKOK V.JTV0C0S89','KERRY'],
+    [6,'18/11/2026','28/11/2026','GMT BRIGHT',1,'AMP0572596B','UETU5511582','CNC','CNC BANGKOK V.JTV0C0S89','KERRY'],
+    [7,'23/11/2026','28/11/2026','ANISA TRADING',1,'KG1222026-73650(ONEYTYOGL3438600)','GCXU5433372','KNOT GLOBAL','MOL EARNEST V.0118W','C1C2'],
+    [8,'23/11/2026','28/11/2026','JAMIL CO. LTD.',1,'ONEYTYOGM9065900','ONEU5017872','ONE','MOL EARNEST V.0118W','C1C2'],
+    [9,'25/11/2026','28/11/2026','AA JAPAN(PVT)LTD',4,'AMP0571561','CMAU8476282,CMAU8632786,TCNU2408614,TLLU4327066','CNC','CNC SULAWESI V.JTV0E0S89','KERRY'],
+    [10,'27/11/2026','01/12/2026','DEMO ERROR CO.',2,'TESTBL001','TCNU4308127','CNC','CNC BANGKOK V.JTV0C0S89','KERRY'],
+    [11,'28/11/2026','02/12/2026','SIAM PARTS',1,'KG1222025-50462(COAU7264847880W)','TCLU7654320','KNOT GLOBAL','COSCO HONGKONG V.112S','C1C2'],
+    [12,'28/11/2026','02/12/2026','SIAM PARTS',1,'KG1222025-50716(ONEYTYOFM5201300)','ONEU1234566','KNOT GLOBAL','ONE OLYMPUS V.045W','C1C2'],
+    [13,'28/11/2026','02/12/2026','TOYO TRADING',1,'ONEYTYOFM5223700','BEAU3344558','ONE','ONE OLYMPUS V.045W','C1C2'],
+    [14,'29/11/2026','02/12/2026','NAGOYA AUTO',2,'ONEYNGOF35014300','CAIU6677881,TEMU9900117','ONE','ONE APUS V.067S','B1'],
+    [15,'29/11/2026','03/12/2026','EVER IMPORT',1,'EGLV022500177042','EGHU9012345','EVERGREEN','EVER LUCKY V.0812-031S','B4'],
+    [16,'29/11/2026','03/12/2026','EVER IMPORT',1,'EGLV022500190862','EITU5566777','EVERGREEN','EVER LUCKY V.0812-031S','B4'],
+    [17,'30/11/2026','03/12/2026','OOCL CUSTOMER',2,'OOLU2315365610','OOLU8877668,OOCU1122339','OOCL','OOCL TOKYO V.077S','A2'],
+    [18,'30/11/2026','03/12/2026','OOCL CUSTOMER',1,'OOLU2316617070','TGHU4455664','OOCL','OOCL TOKYO V.077S','A2'],
+    [19,'30/11/2026','04/12/2026','YM BUYER',1,'23690103300000408','YMLU7788990','YANG MING','YM WELLNESS V.110S','A0'],
+  ];
+  const E1=[], E2=[];
+  const valid=c=>{ if(!/^[A-Z]{3}[UJZ][0-9]{7}$/.test(c)) return false; const m={}; let v=10;
+    for(let i=0;i<26;i++){ if(v%11===0) v++; m[String.fromCharCode(65+i)]=v++; }
+    let s=0; for(let i=0;i<10;i++){ const ch=c[i]; s+=(/[A-Z]/.test(ch)?m[ch]:+ch)*2**i; } return (s%11)%10===+c[10]; };
+  const job=r=>({row:r[0],eta:r[1],transport:r[2],shipper:r[3],conQty:r[4],bl:r[5],containers:r[6].split(/[,\s]+/).filter(Boolean),shipline:r[7],vessel:r[8],port:r[9]});
+  const hist=()=>{ const h={}; E2.forEach(r=>{ if(r.STATUS!=='CANCELLED'&&r.STATUS!=='ERROR') h[r.BL_NO+'|'+r.CONTAINER_NO]=r.BATCH_ID; }); return h; };
+  const jobErr=j=>{ const e=[]; if(j.conQty&&j.conQty!==j.containers.length) e.push('CON='+j.conQty+' แต่พบเลขตู้ '+j.containers.length+' ตู้'); return e; };
+  const vv=s=>{ const m=s.match(/^(.*?)\s+V\.?\s*(\S+)$/); return m?[m[1],m[2]]:[s,'']; };
+  function build(rows,id){
+    const h=hist(), now=new Date().toLocaleString('en-GB'), a=[], b=[], dup=[], seen={};
+    src.filter(r=>rows.includes(r[0])).map(job).forEach(j=>{
+      const errs=jobErr(j), ce={}; const [vs,vy]=vv(j.vessel);
+      j.containers.forEach(c=>{ const e=[]; if(!valid(c)) e.push('เลขตู้ '+c+' รูปแบบ/check digit ไม่ถูกต้อง');
+        if(seen[c]) e.push('ตู้ '+c+' ซ้ำในชุดที่เลือก'); if(h[j.bl+'|'+c]){ e.push('ตู้ '+c+' เคยเตรียมแล้วใน '+h[j.bl+'|'+c]); dup.push({container:c,bl:j.bl,batchId:h[j.bl+'|'+c]}); }
+        seen[c]=1; ce[c]=e; });
+      const all=errs.concat(...j.containers.map(c=>ce[c]));
+      const com={batchId:id,blNo:j.bl,shipper:j.shipper,etaDate:j.eta,transportDate:j.transport,shipLine:j.shipline,vessel:vs,voyage:vy,port:j.port};
+      a.push({BATCH_ID:id,CREATED_AT:now,CREATED_BY:'demo@example.com',SRC_ROW:j.row,ETA:j.eta,TRANSPORT_DATE:j.transport,SHIPPER:j.shipper,CON_QTY:j.conQty,BL_NO:j.bl,
+        CONTAINER_LIST:j.containers.join(', '),CONTAINER_COUNT:j.containers.length,SHIPLINE:j.shipline,VESSEL:vs,VOYAGE:vy,PORT:j.port,
+        VALIDATION:all.length?all.join(' | '):'OK',STATUS:all.length?'ERROR':'PENDING_REVIEW',PAYLOAD_JSON:JSON.stringify({...com,containerQty:j.containers.length,containers:j.containers})});
+      j.containers.forEach((c,i)=>{ const e=errs.concat(ce[c]); const seq=(i+1)+'/'+j.containers.length;
+        b.push({BATCH_ID:id,CREATED_AT:now,SRC_ROW:j.row,BL_NO:j.bl,CONTAINER_NO:c,CONTAINER_SEQ:seq,ETA:j.eta,TRANSPORT_DATE:j.transport,SHIPPER:j.shipper,
+          SHIPLINE:j.shipline,VESSEL:vs,VOYAGE:vy,PORT:j.port,VALIDATION:e.length?e.join(' | '):'OK',STATUS:e.length?'ERROR':'PENDING_REVIEW',
+          PAYLOAD_JSON:JSON.stringify({...com,containerNo:c,containerSeq:seq})}); });
+    });
+    return {a,b,dup};
+  }
+  return {
+    apiGetJobs(){ const h=hist(); return {sheetName:'DEMO',user:'',mapping:{ETA:'C',TRANSPORT:'G'},jobs:src.map(job).map(j=>({...j,
+      invalid:j.containers.filter(c=>!valid(c)),errors:jobErr(j),
+      prepared:Object.fromEntries(j.containers.filter(c=>h[j.bl+'|'+c]).map(c=>[c,h[j.bl+'|'+c]]))}))}; },
+    apiPreview(rows){ const x=build(rows,'PREVIEW'); return {erp1:x.a,erp2:x.b,duplicates:x.dup}; },
+    apiCreateBatch(rows){ const id='HAUL-DEMO-'+String(Date.now()).slice(-6); const x=build(rows,id); E1.push(...x.a); E2.push(...x.b);
+      return {ok:true,batchId:id,erp1Count:x.a.length,erp2Count:x.b.length}; },
+    apiGetBatches(){ const m={}; E1.forEach(r=>{ const b=m[r.BATCH_ID]=m[r.BATCH_ID]||{batchId:r.BATCH_ID,createdAt:r.CREATED_AT,createdBy:r.CREATED_BY,jobs:0,containers:0,errors:0,statuses:{},td:new Set()};
+      b.jobs++; if(r.STATUS==='ERROR') b.errors++; b.statuses[r.STATUS]=1; b.td.add(r.TRANSPORT_DATE); });
+      E2.forEach(r=>m[r.BATCH_ID]&&m[r.BATCH_ID].containers++);
+      return Object.values(m).map(b=>{ const k=Object.keys(b.statuses); return {...b,transportDates:[...b.td],status:k.length===1?k[0]:(b.statuses.ERROR?'ERROR':'MIXED')}; }).reverse(); },
+    apiGetBatchDetail(id){ return {erp1:E1.filter(r=>r.BATCH_ID===id),erp2:E2.filter(r=>r.BATCH_ID===id)}; },
+    apiSendToShipme(id){ let n=0; [...E1,...E2].forEach(r=>{ if(r.BATCH_ID===id&&r.STATUS==='PENDING_REVIEW'){ r.STATUS='SENT'; if(r.CONTAINER_COUNT!=null) n++; } }); return {sent:n,created:n,updated:0,noShipping:0,errors:[]}; },
+    apiCancelBatch(id){ let n=0; [...E1,...E2].forEach(r=>{ if(r.BATCH_ID===id&&r.STATUS!=='SENT'&&r.STATUS!=='CANCELLED'){ r.STATUS='CANCELLED'; n++; } }); return {cancelled:n}; },
+  };
+})();
+
+loadJobs();
+</script>
+</body>
+</html>

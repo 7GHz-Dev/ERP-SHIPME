@@ -8,7 +8,8 @@
  *
  * ใช้ $, api, state, esc, toast, guard, errTH, XLSX จากสคริปต์หลักของ admin.html (เรียกตอนเปิดแท็บ)
  */
-var plan = { ready:false, date:'', data:null, rows:[], newJobs:[], assign:{}, shippers:[], dirty:false, driverFile:'', loading:false };
+var plan = { ready:false, date:'', data:null, rows:[], newJobs:[], assign:{}, shippers:[], dirty:false, driverFile:'', loading:false,
+             open:{}, rowOpt:{} };   // open = BL ที่กดขยายไว้ · rowOpt = ตำแหน่งแถวในกลุ่ม BL (ตอนวาดตาราง)
 
 var PL_ERR = {
   bad_date:'วันที่ไม่ถูกต้อง', plan_empty:'ยังไม่มีงานในแพลน', too_many_items:'งานในแพลนเกิน 400 แถว',
@@ -99,6 +100,7 @@ function plOpen(date){
     plan.loading=false;
     if(!guard(res)) return;
     if(!res.ok){ $('pl-body').innerHTML='<div class="err">'+esc(plErr(res.error))+'</div>'; return; }
+    if(plan.date!==res.date) plan.open={};
     plan.date=res.date; plan.data=res; plan.dirty=false; plan.driverFile=(res.plan&&res.plan.driverFile)||'';
     plan.shippers=res.shippers||[];
     plan.assign={};
@@ -175,16 +177,18 @@ function plShipperOptions(sel){
   return html;
 }
 
-function plRowHtml(row, i){
+function plRowHtml(row, i, opt){
+  opt = opt || plan.rowOpt[i] || {};
   var phoneOk = !!plSmsPhone(row.phone);
   var src = PL_SOURCE[row.source] || row.source || '—';
   var extra = row.source==='DRIVER FILE' || row.source==='MANUAL';
   var inp = function(f, cls, ph){ return '<input class="pl-in '+(cls||'')+'" data-f="'+f+'" value="'+esc(row[f])+'"'+(ph?' placeholder="'+esc(ph)+'"':'')+'>'; };
-  return '<tr data-i="'+i+'" class="'+(extra?'pl-extra':'')+(row.username?'':' pl-unassigned')+'">'+
-    '<td class="no">'+(i+1)+'</td>'+
+  return '<tr data-i="'+i+'"'+(opt.g?' data-pg="'+esc(opt.g)+'"':'')+' class="'+(extra?'pl-extra':'')+(row.username?'':' pl-unassigned')+
+      (opt.g?' pl-child'+(plan.open[opt.g]?'':' hidden'):'')+'">'+
+    '<td class="no">'+(opt.no!=null?opt.no:(i+1))+'</td>'+
     '<td><span class="pl-src'+(extra?' extra':'')+'" title="'+esc(row.source)+'">'+esc(src)+'</span></td>'+
-    '<td>'+inp('bl','mono','BL')+(row.customer?'<div class="pl-sub" title="'+esc(row.customer)+'">'+esc(row.customer)+'</div>':'')+
-      docBadges(plan.data && plan.data.docs, row.bl)+'</td>'+
+    '<td>'+inp('bl','mono','BL')+(!opt.g && row.customer?'<div class="pl-sub" title="'+esc(row.customer)+'">'+esc(row.customer)+'</div>':'')+
+      (opt.g?'':docBadges(plan.data && plan.data.docs, row.bl))+'</td>'+
     '<td>'+inp('containerNo','mono','เลขตู้')+'</td>'+
     '<td>'+inp('port','short','PORT')+'</td>'+
     '<td>'+inp('destination','short','ปลายทาง')+'</td>'+
@@ -199,6 +203,78 @@ function plRowHtml(row, i){
   '</tr>';
 }
 
+/* ---------- BL หลายตู้ = แถวเดียว (กดขยายดูรายตู้) ---------- */
+/** กลุ่มตาม BL ตามลำดับที่เจอ — แถวที่ไม่มี BL เป็นกลุ่มของตัวเอง */
+function plGroups(){
+  var out=[], at={};
+  plan.rows.forEach(function(r, i){
+    var k=plBlKey(r.bl) || ('#'+i);
+    if(at[k]==null){ at[k]=out.length; out.push({ key:k, idx:[] }); }
+    out[at[k]].idx.push(i);
+  });
+  return out;
+}
+function plUniq(list){ var o=[]; list.forEach(function(v){ v=String(v||'').trim(); if(v && o.indexOf(v)<0) o.push(v); }); return o; }
+function plCount(n, all){ return '<span class="'+(n<all?'pl-cnt bad':'pl-cnt ok')+'">'+n+'/'+all+'</span>'; }
+
+/** แถวสรุปของ BL — ชิปปิ้งเลือกทีเดียวทั้ง BL ได้ (แต่ละตู้ยังแก้แยกได้ตอนขยาย) */
+function plGroupHeadHtml(g, no){
+  var rows=g.idx.map(function(i){ return plan.rows[i]; }), first=rows[0], n=rows.length, open=!!plan.open[g.key];
+  var src=PL_SOURCE[first.source] || first.source || '—';
+  var users=plUniq(rows.map(function(r){ return String(r.username||'').toLowerCase(); }));
+  var common=users.length===1 && rows.every(function(r){ return r.username; }) ? users[0] : '';
+  var drivers=rows.filter(function(r){ return String(r.driverName||'').trim(); }).length;
+  var plates=rows.filter(function(r){ return String(r.plate||'').trim(); }).length;
+  var phones=rows.filter(function(r){ return plSmsPhone(r.phone); }).length;
+  var cnts=rows.map(function(r){ return r.containerNo; }).filter(Boolean);
+  var sms='';
+  if(plan.data && plan.data.plan){
+    var sent=0, opened=0;
+    rows.forEach(function(r){ var s=plSmsFor(r); if(s && s.status!=='failed'){ sent++; if(s.openedAt) opened++; } });
+    sms='<td class="pl-sms">'+(sent?'<span class="pl-tag">ส่ง '+sent+'/'+n+'</span>'+(opened?' <span class="pl-tag ok">เปิด '+opened+'</span>':''):'<span class="muted">—</span>')+'</td>';
+  }
+  return '<tr class="pl-grp'+(users.length?'':' pl-unassigned')+'" data-g="'+esc(g.key)+'">'+
+    '<td class="no">'+no+'</td>'+
+    '<td><span class="pl-src">'+esc(src)+'</span></td>'+
+    '<td><b class="mono">'+esc(first.bl)+'</b>'+(first.customer?'<div class="pl-sub" title="'+esc(first.customer)+'">'+esc(first.customer)+'</div>':'')+
+      docBadges(plan.data && plan.data.docs, first.bl)+'</td>'+
+    '<td><button class="pl-toggle" data-act="grp" data-g="'+esc(g.key)+'" aria-expanded="'+open+'">'+(open?'▾':'▸')+' '+n+' ตู้</button>'+
+      '<div class="pl-sub mono" title="'+esc(cnts.join(', '))+'">'+esc(cnts.slice(0,2).join(', '))+(cnts.length>2?' …':'')+'</div></td>'+
+    '<td>'+esc(plUniq(rows.map(function(r){ return r.port; })).join(', ')||'—')+'</td>'+
+    '<td>'+esc(plUniq(rows.map(function(r){ return r.destination; })).join(', '))+'</td>'+
+    '<td>คนขับ '+plCount(drivers, n)+'</td>'+
+    '<td>ทะเบียน '+plCount(plates, n)+'</td>'+
+    '<td>เบอร์ '+plCount(phones, n)+'</td>'+
+    '<td><select class="pl-gin" data-g="'+esc(g.key)+'" aria-label="ชิปปิ้งของทั้ง BL">'+
+      (common?'':'<option value="" selected>'+(users.length>1?'— หลายคน —':'— เลือกชิปปิ้ง —')+'</option>')+
+      plShipperOptions(common).replace('<option value="">— เลือกชิปปิ้ง —</option>', common?'<option value="">— เลือกชิปปิ้ง —</option>':'')+'</select>'+
+      (!users.length?'<div class="pl-sub bad">ยังไม่กำหนด</div>':(users.length>1?'<div class="pl-sub">แยกตามตู้ (กด ▸)</div>':''))+'</td>'+
+    sms+
+    '<td><button class="btn btn-ghost btn-sm" data-act="delgrp" data-g="'+esc(g.key)+'" title="ลบทั้ง BL ออกจากแพลน">✕</button></td>'+
+  '</tr>';
+}
+
+function plTbodyHtml(){
+  plan.rowOpt={};
+  return plGroups().map(function(g, n){
+    if(g.idx.length===1){ plan.rowOpt[g.idx[0]]={ no:n+1 }; return plRowHtml(plan.rows[g.idx[0]], g.idx[0]); }
+    return plGroupHeadHtml(g, n+1)+g.idx.map(function(i, k){
+      plan.rowOpt[i]={ no:(n+1)+'.'+(k+1), g:g.key };
+      return plRowHtml(plan.rows[i], i);
+    }).join('');
+  }).join('');
+}
+
+/** วาดแถวสรุปของ BL ใหม่หลังแก้ข้อมูลในแถวรายตู้ (ไม่วาดทั้งตาราง — ช่องที่กำลังพิมพ์ไม่หลุด) */
+function plRefreshGroupHead(key){
+  var tr=document.querySelector('#pl-body tr.pl-grp[data-g="'+(window.CSS&&CSS.escape?CSS.escape(key):key)+'"]'); if(!tr) return;
+  var gs=plGroups(), at=-1;
+  gs.forEach(function(g, n){ if(g.key===key) at=n; });
+  if(at<0) return;
+  var tmp=document.createElement('tbody'); tmp.innerHTML=plGroupHeadHtml(gs[at], at+1);
+  tr.parentNode.replaceChild(tmp.firstChild, tr);
+}
+
 function plSummaryHtml(){
   var per={}, unassigned=0, noPhone=0, noDriver=0;
   plan.rows.forEach(function(r){
@@ -209,7 +285,7 @@ function plSummaryHtml(){
   var chips=Object.keys(per).sort().map(function(u){ return '<span class="pl-chip">'+esc(plShipperName(u))+' <b>'+per[u]+'</b> ตู้</span>'; });
   if(unassigned) chips.push('<span class="pl-chip bad">ยังไม่กำหนดชิปปิ้ง <b>'+unassigned+'</b></span>');
   if(noPhone) chips.push('<span class="pl-chip warn">ไม่มีเบอร์มือถือ <b>'+noPhone+'</b></span>');
-  return '<div class="pl-summary"><span class="muted">ทั้งหมด <b>'+plan.rows.length+'</b> ตู้ •</span> '+chips.join(' ')+'</div>';
+  return '<div class="pl-summary"><span class="muted">ทั้งหมด <b>'+plGroups().length+'</b> BL · <b>'+plan.rows.length+'</b> ตู้ •</span> '+chips.join(' ')+'</div>';
 }
 
 function plStatusHtml(){
@@ -250,6 +326,11 @@ function plRender(){
   }
 
   html+='<div id="pl-summary-wrap">'+plSummaryHtml()+'</div>';
+  if(plGroups().some(function(g){ return g.idx.length>1; })){
+    html+='<div class="pl-grp-acts"><span class="muted">BL ที่มีหลายตู้แสดงแถวเดียว กด ▸ เพื่อดูรายตู้ (เลขตู้ · คนขับ · ทะเบียน · เบอร์)</span>'+
+      '<button class="btn btn-ghost btn-sm" data-act="expandall">ขยายทั้งหมด</button>'+
+      '<button class="btn btn-ghost btn-sm" data-act="collapseall">หุบทั้งหมด</button></div>';
+  }
 
   if(!plan.rows.length){
     html+='<div class="center-load muted">ไม่มีงานในตาราง MAESOT FREEZONE / TRANSIT ของวันที่ '+plDmy(plan.date)+
@@ -258,7 +339,7 @@ function plRender(){
     html+='<div class="tablewrap pl-wrap"><table class="inv-tbl pl-tbl"><thead><tr>'+
       '<th>#</th><th>ที่มา</th><th>BL</th><th>เลขตู้</th><th>PORT</th><th>ปลายทาง</th><th>ชื่อ พขร</th><th>ทะเบียน</th><th>โทรศัพท์</th><th>ชิปปิ้ง</th>'+
       (d.plan?'<th>SMS <button class="btn btn-ghost btn-sm" data-act="track" title="อัปเดตสถานะ SMS">↻</button></th>':'')+'<th></th>'+
-      '</tr></thead><tbody>'+plan.rows.map(plRowHtml).join('')+'</tbody></table></div>';
+      '</tr></thead><tbody>'+plTbodyHtml()+'</tbody></table></div>';
   }
 
   html+='<div class="pl-actions">'+
@@ -307,7 +388,15 @@ function plOnInput(e){
 }
 
 function plOnChange(e){
-  var el=e.target; if(!el.classList || !el.classList.contains('pl-in')) return;
+  var el=e.target;
+  if(el.classList && el.classList.contains('pl-gin')){
+    // ชิปปิ้งของทั้ง BL — ทุกตู้ในกลุ่ม
+    var key=el.getAttribute('data-g');
+    plGroups().forEach(function(g){ if(g.key!==key) return;
+      g.idx.forEach(function(i){ plan.rows[i].username=el.value; plan.rows[i].assignedBy=el.value?'manual':''; }); });
+    plMarkDirty(); plRender(); return;
+  }
+  if(!el.classList || !el.classList.contains('pl-in')) return;
   var tr=el.closest('tr[data-i]'); if(!tr) return;
   var i=+tr.getAttribute('data-i'), row=plan.rows[i]; if(!row) return;
   var f=el.getAttribute('data-f');
@@ -318,6 +407,7 @@ function plOnChange(e){
     var tmp=document.createElement('tbody'); tmp.innerHTML=plRowHtml(row,i);
     tr.parentNode.replaceChild(tmp.firstChild, tr);
   }
+  if(plan.rowOpt[i] && plan.rowOpt[i].g) plRefreshGroupHead(plan.rowOpt[i].g);
   plMarkDirty();
 }
 
@@ -342,6 +432,25 @@ function plOnClick(e){
   if(act==='reauto'){
     plan.rows.forEach(function(r){ if(r.assignedBy!=='manual') plAuto(r); });
     plan.dirty=true; plRender(); toast('เลือกชิปปิ้งตามท่าอีกครั้งแล้ว (แถวที่แก้เองไม่เปลี่ยน)'); return;
+  }
+  if(act==='grp'){
+    var key=b.getAttribute('data-g'), open=!plan.open[key];
+    if(open) plan.open[key]=1; else delete plan.open[key];
+    document.querySelectorAll('#pl-body tr[data-pg]').forEach(function(tr){ if(tr.getAttribute('data-pg')===key) tr.classList.toggle('hidden', !open); });
+    b.textContent=(open?'▾ ':'▸ ')+b.textContent.replace(/^[▸▾]\s*/,'');
+    b.setAttribute('aria-expanded', open);
+    return;
+  }
+  if(act==='expandall' || act==='collapseall'){
+    plan.open={};
+    if(act==='expandall') plGroups().forEach(function(g){ if(g.idx.length>1) plan.open[g.key]=1; });
+    plRender(); return;
+  }
+  if(act==='delgrp'){
+    var gk=b.getAttribute('data-g'), grp=plGroups().filter(function(g){ return g.key===gk; })[0];
+    if(!grp || !confirm('ลบ BL '+plan.rows[grp.idx[0]].bl+' ('+grp.idx.length+' ตู้) ออกจากแพลน?')) return;
+    grp.idx.slice().reverse().forEach(function(i){ plan.rows.splice(i,1); });
+    plan.dirty=true; plRender(); return;
   }
   if(act==='del'){
     var tr=b.closest('tr[data-i]'); var i=+tr.getAttribute('data-i');
