@@ -1,6 +1,6 @@
 import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { invoices, portAssignments, settlements, transportRecords, users } from '@/db/schema';
+import { invoices, jobPlanItems, portAssignments, settlements, transportRecords, users } from '@/db/schema';
 import { portKey } from './options';
 import type { ApiBody, ApiResult } from './types';
 import { id, nowIso, round2, safeJson } from './utils';
@@ -235,8 +235,99 @@ export async function systemRows(where: any) {
       orderForm: 0, overtime: r.overtime, sealFee: r.sealFee, prb: r.prb, prbService: r.prbService,
       inspectorFee: p.inspectorFee || 0, er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0,
       detention: r.detention, repairFee: r.repairFee, otherFee: 0, note: r.note, port: '', importPort: r.port, docSentDate: r.docSentDate,
-      shipping: who ? (who.code || who.name) : '', invoiceNo: invs.get(r.blKey) || '', driver: '', settled: false,
+      shipping: who ? (who.code || who.name) : '', username: String(r.username || ''), invoiceNo: invs.get(r.blKey) || '', driver: '', settled: false,
       source: r.source, sheet: monthTabName(r.transportDate.slice(0, 7)), system: true
     };
   });
+}
+
+// ---------------- ADMIN แก้ตารางขนส่ง (ตั้งแต่ ธ.ค. 69 = ตารางของระบบ) ----------------
+
+/** ช่องที่ ADMIN แก้ได้ (คอลัมน์ที่เก็บใน transport_records) — คอลัมน์ที่ดึงจากใบปิดบัญชี/ใบแจ้งหนี้แก้ไม่ได้ */
+const EDIT_MONEY = ['doFee', 'dem', 'extraMovement', 'storage', 'liftOn', 'liftOff', 'overtime', 'sealFee', 'prb',
+  'prbService', 'detention', 'repairFee'] as const;
+const EDIT_TEXT: Record<string, { col: 'customer' | 'vessel' | 'note' | 'port'; max: number }> = {
+  customer: { col: 'customer', max: 200 }, vessel: { col: 'vessel', max: 80 }, note: { col: 'note', max: 500 },
+  importPort: { col: 'port', max: 60 }
+};
+const cntNo = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * แก้ 1 ช่องของแถวในตารางขนส่งของระบบ: { id, field, value } — field = key ของคอลัมน์ในหน้าตาราง
+ *   เลข BL : เปลี่ยนเลข BL ในแพลนงานของวันนั้นตามด้วย (ไม่งั้นแถวหลุดจากตาราง — ตารางแสดงเฉพาะ BL ในแพลนที่ Confirm)
+ *   วันที่ TRANSPORT : ย้ายวัน — แสดงในตารางเมื่อ BL อยู่ในแพลนที่ Confirm ของวันใหม่ (คืน hidden = true ถ้ายังไม่อยู่)
+ *   CONTAINER NO. : เลขตู้คั่นด้วยขึ้นบรรทัด/จุลภาค/ช่องว่าง → จำนวนตู้ = จำนวนเลขตู้
+ *   ชิปปิ้ง : username ของชิปปิ้งที่ยังทำงานอยู่ หรือว่าง
+ */
+export async function updateTransportRecord(body: ApiBody, actor: { username: string }): Promise<ApiResult> {
+  const recId = text(body.id, 60), field = text(body.field, 40);
+  const [rec] = recId ? await db.select().from(transportRecords).where(eq(transportRecords.id, recId)).limit(1) : [];
+  if (!rec) return { ok: false, error: 'not_found' };
+  const raw = body.value;
+  const set: Partial<typeof transportRecords.$inferInsert> = {};
+  let newBl = '';
+
+  if ((EDIT_MONEY as readonly string[]).includes(field)) {
+    const s = String(raw ?? '').replace(/,/g, '').trim();
+    const n = s === '' ? 0 : Number(s);
+    if (!Number.isFinite(n) || Math.abs(n) > 1e9) return { ok: false, error: 'bad_number' };
+    (set as any)[field] = round2(n);
+  } else if (EDIT_TEXT[field]) {
+    set[EDIT_TEXT[field].col] = text(raw, EDIT_TEXT[field].max);
+  } else if (field === 'eta') {
+    const v = text(raw, 10);
+    if (v && !realDate(v)) return { ok: false, error: 'bad_date' };
+    set.eta = v;
+  } else if (field === 'transportDate') {
+    const v = text(raw, 10);
+    if (!realDate(v)) return { ok: false, error: 'bad_date' };
+    set.transportDate = v;
+  } else if (field === 'bl') {
+    newBl = text(raw, 120);
+    if (!blKeyOf(newBl)) return { ok: false, error: 'bl_required' };
+    set.bl = newBl; set.blKey = blKeyOf(newBl);
+  } else if (field === 'containerNo') {
+    const list = [...new Set(String(raw ?? '').split(/[\s,;]+/).map(cntNo).filter(Boolean))].slice(0, 200);
+    set.containersJson = JSON.stringify(list); set.quantity = list.length;
+  } else if (field === 'quantity') {
+    const n = Number(String(raw ?? '').trim() || 0);
+    if (!Number.isInteger(n) || n < 0 || n > 999) return { ok: false, error: 'bad_number' };
+    set.quantity = n;
+  } else if (field === 'shipping') {
+    const u = text(raw, 60);
+    if (u) {
+      const [sh] = await db.select({ username: users.username }).from(users)
+        .where(and(eq(users.username, u), eq(users.role, 'employee-shipping'), eq(users.active, true))).limit(1);
+      if (!sh) return { ok: false, error: 'unknown_shipper' };
+      set.username = String(sh.username);
+    } else set.username = '';
+  } else {
+    return { ok: false, error: 'field_not_editable' };
+  }
+
+  const key = set.blKey ?? rec.blKey, date = set.transportDate ?? rec.transportDate;
+  if (key !== rec.blKey || date !== rec.transportDate) {
+    const [dup] = await db.select({ id: transportRecords.id }).from(transportRecords)
+      .where(and(eq(transportRecords.blKey, key), eq(transportRecords.transportDate, date), ne(transportRecords.id, rec.id))).limit(1);
+    if (dup) return { ok: false, error: 'duplicate_bl' };
+  }
+  const at = nowIso();
+  await db.transaction(async (tx) => {
+    await tx.update(transportRecords).set({ ...set, updatedBy: actor.username, updatedAt: at }).where(eq(transportRecords.id, rec.id));
+    if (newBl && key !== rec.blKey) {
+      await tx.update(jobPlanItems).set({ bl: newBl, updatedAt: at }).where(and(
+        eq(jobPlanItems.inspectDate, rec.transportDate),
+        sql`upper(regexp_replace(${jobPlanItems.bl}, '\\s+', '', 'g')) = ${rec.blKey}`
+      ));
+    }
+  });
+  const [row] = await systemRows(eq(transportRecords.id, rec.id));
+  return { ok: true, row: row || null, hidden: !row };
+}
+
+/** ชิปปิ้งที่เลือกได้ในช่องชิปปิ้ง (ADMIN แก้ตาราง) */
+export async function editableShippers() {
+  const rows = await db.select({ username: users.username, name: users.name, code: users.shippingCode }).from(users)
+    .where(and(eq(users.role, 'employee-shipping'), eq(users.active, true))).orderBy(asc(users.username));
+  return rows.map((u) => ({ username: String(u.username), label: u.code || u.name || String(u.username) }));
 }

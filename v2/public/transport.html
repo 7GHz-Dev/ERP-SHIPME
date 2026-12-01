@@ -24,7 +24,7 @@
 <body>
 <header>
   <a id="back" href="/">← กลับ</a>
-  <div class="t"><b>ตารางขนส่ง</b><span id="who">ข้อมูลจากชีตงานขนส่ง (อ่านอย่างเดียว)</span></div>
+  <div class="t"><b>ตารางขนส่ง</b><span id="who">ตารางขนส่ง MAESOT FREEZONE / TRANSIT</span></div>
 </header>
 <main id="main"></main>
 <script src="/transport-table.js"></script>
@@ -40,7 +40,7 @@
     document.getElementById('main').innerHTML = '<div class="gate"><b>กรุณาเข้าสู่ระบบก่อน</b><div style="margin-top:6px;color:#64748b;font-size:14px">เปิดตารางขนส่งจากหน้าหลักหลังเข้าสู่ระบบ</div><a href="/">ไปหน้าเข้าสู่ระบบ</a></div>';
     return;
   }
-  if(sess.user && sess.user.name) document.getElementById('who').textContent = sess.user.name + ' • ข้อมูลจากชีตงานขนส่ง (อ่านอย่างเดียว)';
+  if(sess.user && sess.user.name) document.getElementById('who').textContent = sess.user.name + ' • ตารางขนส่ง MAESOT FREEZONE / TRANSIT';
   function api(payload){
     return fetch('/api', { method:'POST', headers:{ 'Content-Type':'application/json;charset=utf-8' }, body: JSON.stringify(payload) })
       .then(function(r){ return r.json(); });

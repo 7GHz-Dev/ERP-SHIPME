@@ -65,7 +65,9 @@ import { saveDataImage } from './storage';
 import { lookupTransport, transportDiagnostics } from './transport';
 import { pruneTransportSheets, syncTransportSheet, transportSyncStatus } from './transport-sync';
 import { TRANSPORT_VIEW_ROLES, transportTable } from './transport-table';
-import { deleteTransportRecord, importTransportRequest, transportRecordsDay } from './transport-records';
+import {
+  deleteTransportRecord, editableShippers, importTransportRequest, transportRecordsDay, updateTransportRecord
+} from './transport-records';
 import {
   checkInvoiceNumber, decideInvoice, getInvoice, invoiceConfig, invoicePreview, invoiceSources, listInvoices, updateInvoice,
   saveInvoice, saveInvoiceBatch
@@ -469,10 +471,17 @@ const handlers: Record<string, Handler> = {
     const session = await guard(body, ['admin', 'manager']);
     return session.error || transportSyncStatus();
   },
-  // ตารางขนส่ง (อ่านอย่างเดียว) — ทุก role ยกเว้นพาร์ทเนอร์คนขับ
+  // ตารางขนส่ง — ทุก role ยกเว้นพาร์ทเนอร์คนขับดูได้ · ADMIN แก้ได้ (เฉพาะตารางของระบบ ตั้งแต่ ธ.ค. 69)
   transportTable: async (body) => {
     const session = await guard(body, TRANSPORT_VIEW_ROLES);
-    return session.error || transportTable(body);
+    if (session.error) return session.error;
+    const res = await transportTable(body);
+    if (res.ok && session.user.role === 'admin') Object.assign(res, { canEdit: true, shippers: await editableShippers() });
+    return res;
+  },
+  updateTransportRecord: async (body) => {
+    const session = await guard(body, ['admin']);
+    return session.error || updateTransportRecord(body, session.user);
   },
   // Transport Request (ส่วน 1 ของตารางขนส่งของระบบ) — นำเข้าที่เมนูแพลนงาน
   importTransportRequest: async (body) => {

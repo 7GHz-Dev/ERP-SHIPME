@@ -1,5 +1,5 @@
 /**
- * ตารางขนส่ง (อ่านอย่างเดียว) — แสดงชีตงานขนส่งที่ sync เข้าระบบ (API transportTable)
+ * ตารางขนส่ง — ชีตงานขนส่งที่ sync เข้าระบบ (ก่อน ธ.ค. 69) + ตารางของระบบ (API transportTable)
  * ใช้ทั้งแท็บ "ตารางขนส่ง" ในหน้า admin และหน้า /transport (ลิงก์จากหน้าพนักงาน)
  *
  * TransportTable.mount(root, { api: function(payload) → Promise, token: string })
@@ -7,6 +7,8 @@
  * - กรองในเดือนนั้น: ช่องค้นหา + ชิปปิ้ง • ค้นทุกเดือน (BL / ตู้ / ชิปเปอร์ / คนรถ / หมายเหตุ ≥ 3 ตัวอักษร)
  * - รูปแบบตามแท็บ "สำเนาของ พฤศจิกายน69": 1 แถว = 1 BL เลขตู้เรียงในช่องเดียว สีหัวคอลัมน์ตามกลุ่ม
  * - ซ่อนคอลัมน์ที่ว่างทั้งคอลัมน์ได้ • แถวรวมท้ายตาราง • หัวตารางค้างตอนเลื่อน
+ * - ADMIN (เซิร์ฟเวอร์ส่ง canEdit มา): คลิกช่องของตารางระบบ (ตั้งแต่ ธ.ค. 69) เพื่อแก้ — API updateTransportRecord
+ *   คอลัมน์ที่ดึงจากใบปิดบัญชี/ใบแจ้งหนี้ และเดือนที่มาจากชีต แก้ไม่ได้
  */
 (function(global){
   'use strict';
@@ -48,6 +50,13 @@
     { k:'settled', h:'ปิดบัญชีแล้ว', t:'bool', g:B }
   ];
   var SOURCE_COL = { k:'_where', h:'ไฟล์ / เดือน', g:B };
+  // ช่องที่ ADMIN แก้ได้ (เก็บใน transport_records) → ชนิดช่องกรอก
+  var EDIT = { eta:'date', transportDate:'date', customer:'text', vessel:'text', bl:'text', containerNo:'area', quantity:'int',
+    doFee:'money', dem:'money', extraMovement:'money', storage:'money', liftOn:'money', liftOff:'money', overtime:'money',
+    sealFee:'money', prb:'money', prbService:'money', detention:'money', repairFee:'money', note:'area', importPort:'text', shipping:'ship' };
+  var EDIT_ERR = { bad_number:'ตัวเลขไม่ถูกต้อง', bad_date:'วันที่ไม่ถูกต้อง', bl_required:'ต้องมีเลข BL', duplicate_bl:'มี BL นี้ในวันนั้นอยู่แล้ว',
+    unknown_shipper:'ไม่พบชิปปิ้งคนนี้', forbidden:'เฉพาะ ADMIN แก้ได้', not_found:'ไม่พบแถวนี้ (อาจถูกลบไปแล้ว) — กดโหลดใหม่',
+    field_not_editable:'ช่องนี้แก้ไม่ได้' };
   var LINE = '#9aa3ad';
   var CSS = ''
     + '.tt{font-size:14px;color:#0f172a}'
@@ -79,6 +88,13 @@
     + '.tt tfoot td{position:sticky;bottom:0;background:#e3eaf4;font-weight:700;color:#1f3a5f;border-top:2px solid #333}'
     + '.tt-empty{padding:28px;text-align:center;color:#64748b}'
     + '.tt-where{font-size:12px;color:#475569}'
+    + '.tt td.ed{cursor:pointer}'
+    + '.tt td.ed:hover{box-shadow:inset 0 0 0 2px #3b82f6}'
+    + '.tt td.editing{padding:0;box-shadow:inset 0 0 0 2px #1d4ed8;background:#fff}'
+    + '.tt td.editing input,.tt td.editing textarea,.tt td.editing select{font:inherit;width:100%;min-width:120px;box-sizing:border-box;border:0;padding:6px 8px;background:#fff;outline:none}'
+    + '.tt td.editing textarea{min-height:90px;min-width:180px;resize:vertical}'
+    + '.tt td.saving{opacity:.5}'
+    + '.tt-msg{display:inline-block;margin-left:6px;font-weight:600}'
     + '@media (max-width:640px){.tt-wrap{max-height:calc(100vh - 290px)}.tt table{font-size:12.5px}}';
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -115,7 +131,7 @@
 
   function mount(root, opts){
     injectCss();
-    var st={ tabs:[], source:'', sheet:'', rows:[], q:'', searching:false, loading:false, hideEmpty:false, ship:'' };
+    var st={ tabs:[], source:'', sheet:'', rows:[], q:'', searching:false, loading:false, hideEmpty:false, ship:'', canEdit:false, shippers:[] };
     root.classList.add('tt');
     root.innerHTML = ''
       + '<div class="tt-bar"><div class="tt-seg" role="group" aria-label="ไฟล์"></div>'
@@ -142,6 +158,7 @@
           return;
         }
         st.tabs=res.tabs||[]; st.rows=res.rows||[];
+        st.canEdit=!!res.canEdit; st.shippers=res.shippers||[];
         if(res.q){ st.searching=true; st.q=res.q; st.truncated=!!res.truncated; }
         else { st.searching=false; st.q=''; st.source=res.source; st.sheet=res.sheet; st.system=!!res.system; }
         st.ship='';
@@ -190,7 +207,9 @@
           +(tab&&tab.from?' • วันที่ '+dmy(tab.from)+' – '+dmy(tab.to):'')
           +(st.system?' • <b style="color:#047857">ข้อมูลจากระบบ</b> (Transport Request + ใบปิดบัญชี + ใบแจ้งหนี้)':'')
           +(tab&&tab.syncedAt?(st.system?' • อัปเดตล่าสุด ':' • อัปเดตจากชีตล่าสุด ')+stamp(tab.syncedAt):'');
-      info(head);
+      if(st.canEdit && rows.some(function(r){ return r.system; }))
+        head+='<br>✏️ <b>ADMIN</b>: คลิกช่องเพื่อแก้ — Enter หรือคลิกที่อื่น = บันทึก • Esc ยกเลิก • เลขตู้/หมายเหตุ ขึ้นบรรทัดใหม่ได้ (Ctrl+Enter บันทึก) (ค่านายตรวจ / ER / น็อคตู้ / ยางเกิน / สำแดงเท็จ / เลขที่ใบแจ้งหนี้ ดึงอัตโนมัติ แก้ไม่ได้)';
+      info(head+'<span class="tt-msg"></span>');
       var back=$('.tt-back'); if(back) back.addEventListener('click',function(e){ e.preventDefault(); $('.tt-q').value=''; load({ source:st.source, sheet:st.sheet }); });
       if(!rows.length){
         $('.tt-wrap').innerHTML='<div class="tt-empty">'+(st.rows.length?'ไม่มีแถวที่ตรงกับตัวกรอง':'ไม่มีข้อมูล')+'</div>';
@@ -200,7 +219,15 @@
       var html='<table><thead><tr><th style="background:#e2e8f0;min-width:36px">#</th>'+cols.map(function(c){
         return '<th'+(c.hr?' class="hr"':'')+' style="background:'+c.g+'">'+esc(c.h)+'</th>';
       }).join('')+'</tr></thead><tbody>';
-      rows.forEach(function(r,i){ html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){ return cell(c,r); }).join('')+'</tr>'; });
+      rows.forEach(function(r,i){
+        var at=st.rows.indexOf(r), ed=st.canEdit && r.system;
+        html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){
+          var h=cell(c,r);
+          if(!ed || !EDIT[c.k]) return h;
+          var attr=' data-i="'+at+'" data-k="'+c.k+'" title="คลิกเพื่อแก้"';
+          return /^<td class="/.test(h) ? h.replace('<td class="', '<td'+attr+' class="ed ') : h.replace('<td', '<td'+attr+' class="ed"');
+        }).join('')+'</tr>';
+      });
       html+='</tbody><tfoot><tr><td></td>'+cols.map(function(c,i){
         if(c.k in totals) return '<td class="n">'+(c.t==='qty'?Math.round(totals[c.k]).toLocaleString('en-US'):money(totals[c.k]))+'</td>';
         return i===0?'<td>รวม '+rows.length+' BL</td>':'<td></td>';
@@ -208,7 +235,54 @@
       $('.tt-wrap').innerHTML=html;
     }
 
+    function msg(text, ok){
+      var m=$('.tt-msg'); if(!m) return;
+      m.style.color=ok?'#047857':'#b91c1c'; m.textContent=text ? ' • '+text : '';
+    }
+    // ---- ADMIN แก้ช่อง ----
+    function openEditor(td){
+      if(td.classList.contains('editing')) return;
+      var row=st.rows[+td.getAttribute('data-i')], k=td.getAttribute('data-k'), kind=EDIT[k];
+      if(!row || !kind) return;
+      var cur=k==='shipping' ? (row.username||'') : (k==='importPort' ? row.importPort : row[k]);
+      if(kind==='money'||kind==='int') cur=Number(cur)>0 ? String(cur) : '';
+      var html;
+      if(kind==='ship'){
+        html='<select><option value="">— ไม่ระบุ —</option>'+st.shippers.map(function(s){
+          return '<option value="'+esc(s.username)+'"'+(s.username.toLowerCase()===String(cur).toLowerCase()?' selected':'')+'>'+esc(s.label)+'</option>';
+        }).join('')+'</select>';
+      } else if(kind==='area') html='<textarea>'+esc(cur)+'</textarea>';
+      else html='<input type="'+(kind==='date'?'date':'text')+'"'+(kind==='money'||kind==='int'?' inputmode="decimal"':'')+' value="'+esc(cur)+'">';
+      td.classList.add('editing'); td.innerHTML=html;
+      var el=td.firstChild, done=false;
+      el.focus(); if(el.select && kind!=='date') el.select();
+      function finish(save){
+        if(done) return; done=true;
+        var v=el.value;
+        if(!save || String(v)===String(cur==null?'':cur)){ render(); return; }
+        td.classList.add('saving');
+        opts.api({ action:'updateTransportRecord', token:opts.token, id:row.id, field:k, value:v }).then(function(res){
+          if(!res || !res.ok){ render(); msg('บันทึกไม่สำเร็จ: '+(EDIT_ERR[res&&res.error]||(res&&res.error)||'ไม่ทราบสาเหตุ')); return; }
+          var i=st.rows.indexOf(row);
+          if(res.hidden){
+            if(i>=0) st.rows.splice(i,1);
+            render(); msg('บันทึกแล้ว — แถวนี้ย้ายออกจากตารางนี้ (จะแสดงเมื่อ BL อยู่ในแพลนที่ Confirm ของวันนั้น)', true);
+            return;
+          }
+          if(i>=0) st.rows[i]=Object.assign({}, row, res.row);
+          renderBar(); render(); msg('บันทึกแล้ว', true);
+        }).catch(function(){ render(); msg('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ยังไม่บันทึก'); });
+      }
+      el.addEventListener('keydown',function(e){
+        if(e.key==='Escape'){ e.preventDefault(); finish(false); }
+        else if(e.key==='Enter' && (kind!=='area' || e.ctrlKey || e.metaKey)){ e.preventDefault(); finish(true); }
+      });
+      el.addEventListener('blur',function(){ finish(true); });
+      if(kind==='ship') el.addEventListener('change',function(){ finish(true); });
+    }
     root.addEventListener('click',function(e){
+      var td=e.target.closest&&e.target.closest('td.ed');
+      if(td && st.canEdit){ openEditor(td); return; }
       var b=e.target.closest&&e.target.closest('.tt-seg button');
       if(b){ $('.tt-q').value=''; load({ source:b.getAttribute('data-s') }); }
     });
