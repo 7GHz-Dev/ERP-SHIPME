@@ -107,15 +107,19 @@ export function buildDoLines(entries: DoEntry[], vessels: Map<string, string>, f
   const unmatched: { date: string; bl: string; amount: number }[] = [];
   for (const e of entries) {
     if (e.date < from || e.date > to || !(e.amount > 0)) continue;
-    let vessel = vessels.get(blKey(e.bl)) || vessels.get(blBase(e.bl)) || '', byBl = false;
-    if (!vessel) {
-      vessel = WHT_DO_VESSELS.find((v) => v.blPattern?.test(blBase(e.bl)))?.label || '';
-      byBl = !!vessel;
+    let vessel = vessels.get(blKey(e.bl)) || vessels.get(blBase(e.bl)) || '', byBl = '';
+    // ไม่มี BL ในชีต หรือ VESSEL ในชีตไม่ใช่สายเรือที่ออกใบหัก (เช่น HQ ลงเป็นสายเรือแม่ ONE) → ดูจากรูปแบบเลข BL
+    if (!whtDoVessel(vessel)) {
+      const byPattern = WHT_DO_VESSELS.find((v) => v.blPattern?.test(blBase(e.bl)))?.label || '';
+      if (byPattern) {
+        byBl = vessel ? `ชีตงานขนส่งลง VESSEL ${vessel} — นับเป็น ${byPattern} ตามเลข BL` : 'ยังไม่มี BL ในชีตงานขนส่ง (ดูสายเรือจากเลข BL)';
+        vessel = byPattern;
+      }
     }
     if (!vessel) { unmatched.push({ date: e.date, bl: e.bl, amount: e.amount }); continue; }
     const label = whtDoVessel(vessel);
     if (!label) continue;
-    const extra = [e.note, /\+/.test(e.raw) ? `ยอดในชีต ${e.raw}` : '', byBl ? 'ยังไม่มี BL ในชีตงานขนส่ง (ดูสายเรือจากเลข BL)' : ''].filter(Boolean).join(' • ');
+    const extra = [e.note, /\+/.test(e.raw) ? `ยอดในชีต ${e.raw}` : '', byBl].filter(Boolean).join(' • ');
     const fixed = WHT_DO_FIXED[label];
     const fixedNote = fixed ? `ยอดคงที่ ฐาน ${fmt(fixed.base)} หัก ${fmt(fixed.wht)}` : '';
     const detail = [extra, fixedNote].filter(Boolean).join(' • ');

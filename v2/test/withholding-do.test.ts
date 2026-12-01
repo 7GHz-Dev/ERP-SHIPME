@@ -32,3 +32,18 @@ test('withholding page shows "-" for sheet amount and uses fixed base/withholdin
   assert.equal(ctx.whtSheetText(seal), '5,200.00');
   assert.equal(ctx.whtBase(seal), 5000);
 });
+
+test('HQ: house BL E######TH counts as HQ — not in transport sheet, or sheet lists the master line (ONE)', async () => {
+  const { buildDoLines, whtDoVessel } = await import('../src/lib/withholding');
+  assert.equal(whtDoVessel('HQ'), 'HQ');
+  const missing = buildDoLines([entry('E260970TH(ONEYRICGEH245800)', 9060)], new Map(), '2026-11-01', '2026-11-30');
+  assert.equal(missing.unmatched.length, 0);
+  assert.equal(missing.lines[0].vessel, 'HQ');
+  assert.equal(missing.lines[0].amount, 9060);
+  const asOne = buildDoLines([entry('E260970TH(ONEYRICGEH245800)', 9060)], new Map([['E260970TH(ONEYRICGEH245800)', 'ONE']]), '2026-11-01', '2026-11-30');
+  assert.equal(asOne.lines[0]?.vessel, 'HQ');
+  assert.match(asOne.lines[0].detail, /VESSEL ONE/);
+  // BL ทั่วไปของ ONE ยังไม่นับ
+  const plain = buildDoLines([entry('ONEYRICGEH245800', 9060)], new Map([['ONEYRICGEH245800', 'ONE']]), '2026-11-01', '2026-11-30');
+  assert.equal(plain.lines.length, 0);
+});
