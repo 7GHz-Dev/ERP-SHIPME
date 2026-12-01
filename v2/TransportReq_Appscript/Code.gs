@@ -237,6 +237,7 @@ function apiSendToShipme(batchId) {
       return {
         line: i + 1,
         transportDate: toYmd_(r.TRANSPORT_DATE),
+        eta: toYmd_(r.ETA),
         customer: String(r.SHIPPER || ''),
         quantity: Number(r.CONTAINER_COUNT) || 0,
         bl: String(r.BL_NO || ''),

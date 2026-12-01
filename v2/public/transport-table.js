@@ -14,9 +14,10 @@
   // g = สีกลุ่มหัวคอลัมน์ • hr = หัวคอลัมน์ตัวแดง • red = ตัวเลขสีแดง
   var B='#a4c2f4', Y='#ffd966', P='#ffc7ce', O='#ff9900';
   var COLS = [
+    { k:'eta', h:'ETA', t:'date', g:B },
     { k:'transportDate', h:'TRANSPORT', t:'date', g:B },
     { k:'customer', h:'ชิปเปอร์', t:'wrap', g:B },
-    { k:'vessel', h:'VESSEL', g:B },
+    { k:'vessel', h:'SHIPLINE', g:B },
     { k:'bl', h:'เลข BL', g:B },
     { k:'containerNo', h:'CONTAINER NO.', t:'stack', g:B },
     { k:'quantity', h:'จำนวนตู้', t:'qty', g:Y },
@@ -39,12 +40,11 @@
     { k:'detention', h:'ค่า Detention', t:'money', g:B },
     { k:'repairFee', h:'ค่าซ่อมตู้', t:'money', g:B },
     { k:'otherFee', h:'คชจ. อื่นๆ', t:'money', g:B },
-    { k:'note', h:'หมายเหตุ', t:'wide', g:B },
+    { k:'note', h:'หมายเหตุ', t:'star', g:B },
     { k:'port', h:'ท่าส่งออก', g:B },
-    { k:'docSentDate', h:'ส่งแม่สอด', t:'date', g:B },
+    { k:'importPort', h:'ท่านำเข้า', g:B },
     { k:'shipping', h:'ชิปปิ้ง', g:B },
     { k:'invoiceNo', h:'เลขที่ใบแจ้งหนี้', g:B },
-    { k:'driver', h:'รายชื่อคนรถ', g:B },
     { k:'settled', h:'ปิดบัญชีแล้ว', t:'bool', g:B }
   ];
   var SOURCE_COL = { k:'_where', h:'ไฟล์ / เดือน', g:B };
@@ -91,13 +91,16 @@
   function isEmpty(col, v){
     if(col.t==='money'||col.t==='qty') return !(Number(v)>0);
     if(col.t==='bool') return !v;
+    if(col.t==='star') return String(v||'').indexOf('*')<0;
     return !String(v==null?'':v).trim();
   }
   function cell(col, row){
     var v=row[col.k];
     if(col.k==='_where') return '<td class="tt-where">'+esc(row.source)+'<br>'+esc(row.sheet)+'</td>';
     if(col.t==='money') return '<td class="n'+(col.red?' red':'')+'">'+(Number(v)>0?money(v):'')+'</td>';
-    if(col.t==='qty') return '<td class="n">'+(Number(v)>0?money(v):'')+'</td>';
+    if(col.t==='qty') return '<td class="n">'+(Number(v)>0?Math.round(Number(v)).toLocaleString('en-US'):'')+'</td>';
+    // หมายเหตุ: แสดงแค่เครื่องหมาย * (นับใบหัก ณ ที่จ่าย) ไม่แสดงคำอธิบาย/ยอดที่แยกไปอยู่ในคอลัมน์ของตัวเองแล้ว
+    if(col.t==='star') return '<td>'+esc((String(v||'').match(/\*/g)||[]).join(''))+'</td>';
     if(col.t==='date') return '<td>'+esc(dmy(v))+'</td>';
     if(col.t==='bool') return '<td>'+(v?'✓':'')+'</td>';
     if(col.t==='stack') return '<td class="st">'+esc(v)+'</td>';
@@ -199,7 +202,7 @@
       }).join('')+'</tr></thead><tbody>';
       rows.forEach(function(r,i){ html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){ return cell(c,r); }).join('')+'</tr>'; });
       html+='</tbody><tfoot><tr><td></td>'+cols.map(function(c,i){
-        if(c.k in totals) return '<td class="n">'+money(totals[c.k])+'</td>';
+        if(c.k in totals) return '<td class="n">'+(c.t==='qty'?Math.round(totals[c.k]).toLocaleString('en-US'):money(totals[c.k]))+'</td>';
         return i===0?'<td>รวม '+rows.length+' BL</td>':'<td></td>';
       }).join('')+'</tr></tfoot></table>';
       $('.tt-wrap').innerHTML=html;

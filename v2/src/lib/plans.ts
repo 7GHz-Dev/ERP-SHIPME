@@ -125,7 +125,7 @@ async function transportRowsFor(date: string, shippers: Shipper[]) {
       if (seen.has(key)) continue;
       seen.add(key);
       out.push({
-        bl: r.bl, containerNo, port: r.port, customer: r.customer,
+        bl: r.bl, containerNo, port: r.port, customer: r.customer, eta: r.eta || '',
         source: r.source, sheetShipping: '', sheetUser: String(r.username || ''), sheetDriver: ''
       });
     }

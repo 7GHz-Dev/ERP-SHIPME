@@ -16,7 +16,7 @@ const splitContainers = (value: unknown) => [...new Set(String(value ?? '')
   .toUpperCase().split(/[\s,;/]+/).map((x) => x.replace(/[^A-Z0-9]/g, '')).filter((x) => x.length >= 4))];
 
 type ImportRow = {
-  transportDate: string; customer: string; quantity: number; bl: string; blKey: string;
+  transportDate: string; eta: string; customer: string; quantity: number; bl: string; blKey: string;
   containers: string[]; vessel: string; vesselName: string; port: string;
 };
 
@@ -31,6 +31,8 @@ export function cleanImport(input: unknown) {
     const given = Math.round(Number(r?.quantity) || 0);
     const row = {
       line: Number(r?.line) || i + 1, transportDate, customer: text(r?.customer, 200), bl, blKey: blKeyOf(bl),
+      // ETA (วันเรือเข้า) แสดงอย่างเดียว — ผิดรูปแบบ = เว้นว่าง ไม่ทำให้แถวตก
+      eta: realDate(text(r?.eta, 10)) ? text(r?.eta, 10) : '',
       containers, quantity: given > 0 ? given : containers.length,
       vessel: text(r?.vessel, 80), vesselName: text(r?.vesselName, 120), port: text(r?.port, 60)
     };

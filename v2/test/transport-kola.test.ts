@@ -86,3 +86,13 @@ test('docBadges shows ? when KOLA could not be asked, and links files', () => {
   assert.match(html, /✗ E-Office/);
   assert.equal(ctx.docBadges(docs, 'NOPE'), '');
 });
+
+test('cleanImport keeps a valid ETA and blanks a bad one without failing the row', () => {
+  const [ok, bad] = cleanImport([
+    { transportDate: '2026-12-03', eta: '2026-11-22', bl: 'AMP0571774', containers: 'CMAU5662684' },
+    { transportDate: '2026-12-03', eta: '22/11/2026', bl: 'AMP0574966', containers: 'CMAU7295485' }
+  ]);
+  assert.equal(ok.eta, '2026-11-22');
+  assert.equal(bad.eta, '');
+  assert.equal(bad.error, undefined);
+});

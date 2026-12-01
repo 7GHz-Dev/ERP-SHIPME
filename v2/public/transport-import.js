@@ -9,6 +9,7 @@
 var trState = { ready:false, rows:[], preview:null };
 
 var TR_HEADERS = [
+  { k:'eta', re:/^\s*ETA\b/i },                                 // วันเรือเข้า — เก็บไว้แสดงในแพลนงาน/ตารางขนส่ง
   { k:'transportDate', re:/^\s*(TRANSPORT|DATE|วันที่)/i },   // ไม่ใช้ ETA — วันที่ของงาน = วันลากตู้ (ผู้ใช้ยืนยัน 26 พ.ย. 69)
   { k:'customer', re:/SHIPPER|ชิปเปอร์/i },
   { k:'quantity', re:/^\s*(CON|CONT|QTY)\s*$|จำนวนตู้/i },
@@ -72,7 +73,8 @@ function trRowsFromTable(table){
   table.slice(headIdx+1).forEach(function(cells, i){
     var get=function(k){ return map[k]==null ? '' : String(cells[map[k]]==null?'':cells[map[k]]).trim(); };
     if(!get('bl') && !get('containers')) return;
-    out.push({ line:headIdx+2+i, transportDate:trDate(get('transportDate')), customer:get('customer'),
+    var eta=trDate(get('eta'));
+    out.push({ line:headIdx+2+i, transportDate:trDate(get('transportDate')), eta:/^\d{4}-\d{2}-\d{2}$/.test(eta)?eta:'', customer:get('customer'),
       quantity:get('quantity'), bl:get('bl'), containers:get('containers'), vessel:get('vessel'),
       vesselName:get('vesselName'), port:get('port') });
   });
@@ -177,9 +179,9 @@ var TR_STATUS={ 'new':'<span class="pill approved">ใหม่</span>', update:
 
 function trRenderPreview(list){
   $('tr-preview').innerHTML='<div class="tablewrap" style="margin-top:10px;max-height:60vh;overflow:auto"><table class="inv-tbl"><thead><tr>'
-    +'<th>แถว</th><th>สถานะ</th><th>TRANSPORT</th><th>ชิปเปอร์</th><th>BL</th><th>เลขตู้</th><th class="num">CON</th><th>สายเรือ</th><th>เรือ</th><th>ท่า</th><th>ชิปปิ้ง</th><th>หมายเหตุ</th></tr></thead><tbody>'
+    +'<th>แถว</th><th>สถานะ</th><th>ETA</th><th>TRANSPORT</th><th>ชิปเปอร์</th><th>BL</th><th>เลขตู้</th><th class="num">CON</th><th>สายเรือ</th><th>เรือ</th><th>ท่า</th><th>ชิปปิ้ง</th><th>หมายเหตุ</th></tr></thead><tbody>'
     +list.map(function(p){
-      return '<tr><td class="num">'+p.line+'</td><td>'+(TR_STATUS[p.status]||'')+'</td><td>'+trDmy(p.transportDate)+'</td><td>'+esc(p.customer)+'</td>'
+      return '<tr><td class="num">'+p.line+'</td><td>'+(TR_STATUS[p.status]||'')+'</td><td>'+(p.eta?trDmy(p.eta):'')+'</td><td>'+trDmy(p.transportDate)+'</td><td>'+esc(p.customer)+'</td>'
         +'<td class="mono">'+esc(p.bl)+'</td><td class="mono" style="white-space:pre-line;font-size:12px">'+esc((p.containers||[]).join('\n'))+'</td>'
         +'<td class="num">'+(p.quantity||'')+'</td><td>'+esc(p.vessel)+'</td><td style="font-size:12px">'+esc(p.vesselName)+'</td><td>'+esc(p.port)+'</td>'
         +'<td>'+(p.shipping?esc(p.shipping):(p.status==='error'?'':'<span style="color:#b45309">ไม่มีชิปปิ้งประจำท่า '+esc(p.port)+'</span>'))+'</td>'

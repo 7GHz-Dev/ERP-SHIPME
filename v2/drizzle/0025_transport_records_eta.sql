@@ -1,0 +1,1 @@
+ALTER TABLE "transport_records" ADD COLUMN "eta" text DEFAULT '' NOT NULL;

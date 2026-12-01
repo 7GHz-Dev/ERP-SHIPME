@@ -101,13 +101,13 @@ export function groupByBl(rows: Raw[]) {
     if (inOther > 0 && inOther <= (Number(row.otherFee) || 0) + 0.01) g.extrasInOther = round2(g.extrasInOther + inOther);
   }
   return out.map((g) => ({
-    id: g.id, transportDate: g.transportDate, customer: g.customer, vessel: g.vessel, bl: g.bl,
+    id: g.id, eta: '', transportDate: g.transportDate, customer: g.customer, vessel: g.vessel, bl: g.bl,
     containerNo: g.containers.join('\n'), quantity: g.containers.length || g.quantitySum,
     doFee: g.doFee, dem: g.dem, extraMovement: g.extraMovement, storage: g.storage, liftOn: g.liftOn, liftOff: g.liftOff,
     orderForm: g.orderForm, overtime: g.overtime, sealFee: g.sealFee, prb: g.prb, prbService: g.prbService,
     inspectorFee: g.inspectorFee, er: g.er, knock: g.knock, tire: g.tire, falseDecl: g.falseDecl,
     detention: g.detention, repairFee: g.repairFee, otherFee: round2(Math.max(0, g.otherFee - g.extrasInOther)),
-    note: g.notes.join(' // '), port: g.port, docSentDate: g.docSentDate, shipping: g.shipping, invoiceNo: g.invoiceNo,
+    note: g.notes.join(' // '), port: g.port, importPort: '', docSentDate: g.docSentDate, shipping: g.shipping, invoiceNo: g.invoiceNo,
     driver: g.driver, settled: g.settled, source: g.source, sheet: g.sheet
   }));
 }

@@ -76,7 +76,7 @@ export async function runTransportImport(input: unknown, opts: {
     const username = owners.get(`${r.transportDate.slice(0, 7).replace('-', '')}|${portKey(r.port)}`) || '';
     const who = labels.get(username.toLowerCase());
     return {
-      line: r.line, transportDate: r.transportDate, customer: r.customer, bl: r.bl, containers: r.containers,
+      line: r.line, transportDate: r.transportDate, eta: r.eta, customer: r.customer, bl: r.bl, containers: r.containers,
       quantity: r.quantity, vessel: r.vessel, vesselName: r.vesselName, port: r.port,
       username, shipping: who ? (who.code || who.name) : '',
       status: r.error ? 'error' : (existKey.has(`${r.blKey}|${r.transportDate}`) ? 'update' : 'new'), error: r.error || '', warning: r.warning || ''
@@ -94,6 +94,7 @@ export async function runTransportImport(input: unknown, opts: {
     for (const r of good) {
       const p = preview.find((x) => x.line === r.line)!;
       const part1 = {
+        eta: r.eta,
         source, customer: r.customer, vessel: r.vessel, vesselName: r.vesselName, bl: r.bl,
         containersJson: JSON.stringify(r.containers), quantity: r.quantity, port: r.port, username: p.username,
         importedFrom: opts.importedFrom, updatedBy: opts.actor, updatedAt: at
@@ -138,6 +139,17 @@ const THAI_MONTHS = ['มกราคม', 'กุมภาพันธ์', '�
 export const monthTabName = (month: string) => THAI_MONTHS[Number(month.slice(5, 7)) - 1] + String(Number(month.slice(0, 4)) + 543).slice(2);
 
 /** แท็บรายเดือนของตารางระบบ */
+/**
+ * ตารางขนส่งแสดงเฉพาะ BL ที่อยู่ในแพลนงานของวันนั้นที่ Confirm แล้ว (ผู้ใช้กำหนด 1 ธ.ค. 69)
+ * งานจากสคริปต์แจ้งลากตู้/ERP-KOLA รออยู่ที่แพลนงานก่อน · BL ที่ลบออกจากแพลนไม่ขึ้น · ยกเลิก Confirm = หายจากตาราง
+ * แถวที่ MAY ส่งจาก ERP-KOLA (source = KOLA) นับเป็นส่งแล้วโดยไม่ต้อง Confirm (เหมือนหน้างานปล่อย)
+ */
+const inConfirmedPlan = sql`exists (
+  select 1 from job_plan_items i join job_plans p on p.inspect_date = i.inspect_date
+  where i.inspect_date = ${transportRecords.transportDate}
+    and upper(regexp_replace(i.bl, '\\s+', '', 'g')) = ${transportRecords.blKey}
+    and (p.status = 'confirmed' or i.source = 'KOLA'))`;
+
 export async function systemTabs() {
   return db.select({
     source: transportRecords.source,
@@ -146,7 +158,7 @@ export async function systemTabs() {
     from: sql<string>`min(${transportRecords.transportDate})`,
     to: sql<string>`max(${transportRecords.transportDate})`,
     syncedAt: sql<string>`max(${transportRecords.updatedAt})`
-  }).from(transportRecords)
+  }).from(transportRecords).where(inConfirmedPlan)
     .groupBy(transportRecords.source, sql`substr(${transportRecords.transportDate}, 1, 7)`);
 }
 
@@ -207,7 +219,7 @@ async function invoiceNumbers(keys: string[]) {
 
 /** แถวของตารางระบบในรูปแบบเดียวกับตารางขนส่ง (transport-table.ts groupByBl) */
 export async function systemRows(where: any) {
-  const recs = await db.select().from(transportRecords).where(where)
+  const recs = await db.select().from(transportRecords).where(and(where, inConfirmedPlan))
     .orderBy(asc(transportRecords.transportDate), asc(transportRecords.createdAt), asc(transportRecords.bl)).limit(5000);
   const [parts, invs, labels] = await Promise.all([
     settlementParts(recs), invoiceNumbers([...new Set(recs.map((r) => r.blKey))]), shipperLabels()
@@ -217,12 +229,12 @@ export async function systemRows(where: any) {
     const who = labels.get(String(r.username).toLowerCase());
     const containers = safeJson<string[]>(r.containersJson, []);
     return {
-      id: r.id, transportDate: r.transportDate, customer: r.customer, vessel: r.vessel, bl: r.bl,
+      id: r.id, eta: r.eta, transportDate: r.transportDate, customer: r.customer, vessel: r.vessel, bl: r.bl,
       containerNo: containers.join('\n'), quantity: r.quantity || containers.length,
       doFee: r.doFee, dem: r.dem, extraMovement: r.extraMovement, storage: r.storage, liftOn: r.liftOn, liftOff: r.liftOff,
       orderForm: 0, overtime: r.overtime, sealFee: r.sealFee, prb: r.prb, prbService: r.prbService,
       inspectorFee: p.inspectorFee || 0, er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0,
-      detention: r.detention, repairFee: r.repairFee, otherFee: 0, note: r.note, port: r.port, docSentDate: r.docSentDate,
+      detention: r.detention, repairFee: r.repairFee, otherFee: 0, note: r.note, port: '', importPort: r.port, docSentDate: r.docSentDate,
       shipping: who ? (who.code || who.name) : '', invoiceNo: invs.get(r.blKey) || '', driver: '', settled: false,
       source: r.source, sheet: monthTabName(r.transportDate.slice(0, 7)), system: true
     };

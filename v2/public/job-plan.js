@@ -111,7 +111,7 @@ function plOpen(date){
 }
 
 function plJobToRow(job){
-  return { id:null, bl:job.bl||'', containerNo:job.containerNo||'', port:job.port||'', destination:'', customer:job.customer||'',
+  return { id:null, bl:job.bl||'', containerNo:job.containerNo||'', port:job.port||'', destination:'', customer:job.customer||'', eta:job.eta||'',
            source:job.source||'', sheetShipping:job.sheetShipping||'', sheetUser:job.sheetUser||'',
            driverName:job.sheetDriver||'', plate:'', phone:'', username:'', assignedBy:'' };
 }
@@ -126,7 +126,8 @@ function plBuildRows(res){
     plan.rows=res.items.map(function(it){
       var job=byCnt[plCntKey(it.containerNo)];
       seen[plCntKey(it.containerNo)||('#'+it.id)]=1;
-      return { id:it.id, bl:it.bl, containerNo:it.containerNo, port:it.port, destination:it.destination, customer:it.customer,
+      // ETA ไม่ได้เก็บในแพลน — เอาจากงานในตารางขนส่งของตู้เดียวกัน
+      return { id:it.id, bl:it.bl, containerNo:it.containerNo, port:it.port, destination:it.destination, customer:it.customer, eta:job?job.eta||'':'',
                source:it.source, sheetShipping:it.sheetShipping, sheetUser:job?job.sheetUser:'',
                driverName:it.driverName, plate:it.plate, phone:it.phone, username:it.username, assignedBy:it.assignedBy };
     });
@@ -187,6 +188,7 @@ function plRowHtml(row, i, opt){
       (opt.g?' pl-child'+(plan.open[opt.g]?'':' hidden'):'')+'">'+
     '<td class="no">'+(opt.no!=null?opt.no:(i+1))+'</td>'+
     '<td><span class="pl-src'+(extra?' extra':'')+'" title="'+esc(row.source)+'">'+esc(src)+'</span></td>'+
+    '<td class="pl-eta">'+(row.eta?esc(plDmy(row.eta)):'<span class="muted">—</span>')+'</td>'+
     '<td>'+inp('bl','mono','BL')+(!opt.g && row.customer?'<div class="pl-sub" title="'+esc(row.customer)+'">'+esc(row.customer)+'</div>':'')+
       (opt.g?'':docBadges(plan.data && plan.data.docs, row.bl))+'</td>'+
     '<td>'+inp('containerNo','mono','เลขตู้')+'</td>'+
@@ -236,6 +238,7 @@ function plGroupHeadHtml(g, no){
   return '<tr class="pl-grp'+(users.length?'':' pl-unassigned')+'" data-g="'+esc(g.key)+'">'+
     '<td class="no">'+no+'</td>'+
     '<td><span class="pl-src">'+esc(src)+'</span></td>'+
+    '<td class="pl-eta">'+(plUniq(rows.map(function(r){ return r.eta; })).map(plDmy).join(', ')||'<span class="muted">—</span>')+'</td>'+
     '<td><b class="mono">'+esc(first.bl)+'</b>'+(first.customer?'<div class="pl-sub" title="'+esc(first.customer)+'">'+esc(first.customer)+'</div>':'')+
       docBadges(plan.data && plan.data.docs, first.bl)+'</td>'+
     '<td><button class="pl-toggle" data-act="grp" data-g="'+esc(g.key)+'" aria-expanded="'+open+'">'+(open?'▾':'▸')+' '+n+' ตู้</button>'+
@@ -257,7 +260,8 @@ function plGroupHeadHtml(g, no){
 function plTbodyHtml(){
   plan.rowOpt={};
   return plGroups().map(function(g, n){
-    if(g.idx.length===1){ plan.rowOpt[g.idx[0]]={ no:n+1 }; return plRowHtml(plan.rows[g.idx[0]], g.idx[0]); }
+    // ทุก BL หุบเป็นแถวเดียว (รวม BL ตู้เดียว) — แถวที่ยังไม่มี BL (เพิ่มเอง) แสดงตรง ๆ ให้กรอกได้
+    if(g.key.charAt(0)==='#'){ plan.rowOpt[g.idx[0]]={ no:n+1 }; return plRowHtml(plan.rows[g.idx[0]], g.idx[0]); }
     return plGroupHeadHtml(g, n+1)+g.idx.map(function(i, k){
       plan.rowOpt[i]={ no:(n+1)+'.'+(k+1), g:g.key };
       return plRowHtml(plan.rows[i], i);
@@ -326,8 +330,8 @@ function plRender(){
   }
 
   html+='<div id="pl-summary-wrap">'+plSummaryHtml()+'</div>';
-  if(plGroups().some(function(g){ return g.idx.length>1; })){
-    html+='<div class="pl-grp-acts"><span class="muted">BL ที่มีหลายตู้แสดงแถวเดียว กด ▸ เพื่อดูรายตู้ (เลขตู้ · คนขับ · ทะเบียน · เบอร์)</span>'+
+  if(plGroups().some(function(g){ return g.key.charAt(0)!=='#'; })){
+    html+='<div class="pl-grp-acts"><span class="muted">BL ละแถว กด ▸ เพื่อดูรายตู้ (เลขตู้ · คนขับ · ทะเบียน · เบอร์)</span>'+
       '<button class="btn btn-ghost btn-sm" data-act="expandall">ขยายทั้งหมด</button>'+
       '<button class="btn btn-ghost btn-sm" data-act="collapseall">หุบทั้งหมด</button></div>';
   }
@@ -337,7 +341,7 @@ function plRender(){
       ' — อัปไฟล์คนขับรถเพื่อเพิ่มงานจากไฟล์ หรือกด “＋ เพิ่มแถว”</div>';
   } else {
     html+='<div class="tablewrap pl-wrap"><table class="inv-tbl pl-tbl"><thead><tr>'+
-      '<th>#</th><th>ที่มา</th><th>BL</th><th>เลขตู้</th><th>PORT</th><th>ปลายทาง</th><th>ชื่อ พขร</th><th>ทะเบียน</th><th>โทรศัพท์</th><th>ชิปปิ้ง</th>'+
+      '<th>#</th><th>ที่มา</th><th>ETA</th><th>BL</th><th>เลขตู้</th><th>PORT</th><th>ปลายทาง</th><th>ชื่อ พขร</th><th>ทะเบียน</th><th>โทรศัพท์</th><th>ชิปปิ้ง</th>'+
       (d.plan?'<th>SMS <button class="btn btn-ghost btn-sm" data-act="track" title="อัปเดตสถานะ SMS">↻</button></th>':'')+'<th></th>'+
       '</tr></thead><tbody>'+plTbodyHtml()+'</tbody></table></div>';
   }
@@ -443,7 +447,7 @@ function plOnClick(e){
   }
   if(act==='expandall' || act==='collapseall'){
     plan.open={};
-    if(act==='expandall') plGroups().forEach(function(g){ if(g.idx.length>1) plan.open[g.key]=1; });
+    if(act==='expandall') plGroups().forEach(function(g){ if(g.key.charAt(0)!=='#') plan.open[g.key]=1; });
     plRender(); return;
   }
   if(act==='delgrp'){

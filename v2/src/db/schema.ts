@@ -375,6 +375,7 @@ export const invoices = pgTable('invoices', {
 export const transportRecords = pgTable('transport_records', {
   id: text('id').primaryKey(),
   transportDate: text('transport_date').notNull(),         // yyyy-MM-dd (คอลัมน์ TRANSPORT ใน Transport Request — วันลากตู้)
+  eta: text('eta').notNull().default(''),                  // yyyy-MM-dd วันเรือเข้า (คอลัมน์ ETA) — แสดงในแพลนงาน/ตารางขนส่ง
   source: text('source').notNull().default('MAESOT FREEZONE'),  // MAESOT FREEZONE | TRANSIT
   customer: text('customer').notNull().default(''),        // ชิปเปอร์
   vessel: text('vessel').notNull().default(''),            // สายเรือ (SHIPLINE) — ช่อง VESSEL ของชีตเดิม
