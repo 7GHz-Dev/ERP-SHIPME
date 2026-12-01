@@ -216,10 +216,12 @@ function apiCancelBatch(batchId) {
 /* ============================ ส่งเข้า ERP SHIPME ============================ */
 
 /**
- * ส่งงานของ Batch (เฉพาะแถว PENDING_REVIEW ของ ERP1 = 1 แถวต่อ BL) เข้าตารางขนส่งของ ERP SHIPME
- * ERP: POST /api action kolaTransportPush → งานขึ้นที่เมนูแพลนงานของวัน TRANSPORT นั้น (แถวละตู้)
- * BL + วัน TRANSPORT เดิมที่ส่งซ้ำ = อัปเดตงานเดิมใน ERP (ไม่เกิดงานซ้ำ)
- * ส่งสำเร็จ → สถานะ SENT ทั้งแถว ERP1 และแถวตู้ใน ERP2 ของ BL นั้น · BL ที่ ERP ตีกลับยังเป็น PENDING_REVIEW
+ * ส่งงานของ Batch เข้าแพลนงาน ERP SHIPME แบบ ERP2 — ตู้ละแถว (เฉพาะแถว PENDING_REVIEW ในชีต ERP2_CONTAINERS)
+ * ERP: POST /api action transportRequestPush → รวมเป็น BL + วัน TRANSPORT → ตารางขนส่งของระบบ → แพลนงานของวันนั้น
+ *   - ตู้ที่ตรวจไม่ผ่าน (ERROR) ไม่ถูกส่ง ตู้อื่นของ BL เดียวกันส่งได้ตามปกติ
+ *   - ตู้ของ BL เดิมที่ส่งมาทีหลัง = เพิ่มเข้าตู้เดิมใน ERP (ไม่แทนที่) · ส่งตู้เดิมซ้ำ = อัปเดตข้อมูล BL ไม่เกิดงานซ้ำ
+ * ส่งสำเร็จ → แถวตู้ใน ERP2 = SENT ทีละตู้ · แถว ERP1 ของ BL นั้น (ถ้ายัง PENDING_REVIEW) = SENT
+ * BL ที่ ERP ตีกลับ ตู้ยังเป็น PENDING_REVIEW แก้แล้วกดส่งใหม่ได้
  */
 function apiSendToShipme(batchId) {
   const token = PropertiesService.getScriptProperties().getProperty('SHIPME_SYNC_TOKEN');
@@ -228,55 +230,54 @@ function apiSendToShipme(batchId) {
   lock.waitLock(30000);
   try {
     const { erp1, erp2 } = ensureOutputSheets();
-    const t1 = readWithRows_(erp1, ERP1_COLS);
-    const pending = t1.filter(function (x) { return x.obj.BATCH_ID === batchId && x.obj.STATUS === STATUS.PENDING; });
-    if (!pending.length) return { sent: 0, errors: [], message: 'ไม่มีแถว PENDING_REVIEW ใน Batch นี้' };
+    const t2 = readWithRows_(erp2, ERP2_COLS);
+    const pending = t2.filter(function (x) { return x.obj.BATCH_ID === batchId && x.obj.STATUS === STATUS.PENDING; });
+    if (!pending.length) return { sent: 0, containers: 0, errors: [], message: 'ไม่มีตู้ที่สถานะ PENDING_REVIEW ใน Batch นี้' };
 
+    // ERP2 ตามคอลัมน์ในชีต (วันที่แปลงเป็น yyyy-MM-dd)
     const rows = pending.map(function (x, i) {
       const r = x.obj;
       return {
-        line: i + 1,
-        transportDate: toYmd_(r.TRANSPORT_DATE),
-        eta: toYmd_(r.ETA),
-        customer: String(r.SHIPPER || ''),
-        quantity: Number(r.CONTAINER_COUNT) || 0,
-        bl: String(r.BL_NO || ''),
-        containers: String(r.CONTAINER_LIST || ''),
-        vessel: String(r.SHIPLINE || ''),
-        vesselName: [r.VESSEL, r.VOYAGE ? 'V.' + r.VOYAGE : ''].join(' ').trim(),
-        port: String(r.PORT || ''),
+        line: i + 1, BATCH_ID: r.BATCH_ID, BL_NO: String(r.BL_NO || ''), CONTAINER_NO: String(r.CONTAINER_NO || ''),
+        CONTAINER_SEQ: String(r.CONTAINER_SEQ || ''), ETA: toYmd_(r.ETA), TRANSPORT_DATE: toYmd_(r.TRANSPORT_DATE),
+        SHIPPER: String(r.SHIPPER || ''), SHIPLINE: String(r.SHIPLINE || ''), VESSEL: String(r.VESSEL || ''),
+        VOYAGE: String(r.VOYAGE || ''), PORT: String(r.PORT || ''),
       };
     });
     const resp = UrlFetchApp.fetch(CFG.SHIPME.API_URL, {
       method: 'post', contentType: 'application/json', muteHttpExceptions: true,
-      payload: JSON.stringify({ action: 'kolaTransportPush', token: token, rows: rows, commit: true,
+      payload: JSON.stringify({ action: 'transportRequestPush', token: token, rows: rows, commit: true,
         source: CFG.SHIPME.SOURCE, sentBy: CFG.SHIPME.SENT_BY }),
     });
     let res = {};
     try { res = JSON.parse(resp.getContentText()); } catch (e) { res = {}; }
     if (!res.ok) {
       const why = { invalid_token: 'กุญแจ SHIPME_SYNC_TOKEN ไม่ตรงกับ ERP', sync_not_configured: 'ERP ยังไม่ได้ตั้ง KOLA_SYNC_TOKEN',
-        no_rows: 'ไม่มีแถวที่ส่งได้' }[res.error];
+        no_rows: 'ไม่มีตู้ที่ส่งได้' }[res.error];
       throw new Error('ERP SHIPME ไม่รับข้อมูล: ' + (why || res.error || ('HTTP ' + resp.getResponseCode())));
     }
 
-    // แถวที่ ERP บันทึก (new / update) → SENT
-    const okBl = {}, errors = [];
-    (res.preview || []).forEach(function (p) {
-      if (p.status === 'error') errors.push({ bl: p.bl, error: p.error });
-      else okBl[p.bl] = true;
+    // ตู้ของ BL ที่ ERP บันทึกแล้ว (new / update) → SENT
+    const sentKey = {}, okBl = {}, errors = [];
+    (res.results || []).forEach(function (r) {
+      if (r.status === 'error') { errors.push({ bl: r.bl, error: r.error }); return; }
+      okBl[r.bl] = true;
+      (r.sent || []).forEach(function (c) { sentKey[r.bl + '|' + c] = true; });
     });
+    (res.rejected || []).forEach(function (r) { errors.push({ bl: r.bl, error: (r.container ? r.container + ' — ' : '') + r.error }); });
     const stCol1 = ERP1_COLS.indexOf('STATUS') + 1, stCol2 = ERP2_COLS.indexOf('STATUS') + 1;
+    let containers = 0;
     pending.forEach(function (x) {
-      if (okBl[x.obj.BL_NO]) erp1.getRange(x.row, stCol1).setValue(STATUS.SENT).setBackground('#cfe2ff');
+      const c = String(x.obj.CONTAINER_NO || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+      if (sentKey[x.obj.BL_NO + '|' + c]) { erp2.getRange(x.row, stCol2).setValue(STATUS.SENT).setBackground('#cfe2ff'); containers++; }
     });
-    readWithRows_(erp2, ERP2_COLS).forEach(function (x) {
+    readWithRows_(erp1, ERP1_COLS).forEach(function (x) {
       if (x.obj.BATCH_ID === batchId && x.obj.STATUS === STATUS.PENDING && okBl[x.obj.BL_NO]) {
-        erp2.getRange(x.row, stCol2).setValue(STATUS.SENT).setBackground('#cfe2ff');
+        erp1.getRange(x.row, stCol1).setValue(STATUS.SENT).setBackground('#cfe2ff');
       }
     });
     const s = res.summary || {};
-    return { sent: Object.keys(okBl).length, created: s.new || 0, updated: s.update || 0,
+    return { sent: Object.keys(okBl).length, containers: containers, created: s.new || 0, updated: s.update || 0,
       noShipping: s.noShipping || 0, errors: errors };
   } finally {
     lock.releaseLock();

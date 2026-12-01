@@ -441,7 +441,7 @@ async function openBatch(id){
     const d=await call('apiGetBatchDetail', id);
     const b=BATCHES.find(x=>x.batchId===id)||{};
     const canCancel = d.erp1.some(r=>r.STATUS!=='CANCELLED' && r.STATUS!=='SENT');
-    const canSend = d.erp1.some(r=>r.STATUS==='PENDING_REVIEW');
+    const canSend = d.erp2.some(r=>r.STATUS==='PENDING_REVIEW');
     $('#batchDetail').innerHTML = `
       <div class="toolbar"><h2 class="mono" style="margin:0;font-size:17px">${esc(id)}</h2>${stBadge(b.status)}
         <span class="sub" style="color:var(--muted)">${esc(b.createdBy||'')} · ${esc(b.createdAt||'')}</span>
@@ -460,13 +460,13 @@ async function openBatch(id){
     $('#btnCopy1').onclick=()=>copy(d.erp1);
     $('#btnCopy2').onclick=()=>copy(d.erp2);
     if (canSend) $('#btnSend').onclick=async()=>{
-      const n=d.erp1.filter(r=>r.STATUS==='PENDING_REVIEW').length;
-      if(!confirm('ส่ง '+n+' B/L ของ '+id+' เข้า ERP SHIPME (เมนูแพลนงาน)?\nแถวที่ ERROR จะไม่ถูกส่ง')) return;
+      const pend=d.erp2.filter(r=>r.STATUS==='PENDING_REVIEW'), nb=new Set(pend.map(r=>r.BL_NO)).size;
+      if(!confirm('ส่ง '+pend.length+' ตู้ ('+nb+' B/L) ของ '+id+' เข้าแพลนงาน ERP SHIPME (แบบ ERP2 ตู้ละแถว)?\nตู้ที่ ERROR จะไม่ถูกส่ง')) return;
       busy(true);
       try{
         const r=await call('apiSendToShipme', id);
         busy(false);
-        let msg='ส่งเข้า ERP SHIPME แล้ว '+r.sent+' B/L (ใหม่ '+(r.created||0)+' · อัปเดต '+(r.updated||0)+')';
+        let msg='ส่งเข้าแพลนงาน ERP SHIPME แล้ว '+(r.containers||0)+' ตู้ · '+r.sent+' B/L (ใหม่ '+(r.created||0)+' · อัปเดต '+(r.updated||0)+')';
         if(r.noShipping) msg+='\nยังไม่มีชิปปิ้งประจำท่า '+r.noShipping+' B/L — ไปตั้งที่ ERP: ตั้งค่าระบบ → ชิปปิ้งประจำท่า';
         if(r.errors && r.errors.length) msg+='\n\nERP ไม่รับ:\n'+r.errors.map(e=>e.bl+' — '+e.error).join('\n');
         if(r.message) msg=r.message;
@@ -544,7 +544,7 @@ const DEMO = (()=>{
       E2.forEach(r=>m[r.BATCH_ID]&&m[r.BATCH_ID].containers++);
       return Object.values(m).map(b=>{ const k=Object.keys(b.statuses); return {...b,transportDates:[...b.td],status:k.length===1?k[0]:(b.statuses.ERROR?'ERROR':'MIXED')}; }).reverse(); },
     apiGetBatchDetail(id){ return {erp1:E1.filter(r=>r.BATCH_ID===id),erp2:E2.filter(r=>r.BATCH_ID===id)}; },
-    apiSendToShipme(id){ let n=0; [...E1,...E2].forEach(r=>{ if(r.BATCH_ID===id&&r.STATUS==='PENDING_REVIEW'){ r.STATUS='SENT'; if(r.CONTAINER_COUNT!=null) n++; } }); return {sent:n,created:n,updated:0,noShipping:0,errors:[]}; },
+    apiSendToShipme(id){ let n=0, bl=new Set(); E2.forEach(r=>{ if(r.BATCH_ID===id&&r.STATUS==='PENDING_REVIEW'){ r.STATUS='SENT'; n++; bl.add(r.BL_NO); } }); E1.forEach(r=>{ if(r.BATCH_ID===id&&r.STATUS==='PENDING_REVIEW'&&bl.has(r.BL_NO)) r.STATUS='SENT'; }); return {sent:bl.size,containers:n,created:bl.size,updated:0,noShipping:0,errors:[]}; },
     apiCancelBatch(id){ let n=0; [...E1,...E2].forEach(r=>{ if(r.BATCH_ID===id&&r.STATUS!=='SENT'&&r.STATUS!=='CANCELLED'){ r.STATUS='CANCELLED'; n++; } }); return {cancelled:n}; },
   };
 })();

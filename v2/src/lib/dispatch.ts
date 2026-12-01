@@ -1,5 +1,6 @@
 import { saveInvoicePairs } from './invoice-pairs';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportPush } from './kola-transport';
+import { transportRequestPush } from './transport-request-erp2';
 import {
   createScanTicket, deleteInspectionFile, listInspectionFiles, registerInspectionFile,
   scanLogin, scanTicketInfo, scanUploadDone, scanUploadSign, signInspectionUpload
@@ -458,6 +459,8 @@ const handlers: Record<string, Handler> = {
   pruneTransport: pruneTransportSheets,
   // ERP-KOLA (MAY) ส่ง Transport Request เข้าตารางขนส่ง — ยืนยันตัวด้วย KOLA_SYNC_TOKEN ในตัวฟังก์ชัน (kola-transport.ts)
   kolaTransportPush,
+  // สคริปต์แจ้งลากตู้ส่งแบบ ERP2 (ตู้ละแถว) → ตารางขนส่งของระบบ → แพลนงาน · KOLA_SYNC_TOKEN
+  transportRequestPush,
   kolaDocUploadUrl,
   kolaDocRegister,
   kolaDocList,
