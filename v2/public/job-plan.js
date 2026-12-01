@@ -1,10 +1,13 @@
 /**
  * แพลนงานตรวจปล่อย (ผู้จัดการ / admin) + ตั้งค่าชิปปิ้งประจำท่า + รูปแผนที่นัดหมาย
  *
- * ขั้นตอน: เลือกวันที่ตรวจปล่อย → ระบบดึงงานจากตาราง MAESOT FREEZONE + TRANSIT (1 แถว = 1 ตู้)
+ * ขั้นตอน: เลือกวันที่ตรวจปล่อย → ระบบดึงงานของวันนั้น (1 แถว = 1 ตู้)
+ *          ตั้งแต่ ธ.ค. 69: งานจาก ERP KOLA (Transport Request) เท่านั้น ไม่ดึงชีต MAESOT FREEZONE + TRANSIT แล้ว
+ *          ก่อนหน้านั้น: ตาราง MAESOT FREEZONE + TRANSIT
  *        → อัปไฟล์ข้อมูลคนขับรถ (Excel / วางข้อความ) จับคู่ด้วยเลขตู้
  *        → ชิปปิ้งถูกเลือกให้ตาม "ชิปปิ้งประจำท่า" ของเดือนนั้น (ไม่เจอ = ชื่อชิปปิ้งในชีต) แก้เองได้
  *        → Confirm Plan → ชิปปิ้งแต่ละคนเห็นงานของตัวเองในเมนู "งานปล่อย" ของหน้าพนักงาน
+ *          + (ตั้งแต่ ธ.ค. 69) กรอกลงตารางขนส่งของระบบ (plan-to-transport.ts)
  *
  * ใช้ $, api, state, esc, toast, guard, errTH, XLSX จากสคริปต์หลักของ admin.html (เรียกตอนเปิดแท็บ)
  */
@@ -57,8 +60,9 @@ function initPlanTab(){
   var tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate()+1);
   $('tab-plan').innerHTML =
     '<h3 class="sec">แพลนงานตรวจปล่อย</h3>'+
-    '<p class="muted" style="margin:0 0 14px">เลือกวันที่ตรวจปล่อย → ระบบดึงงานจากตาราง <b>MAESOT FREEZONE</b> + <b>TRANSIT</b> → อัปไฟล์ข้อมูลคนขับรถ → '+
-    'ตรวจชิปปิ้งที่ระบบเลือกให้ (ตาม <a href="#" id="pl-go-assign">ชิปปิ้งประจำท่า</a> ของเดือนนั้น) → กด <b>Confirm Plan</b> งานจะไปขึ้นที่เมนู “งานปล่อย” ของชิปปิ้งแต่ละคน</p>'+
+    '<p class="muted" style="margin:0 0 14px">เลือกวันที่ตรวจปล่อย → ระบบดึงงานที่ <b>ERP KOLA</b> ส่งมา (Transport Request) → อัปไฟล์ข้อมูลคนขับรถ → '+
+    'ตรวจชิปปิ้งที่ระบบเลือกให้ (ตาม <a href="#" id="pl-go-assign">ชิปปิ้งประจำท่า</a> ของเดือนนั้น) → กด <b>Confirm Plan</b> งานจะไปขึ้นที่เมนู “งานปล่อย” ของชิปปิ้งแต่ละคน '+
+    'และลง <b>ตารางขนส่ง</b> ของระบบ<br><span style="font-size:12px">ตั้งแต่ ธ.ค. 69 ไม่ดึงจากชีต MAESOT FREEZONE / TRANSIT แล้ว (งานก่อนหน้านั้นยังดึงจากชีตเหมือนเดิม)</span></p>'+
     '<div class="toolbar">'+
       '<label class="muted" style="display:flex;align-items:center;gap:8px;font-weight:600">วันที่ตรวจปล่อย <input type="date" id="pl-date" value="'+plYmd(tomorrow)+'"></label>'+
       '<button id="pl-load" class="btn btn-primary">ดึงงาน</button>'+
@@ -337,7 +341,7 @@ function plRender(){
   }
 
   if(!plan.rows.length){
-    html+='<div class="center-load muted">ไม่มีงานในตาราง MAESOT FREEZONE / TRANSIT ของวันที่ '+plDmy(plan.date)+
+    html+='<div class="center-load muted">ไม่มีงาน'+(plan.date>='2026-12-01' ? 'ที่ ERP KOLA ส่งมา' : 'ในตาราง MAESOT FREEZONE / TRANSIT')+' ของวันที่ '+plDmy(plan.date)+
       ' — อัปไฟล์คนขับรถเพื่อเพิ่มงานจากไฟล์ หรือกด “＋ เพิ่มแถว”</div>';
   } else {
     html+='<div class="tablewrap pl-wrap"><table class="inv-tbl pl-tbl"><thead><tr>'+
@@ -498,7 +502,9 @@ function plSave(mode, btn){
     if(!guard(res)) return;
     if(!res.ok){ toast(plErr(res.error, res.detail), 4000); return; }
     plan.dirty=false;
-    toast(mode==='confirm' ? '✅ Confirm แพลนแล้ว — ส่งงานให้ชิปปิ้ง '+Object.keys(res.perShipper||{}).length+' คน' : 'บันทึกแล้ว', 3500);
+    var tt=res.transportTable;
+    toast(mode==='confirm' ? '✅ Confirm แพลนแล้ว — ส่งงานให้ชิปปิ้ง '+Object.keys(res.perShipper||{}).length+' คน'+
+      (tt ? ' • ลงตารางขนส่งแล้ว'+(tt.created ? ' (BL ใหม่ '+tt.created+')' : '') : '') : 'บันทึกแล้ว', 4000);
     plOpen(plan.date);
   }).catch(function(){ btn.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }

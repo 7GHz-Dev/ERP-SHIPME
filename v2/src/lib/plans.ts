@@ -7,7 +7,9 @@ import { docStatusFor } from './doc-status';
 import { TRANSPORT_SOURCE_ORDER } from './constants';
 import { portKey, readAppOptions } from './options';
 import { meetingMapsList, smsConfig, smsRowView } from './sms';
+import { planToTransportTable } from './plan-to-transport';
 import { personMatches } from './transport';
+import { SYSTEM_FROM } from './transport-table';
 import type { ApiBody, ApiResult } from './types';
 import { id, nowIso, validYmd, ymd } from './utils';
 
@@ -100,9 +102,13 @@ export async function savePortAssignments(body: ApiBody, user: { username: strin
 
 type Shipper = Awaited<ReturnType<typeof activeShippers>>[number];
 
-/** งานจากตาราง MAESOT FREEZONE + TRANSIT ของวันนั้น — 1 แถวต่อตู้ เรียงตามลำดับที่มาเหมือนหน้าปิดบัญชี */
+/**
+ * งานที่เสนอในแพลนของวันนั้น — 1 แถวต่อตู้
+ *   ตั้งแต่ ธ.ค. 69 (SYSTEM_FROM): เฉพาะตารางขนส่งของระบบ (ERP KOLA ส่งมา / Transport Request) ไม่ดึงชีต MAESOT FREEZONE + TRANSIT แล้ว
+ *   ก่อนหน้านั้น: ระบบ + ชีต เรียงตามลำดับที่มาเหมือนหน้าปิดบัญชี
+ */
 async function transportRowsFor(date: string, shippers: Shipper[]) {
-  const rows = await db.select().from(transportJobs)
+  const rows = date >= SYSTEM_FROM ? [] : await db.select().from(transportJobs)
     .where(eq(transportJobs.transportDate, date))
     .orderBy(asc(transportJobs.id));
   const rank = (source: string) => {
@@ -243,7 +249,9 @@ export async function planSave(body: ApiBody, user: { username: string }): Promi
 
   const perShipper: Record<string, number> = {};
   for (const row of values) perShipper[row.username || ''] = (perShipper[row.username || ''] || 0) + 1;
-  return { ok: true, date, status: confirm ? 'confirmed' : 'draft', items: values.length, perShipper };
+  // Confirm (งานตั้งแต่ ธ.ค. 69) → กรอกลงตารางขนส่งของระบบ
+  const transportTable = confirm ? await planToTransportTable(date, values, user.username) : null;
+  return { ok: true, date, status: confirm ? 'confirmed' : 'draft', items: values.length, perShipper, transportTable };
 }
 
 export async function planDelete(body: ApiBody): Promise<ApiResult> {

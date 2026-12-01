@@ -1,0 +1,72 @@
+import { and, eq, inArray } from 'drizzle-orm';
+import { db } from '@/db';
+import { transportRecords } from '@/db/schema';
+import { TRANSPORT_SOURCE_ORDER } from './constants';
+import { blKeyOf } from './transport-clean';
+import { SYSTEM_FROM } from './transport-table';
+import { id, nowIso, safeJson } from './utils';
+
+type PlanRow = { bl?: string | null; containerNo?: string | null; port?: string | null; customer?: string | null; source?: string | null; username?: string | null };
+const cnt = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+
+/**
+ * Confirm แพลนงาน (งานตั้งแต่ ธ.ค. 69) → กรอกลงตารางขนส่งของระบบ (transport_records) ของวันนั้น
+ *   BL ที่มีแล้ว (มาจาก ERP KOLA / Transport Request) : เพิ่มตู้ที่ยังไม่มี · ชิปปิ้ง = ชิปปิ้งที่เลือกในแพลน
+ *                                                       ท่า/ชิปเปอร์ เติมเฉพาะช่องที่ยังว่าง
+ *   BL ที่ยังไม่มี (แถวที่ผู้จัดการเพิ่มเองในแพลน)   : สร้างแถวใหม่ (imported_from = plan)
+ * ไม่ลบตู้/BL ที่เอาออกจากแพลน — ตารางขนส่งแสดงเฉพาะ BL ที่อยู่ในแพลนที่ Confirm แล้วอยู่แล้ว (inConfirmedPlan)
+ * ส่วน 2–5 (DO/DEM · ค่าใช้จ่าย · ค่านายตรวจ · เลขใบแจ้งหนี้) ไม่แตะ
+ */
+export async function planToTransportTable(date: string, items: PlanRow[], actor: string) {
+  if (date < SYSTEM_FROM) return null;
+  const groups = new Map<string, { bl: string; containers: string[]; port: string; customer: string; source: string; username: string }>();
+  for (const it of items) {
+    const bl = String(it.bl || '').trim();
+    const key = blKeyOf(bl);
+    if (!key) continue;                       // แถวที่ยังไม่มี BL ไม่ลงตาราง
+    const g = groups.get(key) || { bl, containers: [], port: '', customer: '', source: '', username: '' };
+    const c = cnt(it.containerNo);
+    if (c && !g.containers.includes(c)) g.containers.push(c);
+    g.port ||= String(it.port || '').trim();
+    g.customer ||= String(it.customer || '').trim();
+    g.username ||= String(it.username || '').trim();
+    const src = String(it.source || '').toUpperCase();
+    g.source ||= TRANSPORT_SOURCE_ORDER.find((s) => src.includes(s)) || '';
+    groups.set(key, g);
+  }
+  if (!groups.size) return { created: 0, updated: 0 };
+
+  const existing = await db.select().from(transportRecords)
+    .where(and(eq(transportRecords.transportDate, date), inArray(transportRecords.blKey, [...groups.keys()])));
+  const byKey = new Map(existing.map((r) => [r.blKey, r]));
+  const at = nowIso();
+  let created = 0, updated = 0;
+  await db.transaction(async (tx) => {
+    for (const [key, g] of groups) {
+      const r = byKey.get(key);
+      if (!r) {
+        await tx.insert(transportRecords).values({
+          id: id('TR'), transportDate: date, blKey: key, bl: g.bl, source: g.source || TRANSPORT_SOURCE_ORDER[0],
+          customer: g.customer, port: g.port, username: g.username,
+          containersJson: JSON.stringify(g.containers), quantity: g.containers.length,
+          importedFrom: 'plan', createdBy: actor, createdAt: at, updatedBy: actor, updatedAt: at
+        });
+        created++;
+        continue;
+      }
+      const before = safeJson<string[]>(r.containersJson, []);
+      const merged = [...before];
+      for (const c of g.containers) if (!merged.some((b) => cnt(b) === c)) merged.push(c);
+      const set = {
+        ...(merged.length !== before.length ? { containersJson: JSON.stringify(merged), quantity: merged.length } : {}),
+        ...(g.username && g.username.toLowerCase() !== String(r.username).toLowerCase() ? { username: g.username } : {}),
+        ...(!r.port && g.port ? { port: g.port } : {}),
+        ...(!r.customer && g.customer ? { customer: g.customer } : {})
+      };
+      if (!Object.keys(set).length) continue;
+      await tx.update(transportRecords).set({ ...set, updatedBy: actor, updatedAt: at }).where(eq(transportRecords.id, r.id));
+      updated++;
+    }
+  });
+  return { created, updated };
+}
