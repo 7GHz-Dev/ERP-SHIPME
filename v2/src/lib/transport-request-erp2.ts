@@ -1,7 +1,8 @@
+import crypto from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { transportRecords } from '@/db/schema';
-import { kolaDenied } from './kola-transport';
+import { env } from './env';
 import { blKeyOf, realDate, text } from './transport-clean';
 import { runTransportImport } from './transport-records';
 import type { ApiBody, ApiResult } from './types';
@@ -13,7 +14,8 @@ import { safeJson } from './utils';
  * รวมเป็น BL + วัน TRANSPORT แล้วเข้าตารางขนส่งของระบบด้วยตรรกะเดียวกับ Transport Request (→ แพลนงานของวันนั้น)
  * ต่างจากแบบ BL (kolaTransportPush) ตรงที่ตู้ของ BL เดิมที่ส่งมาทีหลัง "เพิ่มเข้า" ตู้เดิม ไม่แทนที่ทั้งรายการ
  * (ตู้ที่สคริปต์ตรวจไม่ผ่านไม่ถูกส่งมา — BL ส่งได้เฉพาะตู้ที่ผ่าน แล้วส่งตู้ที่เหลือตามมาทีหลังได้)
- * ยืนยันตัวด้วย KOLA_SYNC_TOKEN (สคริปต์เก็บใน Script Properties ชื่อ SHIPME_SYNC_TOKEN)
+ * ยืนยันตัวด้วย KOLA_SYNC_TOKEN หรือ TRANSPORT_SYNC_TOKEN (กุญแจของสคริปต์ sync ชีตงานขนส่ง — ผู้ใช้เปิดดูได้ใน Apps Script
+ * ของชีตนั้น ส่วน KOLA_SYNC_TOKEN เป็น Secret บน Vercel อ่านกลับไม่ได้) · สคริปต์เก็บไว้ใน Script Properties ชื่อ SHIPME_SYNC_TOKEN
  */
 const MAX_ROWS = 3000;
 const cnt = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -23,8 +25,19 @@ type Group = {
   vessel: string; vesselName: string; port: string; containers: string[]; lines: number[];
 };
 
+const same = (a: string, b: string) => {
+  const x = Buffer.from(a), y = Buffer.from(b);
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
+function denied(body: ApiBody): ApiResult | null {
+  const keys = [(process.env.KOLA_SYNC_TOKEN || '').trim(), String(env.transportSyncToken || '').trim()].filter(Boolean);
+  if (!keys.length) return { ok: false, error: 'sync_not_configured' };
+  const given = text(body.token, 300);
+  return given && keys.some((k) => same(given, k)) ? null : { ok: false, error: 'invalid_token' };
+}
+
 export async function transportRequestPush(body: ApiBody): Promise<ApiResult> {
-  const no = kolaDenied(body);
+  const no = denied(body);
   if (no) return no;
   const input = Array.isArray(body.rows) ? body.rows.slice(0, MAX_ROWS) : [];
   if (!input.length) return { ok: false, error: 'no_rows' };

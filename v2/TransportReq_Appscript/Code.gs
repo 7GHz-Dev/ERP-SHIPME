@@ -33,8 +33,8 @@ const CFG = {
   },
   // บังคับตำแหน่งคอลัมน์ (ใช้เมื่อหาจากชื่อหัวแล้วได้คอลัมน์ผิด) เช่น { eta: 'C', transport: 'G' }
   COLUMN_OVERRIDE: {},
-  // ส่งเข้า ERP SHIPME (เมนูแพลนงาน) — กุญแจเก็บใน Script Properties ชื่อ SHIPME_SYNC_TOKEN
-  // (ค่าเดียวกับ KOLA_SYNC_TOKEN ของ ERP SHIPME บน Vercel) ห้ามใส่กุญแจไว้ในโค้ด
+  // ส่งเข้า ERP SHIPME (เมนูแพลนงาน) — กุญแจเก็บใน Script Properties ชื่อ SHIPME_SYNC_TOKEN ห้ามใส่กุญแจไว้ในโค้ด
+  // ใช้ค่า TOKEN ในสคริปต์ sync ของชีตงานขนส่ง (TRANSPORT_SYNC_TOKEN) หรือ KOLA_SYNC_TOKEN ของ ERP SHIPME ก็ได้
   SHIPME: {
     API_URL: 'https://erp-shipme-ovmf-theta.vercel.app/api',
     SOURCE: 'MAESOT FREEZONE',      // ไฟล์งานในตารางขนส่งของ ERP: MAESOT FREEZONE | TRANSIT
@@ -225,7 +225,7 @@ function apiCancelBatch(batchId) {
  */
 function apiSendToShipme(batchId) {
   const token = PropertiesService.getScriptProperties().getProperty('SHIPME_SYNC_TOKEN');
-  if (!token) throw new Error('ยังไม่ได้ตั้งกุญแจ: Apps Script → Project Settings → Script Properties เพิ่ม SHIPME_SYNC_TOKEN (ค่าเดียวกับ KOLA_SYNC_TOKEN ของ ERP SHIPME)');
+  if (!token) throw new Error('ยังไม่ได้ตั้งกุญแจ: Apps Script → Project Settings → Script Properties เพิ่ม SHIPME_SYNC_TOKEN ใส่ค่า TOKEN จากสคริปต์ sync ของชีตงานขนส่ง (MAESOT FREEZONE) หรือ KOLA_SYNC_TOKEN ของ ERP SHIPME');
   const lock = LockService.getDocumentLock();
   lock.waitLock(30000);
   try {
