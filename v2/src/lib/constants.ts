@@ -166,7 +166,7 @@ export const SERVICE_NO_CAR_PATTERN = /NO\s*-?\s*CAR/i;
  * DO นับเฉพาะสายเรือ (ช่อง VESSEL) ที่ออกใบหักให้ — ในชีตเขียนว่า K-NOT / SEALS / M+R / IFOUR / JJ / RCL
  * นับจากชีตค่าแลกดีโอเท่านั้น — สายเรือหาจากชีตงานขนส่งด้วยเลข BL
  * blPattern = ดูสายเรือจากรูปแบบเลข BL เมื่อ BL ยังไม่ได้ลงชีตงานขนส่ง หรือ VESSEL ในชีตไม่ใช่สายเรือที่ออกใบหัก
- *   (JJ ขึ้นต้น JJC… / RCL มี KPSCB ในเลข BL / HQ = E + 6 หลัก + TH)
+ *   (JJ ขึ้นต้น JJC… / RCL มี KPSCB ในเลข BL / HQ = E + 6 หลัก + TH / TOKO LINE ขึ้นต้น YHLO)
  */
 export const WHT_DO_VESSELS: { label: string; pattern: RegExp; blPattern?: RegExp }[] = [
   { label: 'KNOT GLOBAL', pattern: /K\s*-?\s*NOT/i },
@@ -176,7 +176,9 @@ export const WHT_DO_VESSELS: { label: string; pattern: RegExp; blPattern?: RegEx
   { label: 'JJ', pattern: /^\s*J\s*-?\s*J\b/i, blPattern: /^JJC[A-Z0-9]{6,}$/i },
   { label: 'RCL', pattern: /\bR\.?\s*C\.?\s*L\b/i, blPattern: /KPSCB/i },
   // HQ (เพิ่ม 1 ธ.ค. 69) — house BL รูปแบบ E260970TH(ONEY…) ส่วนในชีตงานขนส่งอาจลง VESSEL เป็นสายเรือแม่ (ONE) จึงดูจากเลข BL ด้วย
-  { label: 'HQ', pattern: /^\s*HQ\b/i, blPattern: /^E\d{6}TH$/i }
+  { label: 'HQ', pattern: /^\s*HQ\b/i, blPattern: /^E\d{6}TH$/i },
+  // TOKO LINE (เพิ่ม 1 ธ.ค. 69) — เลข BL ขึ้นต้น YHLO (เช่น YHLO-0290-6001)
+  { label: 'TOKO LINE', pattern: /\bTOKO\b/i, blPattern: /^YHLO-?\d/i }
 ];
 /**
  * LIFT ON ต่ำกว่า 1,000 (เช่น 716.90) ไม่ออกใบหัก — ใช้กับงานตรวจปล่อยถึงสิ้นเดือน ก.ย. 2569

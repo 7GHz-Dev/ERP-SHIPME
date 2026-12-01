@@ -2,7 +2,7 @@
  * ใบหัก ณ ที่จ่าย (กระทำการแทน) — สรุปจำนวนใบและยอดหักตามช่วงวันที่ตรวจปล่อย
  *
  * ข้อมูลจากชีตงานขนส่ง MAESOT FREEZONE + TRANSIT (เซิร์ฟเวอร์แตกเป็นรายการ 1 รายการ = 1 ใบ)
- *   DO             : VESSEL = KNOT GLOBAL / SEAL / M+R / IFOUR FREIGHT / JJ / RCL / HQ — นับตามวันที่จ่ายในชีตค่าแลกดีโอ (ไม่ใช่วันที่ตรวจปล่อย)
+ *   DO             : VESSEL = KNOT GLOBAL / SEAL / M+R / IFOUR FREIGHT / JJ / RCL / HQ / TOKO LINE — นับตามวันที่จ่ายในชีตค่าแลกดีโอ (ไม่ใช่วันที่ตรวจปล่อย)
  *                    KNOT GLOBAL ใช้ยอดคงที่ ฐานภาษี 1,000.00 ยอดหัก 30.00 ต่อใบ (ยอดในชีตแสดง "-" ไม่รวมในยอดในชีต)
  *   EXTRA MOVEMENT : ทุก BL ที่มียอด
  *   STORAGE + LIFT ON + LIFT OFF : รวมเป็น 1 ใบต่อ BL
@@ -12,7 +12,7 @@
  */
 var whtState = { ready:false, data:null, filter:'' };
 var WHT_CATS = [
-  { key:'DO', label:'DO (KNOT GLOBAL / SEAL / M+R / IFOUR FREIGHT / JJ / RCL / HQ) ตามวันที่จ่าย • KNOT GLOBAL ฐาน 1,000 หัก 30 ต่อใบ' },
+  { key:'DO', label:'DO (KNOT GLOBAL / SEAL / M+R / IFOUR FREIGHT / JJ / RCL / HQ / TOKO LINE) ตามวันที่จ่าย • KNOT GLOBAL ฐาน 1,000 หัก 30 ต่อใบ' },
   { key:'EM', label:'EXTRA MOVEMENT' },
   { key:'PORT', label:'STORAGE / LIFT ON / LIFT OFF' }
 ];
@@ -92,7 +92,7 @@ function whtRenderDoWarn(res){
   var list = res.doUnmatched || [];
   if(list.length){
     html += '<div><b>BL ที่จ่าย DO แล้วแต่หาสายเรือ (VESSEL) ในชีตงานขนส่งไม่เจอ '+list.length+' รายการ</b>'
-      + ' — ยังไม่นับเป็นใบหัก ถ้าเป็นสายเรือที่ออกใบหัก (KNOT GLOBAL / SEAL / M+R / IFOUR FREIGHT / JJ / RCL / HQ) ให้ลง BL ในชีตงานขนส่งก่อนแล้วดึงใหม่</div>'
+      + ' — ยังไม่นับเป็นใบหัก ถ้าเป็นสายเรือที่ออกใบหัก (KNOT GLOBAL / SEAL / M+R / IFOUR FREIGHT / JJ / RCL / HQ / TOKO LINE) ให้ลง BL ในชีตงานขนส่งก่อนแล้วดึงใหม่</div>'
       + '<div style="margin-top:4px;font-size:12px">'+list.map(function(x){
           return esc(whtDmy(x.date))+' <span class="mono">'+esc(x.bl)+'</span> '+whtMoney(x.amount);
         }).join(' • ')+'</div>';

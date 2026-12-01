@@ -47,3 +47,13 @@ test('HQ: house BL E######TH counts as HQ — not in transport sheet, or sheet l
   const plain = buildDoLines([entry('ONEYRICGEH245800', 9060)], new Map([['ONEYRICGEH245800', 'ONE']]), '2026-11-01', '2026-11-30');
   assert.equal(plain.lines.length, 0);
 });
+
+test('TOKO LINE DO counts (sheet VESSEL TOKO LINE, or BL YHLO-… not yet in the sheet)', async () => {
+  const { buildDoLines, whtDoVessel } = await import('../src/lib/withholding');
+  assert.equal(whtDoVessel('TOKO LINE'), 'TOKO LINE');
+  const inSheet = buildDoLines([entry('YHLO-0290-6001', 1560)], new Map([['YHLO-0290-6001', 'TOKO LINE']]), '2026-11-01', '2026-11-30');
+  assert.equal(inSheet.lines[0]?.vessel, 'TOKO LINE');
+  assert.equal(inSheet.lines[0].amount, 1560);
+  const missing = buildDoLines([entry('YHLO-0120-6975', 1000)], new Map(), '2026-11-01', '2026-11-30');
+  assert.equal(missing.lines[0]?.vessel, 'TOKO LINE');
+});
