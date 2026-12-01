@@ -183,6 +183,20 @@ export async function syncTransportSheet(body: ApiBody): Promise<ApiResult> {
   // ได้แค่สถานะปัจจุบัน เพราะทุกรอบลบทั้งแท็บแล้วใส่ใหม่ ประวัติจึงต้องบันทึกแยก
   const previous = await db.select().from(transportJobs).where(scope);
 
+  /**
+   * กันข้อมูลทั้งเดือนหาย: แท็บที่เคยมีงาน แต่รอบนี้ไม่มีแถวที่ใช้ได้เลย = ปฏิเสธ ไม่ลบของเดิม
+   * สาเหตุที่เจอจริง: หัวคอลัมน์ TRANSPORT ถูกลบ → สคริปต์หาวันที่ไม่เจอ ส่งมา 0 แถว
+   * (1 ธ.ค. 69 11:44 แท็บ พฤศจิกายน69 ของ MAESOT FREEZONE ถูกแทนด้วย 0 แถว — 350 แถวหายจากระบบ)
+   * ตั้งใจเอาทั้งแท็บออก = ลบแท็บในชีต (pruneTransport จัดการ) ไม่ใช่ล้างแถว
+   */
+  if (!rows.length && previous.length) {
+    return {
+      ok: false, error: 'empty_sheet_refused', file: sourceFile, sheet: sourceSheet,
+      received: Array.isArray(body.rows) ? body.rows.length : 0, kept: previous.length,
+      detail: 'แท็บนี้ส่งมา 0 แถวที่มีวันที่ — ไม่ลบข้อมูลเดิม ตรวจหัวคอลัมน์ TRANSPORT ในชีต'
+    };
+  }
+
   const keyOf = (bl: string, cntr: string) => `${bl.toUpperCase()}|${cntr.toUpperCase()}`;
   const beforeMap = new Map(previous.map(r => [keyOf(r.bl, r.containerNo), r]));
   const afterMap = new Map(rows.map(r => [keyOf(r.bl, r.containerNo), r]));
