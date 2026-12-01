@@ -1,4 +1,5 @@
 import { saveInvoicePairs } from './invoice-pairs';
+import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportPush } from './kola-transport';
 import { transportRequestPush } from './transport-request-erp2';
 import {
@@ -517,6 +518,11 @@ const handlers: Record<string, Handler> = {
   planDelete: async (body) => {
     const session = await guard(body, PLAN_ROLES);
     return session.error || planDelete(body);
+  },
+  // เลื่อนวัน TRANSPORT ของ BL (ตรวจปล่อยไม่สำเร็จ ฯลฯ) — ต้องใส่เหตุผล
+  planReschedule: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || planReschedule(body, session.user);
   },
   meetingMaps: async (body) => {
     const session = await guard(body, PLAN_ROLES);

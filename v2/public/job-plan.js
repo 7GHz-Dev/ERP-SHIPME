@@ -15,6 +15,8 @@ var plan = { ready:false, date:'', data:null, rows:[], newJobs:[], assign:{}, sh
              open:{}, rowOpt:{} };   // open = BL ที่กดขยายไว้ · rowOpt = ตำแหน่งแถวในกลุ่ม BL (ตอนวาดตาราง)
 
 var PL_ERR = {
+  same_date:'วันใหม่ต้องไม่ใช่วันเดิม', reason_required:'กรุณาใส่เหตุผลที่เลื่อนวัน', bl_required:'ต้องมีเลข BL',
+  not_found:'ไม่พบ BL นี้ในแพลน/ตารางขนส่งของวันนี้ — กดโหลดใหม่',
   bad_date:'วันที่ไม่ถูกต้อง', plan_empty:'ยังไม่มีงานในแพลน', too_many_items:'งานในแพลนเกิน 400 แถว',
   plan_unassigned:'ยังมีแถวที่ไม่ได้เลือกชิปปิ้ง', unknown_shipper:'ชิปปิ้งที่เลือกไม่มีในระบบหรือถูกปิดบัญชี',
   bad_period:'เดือนไม่ถูกต้อง', missing_name:'กรุณาตั้งชื่อรูป', bad_key:'ไฟล์ไม่ถูกต้อง', upload_missing:'อัปโหลดรูปไม่สำเร็จ ลองใหม่อีกครั้ง',
@@ -244,7 +246,7 @@ function plGroupHeadHtml(g, no){
     '<td><span class="pl-src">'+esc(src)+'</span></td>'+
     '<td class="pl-eta">'+(plUniq(rows.map(function(r){ return r.eta; })).map(plDmy).join(', ')||'<span class="muted">—</span>')+'</td>'+
     '<td><b class="mono">'+esc(first.bl)+'</b>'+(first.customer?'<div class="pl-sub" title="'+esc(first.customer)+'">'+esc(first.customer)+'</div>':'')+
-      docBadges(plan.data && plan.data.docs, first.bl)+'</td>'+
+      plMovedInHtml(first.bl)+docBadges(plan.data && plan.data.docs, first.bl)+'</td>'+
     '<td><button class="pl-toggle" data-act="grp" data-g="'+esc(g.key)+'" aria-expanded="'+open+'">'+(open?'▾':'▸')+' '+n+' ตู้</button>'+
       '<div class="pl-sub mono" title="'+esc(cnts.join(', '))+'">'+esc(cnts.slice(0,2).join(', '))+(cnts.length>2?' …':'')+'</div></td>'+
     '<td>'+esc(plUniq(rows.map(function(r){ return r.port; })).join(', ')||'—')+'</td>'+
@@ -257,8 +259,77 @@ function plGroupHeadHtml(g, no){
       plShipperOptions(common).replace('<option value="">— เลือกชิปปิ้ง —</option>', common?'<option value="">— เลือกชิปปิ้ง —</option>':'')+'</select>'+
       (!users.length?'<div class="pl-sub bad">ยังไม่กำหนด</div>':(users.length>1?'<div class="pl-sub">แยกตามตู้ (กด ▸)</div>':''))+'</td>'+
     sms+
-    '<td><button class="btn btn-ghost btn-sm" data-act="delgrp" data-g="'+esc(g.key)+'" title="ลบทั้ง BL ออกจากแพลน">✕</button></td>'+
+    '<td class="pl-acts"><button class="btn btn-ghost btn-sm" data-act="resched" data-g="'+esc(g.key)+'" title="เลื่อนวัน TRANSPORT ของทั้ง BL (ใส่เหตุผล)">📅</button>'+
+      '<button class="btn btn-ghost btn-sm" data-act="delgrp" data-g="'+esc(g.key)+'" title="ลบทั้ง BL ออกจากแพลน">✕</button></td>'+
   '</tr>';
+}
+
+/** ป้าย "เลื่อนมาจากวัน…" ใต้เลข BL — ประวัติจาก planLoad.reschedules (plan-reschedule.ts) */
+function plMovedInHtml(bl){
+  var k=plBlKey(bl);
+  var r=((plan.data && plan.data.reschedules)||[]).filter(function(x){ return x.toDate===plan.date && plBlKey(x.bl)===k; })[0];
+  return r ? '<div class="pl-moved" title="'+esc('โดย '+r.by)+'">↪ เลื่อนมาจาก '+esc(plDmy(r.fromDate))+' — '+esc(r.reason)+'</div>' : '';
+}
+
+/** รายการเลื่อนวันที่เกี่ยวกับวันนี้ (เลื่อนออก / เลื่อนเข้า) */
+function plReschedHtml(){
+  var list=(plan.data && plan.data.reschedules)||[];
+  if(!list.length) return '';
+  return '<details class="pl-resched"'+(list.some(function(r){ return r.fromDate===plan.date; })?' open':'')+'><summary>📅 เลื่อนวัน TRANSPORT ('+list.length+')</summary><ul>'+
+    list.map(function(r){
+      var out=r.fromDate===plan.date;
+      return '<li><b class="mono">'+esc(r.bl)+'</b> ('+r.containers+' ตู้) '+(out ? '→ เลื่อนไป <b>'+esc(plDmy(r.toDate))+'</b>' : '← เลื่อนมาจาก <b>'+esc(plDmy(r.fromDate))+'</b>')+
+        ' — '+esc(r.reason)+' <span class="muted">• '+esc(r.by)+' '+esc(plDT(r.at))+'</span></li>';
+    }).join('')+'</ul></details>';
+}
+
+function plAddDays(ymd, n){
+  var d=new Date(ymd+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10);
+}
+
+/** เลื่อนวัน TRANSPORT ของทั้ง BL — ต้องมีเหตุผล (API planReschedule) */
+function plReschedDialog(gk){
+  var grp=plGroups().filter(function(g){ return g.key===gk; })[0];
+  if(!grp) return;
+  if(plan.dirty){ toast('มีการแก้ไขแพลนที่ยังไม่บันทึก — กดบันทึกร่างหรือ Confirm ก่อน แล้วค่อยเลื่อนวัน', 4500); return; }
+  var first=plan.rows[grp.idx[0]], n=grp.idx.length;
+  var bg=document.createElement('div');
+  bg.className='modal-bg';
+  bg.innerHTML='<div class="modal" style="max-width:480px"><h3>เลื่อนวัน TRANSPORT</h3>'+
+    '<p class="muted" style="margin:-6px 0 12px">BL <b class="mono">'+esc(first.bl)+'</b> ('+n+' ตู้) จากวันที่ <b>'+esc(plDmy(plan.date))+'</b> — '+
+    'เอาออกจากแพลนวันนี้ แล้วไปขึ้นเป็นงานใหม่ในแพลนของวันใหม่ (ค่าใช้จ่ายในตารางขนส่งย้ายไปด้วย)</p>'+
+    '<label style="display:block;font-weight:600;margin-bottom:4px">วันใหม่</label><input type="date" id="pl-rs-date" value="'+plAddDays(plan.date,1)+'" style="width:100%">'+
+    '<label style="display:block;font-weight:600;margin:10px 0 4px">เหตุผล <span style="color:#b91c1c">*</span></label>'+
+    '<div class="pl-rs-quick"><button type="button" class="btn btn-ghost btn-sm" data-q="ตรวจปล่อยไม่สำเร็จ">ตรวจปล่อยไม่สำเร็จ</button>'+
+      '<button type="button" class="btn btn-ghost btn-sm" data-q="เอกสารไม่พร้อม">เอกสารไม่พร้อม</button>'+
+      '<button type="button" class="btn btn-ghost btn-sm" data-q="รถไม่พร้อม">รถไม่พร้อม</button></div>'+
+    '<textarea id="pl-rs-reason" rows="3" maxlength="300" style="width:100%" placeholder="เช่น ตรวจปล่อยไม่สำเร็จ — ศุลกากรขอตรวจเพิ่ม"></textarea>'+
+    '<div class="actions" style="margin-top:12px"><button class="btn btn-ghost btn-sm" data-x>ยกเลิก</button><button class="btn btn-primary btn-sm" data-ok>📅 เลื่อนวัน</button></div></div>';
+  document.body.appendChild(bg);
+  var close=function(){ bg.remove(); };
+  bg.querySelector('[data-x]').onclick=close;
+  bg.addEventListener('click', function(e){
+    if(e.target===bg) return close();
+    var q=e.target.closest && e.target.closest('[data-q]');
+    if(q){ var t=$('pl-rs-reason'); t.value=q.getAttribute('data-q')+(t.value.trim()?' — '+t.value.trim():''); t.focus(); }
+  });
+  var ok=bg.querySelector('[data-ok]');
+  ok.onclick=function(){
+    var to=$('pl-rs-date').value, reason=$('pl-rs-reason').value.trim();
+    if(!to){ toast('กรุณาเลือกวันใหม่'); return; }
+    if(to===plan.date){ toast(PL_ERR.same_date); return; }
+    if(!reason){ toast(PL_ERR.reason_required); $('pl-rs-reason').focus(); return; }
+    ok.disabled=true;
+    api({action:'planReschedule', token:state.token, date:plan.date, bl:first.bl, toDate:to, reason:reason}).then(function(res){
+      ok.disabled=false;
+      if(!guard(res)) return;
+      if(!res.ok){ toast(plErr(res.error), 4000); return; }
+      close();
+      toast('📅 เลื่อน BL '+res.bl+' ไปวันที่ '+plDmy(res.to)+' แล้ว — ไปกดเพิ่มเข้าแพลนของวันนั้น', 5000);
+      plOpen(plan.date);
+    }).catch(function(){ ok.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
+  };
+  setTimeout(function(){ $('pl-rs-reason').focus(); }, 50);
 }
 
 function plTbodyHtml(){
@@ -333,6 +404,7 @@ function plRender(){
       '<button class="btn btn-primary btn-sm" data-act="addnew">＋ เพิ่มเข้าแพลน</button></div>';
   }
 
+  html+=plReschedHtml();
   html+='<div id="pl-summary-wrap">'+plSummaryHtml()+'</div>';
   if(plGroups().some(function(g){ return g.key.charAt(0)!=='#'; })){
     html+='<div class="pl-grp-acts"><span class="muted">BL ละแถว กด ▸ เพื่อดูรายตู้ (เลขตู้ · คนขับ · ทะเบียน · เบอร์)</span>'+
@@ -454,6 +526,7 @@ function plOnClick(e){
     if(act==='expandall') plGroups().forEach(function(g){ if(g.key.charAt(0)!=='#') plan.open[g.key]=1; });
     plRender(); return;
   }
+  if(act==='resched') return plReschedDialog(b.getAttribute('data-g'));
   if(act==='delgrp'){
     var gk=b.getAttribute('data-g'), grp=plGroups().filter(function(g){ return g.key===gk; })[0];
     if(!grp || !confirm('ลบ BL '+plan.rows[grp.idx[0]].bl+' ('+grp.idx.length+' ตู้) ออกจากแพลน?')) return;

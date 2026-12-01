@@ -183,6 +183,13 @@
       "when": 1796100890470,
       "tag": "0025_transport_records_eta",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1796135901631,
+      "tag": "0026_transport_reschedules",
+      "breakpoints": true
     }
   ]
 }

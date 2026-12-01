@@ -417,6 +417,26 @@ export const transportRecords = pgTable('transport_records', {
  * ไม่ผูกกับ transport_records เพราะไฟล์มาก่อนแถวได้ — จับคู่ด้วย bl_key ตอนแสดงในแพลนงาน
  * อัปทับ BL + ประเภทเดิม = ไฟล์ใหม่เป็น current ไฟล์เก่ายังเก็บไว้
  */
+/**
+ * ประวัติการเลื่อนวัน TRANSPORT ของ BL จากหน้าแพลนงาน (เช่น ตรวจปล่อยไม่สำเร็จ) — เลื่อนทั้ง BL ต้องใส่เหตุผล
+ * แพลนของวันใหม่แสดงป้าย "เลื่อนมาจาก …" · แพลนของวันเดิมแสดงรายการที่เลื่อนออก
+ */
+export const transportReschedules = pgTable('transport_reschedules', {
+  id: text('id').primaryKey(),
+  bl: text('bl').notNull(),
+  blKey: text('bl_key').notNull(),
+  fromDate: text('from_date').notNull(),                   // yyyy-MM-dd วัน TRANSPORT เดิม (วันของแพลน)
+  toDate: text('to_date').notNull(),                       // yyyy-MM-dd วันใหม่
+  reason: text('reason').notNull(),
+  containersJson: text('containers_json').notNull().default('[]'),
+  createdBy: citext('created_by').notNull().default(''),
+  createdAt: text('created_at').notNull()
+}, (t) => [
+  index('transport_reschedules_from_idx').on(t.fromDate),
+  index('transport_reschedules_to_idx').on(t.toDate),
+  index('transport_reschedules_bl_idx').on(t.blKey)
+]);
+
 export const transportDocs = pgTable('transport_docs', {
   id: text('id').primaryKey(),
   bl: text('bl').notNull(),

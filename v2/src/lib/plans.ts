@@ -7,6 +7,7 @@ import { docStatusFor } from './doc-status';
 import { TRANSPORT_SOURCE_ORDER } from './constants';
 import { portKey, readAppOptions } from './options';
 import { meetingMapsList, smsConfig, smsRowView } from './sms';
+import { reschedulesFor } from './plan-reschedule';
 import { planToTransportTable } from './plan-to-transport';
 import { personMatches } from './transport';
 import { SYSTEM_FROM } from './transport-table';
@@ -181,6 +182,8 @@ export async function planLoad(body: ApiBody): Promise<ApiResult> {
     sms: sms.map(smsRowView),
     // ป้ายเอกสาร DO · ใบขน · E-Office ต่อ BL (doc-status.ts)
     docs: await docStatusFor([...items, ...jobs].map((row) => row.bl)),
+    // เลื่อนวัน TRANSPORT (เข้า/ออกจากวันนี้) พร้อมเหตุผล — plan-reschedule.ts
+    reschedules: await reschedulesFor(date),
     recent
   };
 }
