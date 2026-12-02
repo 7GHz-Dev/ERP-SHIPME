@@ -7,6 +7,7 @@
  * - กรองในเดือนนั้น: ช่องค้นหา + ชิปปิ้ง • ค้นทุกเดือน (BL / ตู้ / ชิปเปอร์ / คนรถ / หมายเหตุ ≥ 3 ตัวอักษร)
  * - รูปแบบตามแท็บ "สำเนาของ พฤศจิกายน69": 1 แถว = 1 BL เลขตู้เรียงในช่องเดียว สีหัวคอลัมน์ตามกลุ่ม
  * - ซ่อนคอลัมน์ที่ว่างทั้งคอลัมน์ได้ • แถวรวมท้ายตาราง • หัวตารางค้างตอนเลื่อน
+ * - ปุ่มมุมมอง ทั้งหมด / แพลนงาน / บัญชี — เลือกชุดคอลัมน์ (VIEWS) จำค่าไว้ในเครื่อง
  * - ADMIN (เซิร์ฟเวอร์ส่ง canEdit มา): คลิกช่องของตารางระบบ (ตั้งแต่ ธ.ค. 69) เพื่อแก้ — API updateTransportRecord
  *   คอลัมน์ที่ดึงจากใบปิดบัญชี/ใบแจ้งหนี้ และเดือนที่มาจากชีต แก้ไม่ได้
  */
@@ -50,6 +51,16 @@
     { k:'settled', h:'ปิดบัญชีแล้ว', t:'bool', g:B }
   ];
   var SOURCE_COL = { k:'_where', h:'ไฟล์ / เดือน', g:B };
+  // มุมมอง = ชุดคอลัมน์ที่แสดง (ลำดับตาม COLS) — ผู้ใช้กำหนด 2 ธ.ค. 69
+  var VIEWS = [
+    { id:'all', label:'ทั้งหมด', keys:null },
+    { id:'plan', label:'แพลนงาน', keys:['eta','transportDate','customer','vessel','bl','containerNo','quantity','doFee','dem','note','port','importPort','shipping'] },
+    { id:'account', label:'บัญชี', keys:['transportDate','customer','vessel','bl','containerNo','quantity','doFee','dem','extraMovement','storage',
+      'liftOn','liftOff','orderForm','overtime','sealFee','prb','prbService','inspectorFee','er','knock','tire','falseDecl','detention','repairFee',
+      'otherFee','note','port','importPort','shipping','invoiceNo','settled'] }
+  ];
+  var VIEW_KEY='tt_view';
+  function savedView(){ try { var v=localStorage.getItem(VIEW_KEY); return VIEWS.some(function(x){ return x.id===v; }) ? v : 'all'; } catch(e){ return 'all'; } }
   // ช่องที่ ADMIN แก้ได้ (เก็บใน transport_records) → ชนิดช่องกรอก
   var EDIT = { eta:'date', transportDate:'date', customer:'text', vessel:'text', bl:'text', containerNo:'area', quantity:'int',
     doFee:'money', dem:'money', extraMovement:'money', storage:'money', liftOn:'money', liftOff:'money', overtime:'money',
@@ -65,6 +76,9 @@
     + '.tt-seg button{border:0;background:#fff;padding:8px 14px;font:inherit;font-weight:600;color:#334155;cursor:pointer;min-height:38px}'
     + '.tt-seg button+button{border-left:1px solid #cbd5e1}'
     + '.tt-seg button.on{background:#1f3a5f;color:#fff}'
+    + '.tt-view{display:inline-flex;align-items:center;gap:6px;font-size:13px;color:#475569}'
+    + '.tt-view .tt-seg button{padding:7px 12px;min-height:36px}'
+    + '.tt-view .tt-seg button.on{background:#047857}'
     + '.tt select,.tt input[type=search]{padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font:inherit;background:#fff;min-height:38px;max-width:100%}'
     + '.tt input[type=search]{flex:1 1 220px;min-width:0}'
     + '.tt-btn{border:1px solid #cbd5e1;background:#fff;border-radius:10px;padding:8px 12px;font:inherit;font-weight:600;color:#1f3a5f;cursor:pointer;min-height:38px}'
@@ -131,7 +145,7 @@
 
   function mount(root, opts){
     injectCss();
-    var st={ tabs:[], source:'', sheet:'', rows:[], q:'', searching:false, loading:false, hideEmpty:false, ship:'', canEdit:false, shippers:[] };
+    var st={ tabs:[], source:'', sheet:'', rows:[], q:'', searching:false, loading:false, hideEmpty:false, ship:'', canEdit:false, shippers:[], view:savedView() };
     root.classList.add('tt');
     root.innerHTML = ''
       + '<div class="tt-bar"><div class="tt-seg" role="group" aria-label="ไฟล์"></div>'
@@ -140,6 +154,8 @@
       + '<button type="button" class="tt-btn tt-reload" title="โหลดข้อมูลล่าสุดจากระบบ">โหลดใหม่</button></div>'
       + '<div class="tt-bar"><input type="search" class="tt-q" placeholder="ค้นหา BL / ตู้ / ชิปเปอร์ / คนรถ / หมายเหตุ" aria-label="ค้นหา">'
       + '<button type="button" class="tt-btn tt-all" title="ค้นหาทุกเดือนทุกไฟล์ (อย่างน้อย 3 ตัวอักษร)">🔎 ค้นทุกเดือน</button>'
+      + '<span class="tt-view">มุมมอง <span class="tt-seg tt-views" role="group" aria-label="มุมมองคอลัมน์">'
+      +   VIEWS.map(function(v){ return '<button type="button" data-v="'+v.id+'">'+esc(v.label)+'</button>'; }).join('')+'</span></span>'
       + '<label class="tt-chk"><input type="checkbox" class="tt-hide"> ซ่อนคอลัมน์ว่าง</label></div>'
       + '<div class="tt-info"></div><div class="tt-wrap"></div>';
     var $ = function(sel){ return root.querySelector(sel); };
@@ -192,13 +208,24 @@
       });
     }
 
+    function viewCols(){
+      var v=VIEWS.filter(function(x){ return x.id===st.view; })[0];
+      return v && v.keys ? COLS.filter(function(c){ return v.keys.indexOf(c.k)>=0; }) : COLS;
+    }
+    function markView(){
+      Array.prototype.forEach.call(root.querySelectorAll('.tt-views button'), function(b){
+        var on=b.getAttribute('data-v')===st.view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+      });
+    }
     function render(){
+      markView();
       var rows=visibleRows();
-      var cols=(st.searching?[SOURCE_COL]:[]).concat(COLS.filter(function(c){
+      var base=viewCols();
+      var cols=(st.searching?[SOURCE_COL]:[]).concat(base.filter(function(c){
         if(!st.hideEmpty) return true;
         return rows.some(function(r){ return !isEmpty(c, r[c.k]); });
       }));
-      if(!rows.length) cols=(st.searching?[SOURCE_COL]:[]).concat(COLS.slice(0,8));
+      if(!rows.length) cols=(st.searching?[SOURCE_COL]:[]).concat(base.slice(0,8));
       var tab=st.tabs.filter(function(t){ return t.source===st.source && t.sheet===st.sheet; })[0];
       var boxes=rows.reduce(function(n,r){ return n+(Number(r.quantity)||0); },0);
       var head = st.searching
@@ -281,6 +308,8 @@
       if(kind==='ship') el.addEventListener('change',function(){ finish(true); });
     }
     root.addEventListener('click',function(e){
+      var vb=e.target.closest&&e.target.closest('.tt-views button');
+      if(vb){ st.view=vb.getAttribute('data-v'); try { localStorage.setItem(VIEW_KEY, st.view); } catch(err){} render(); return; }
       var td=e.target.closest&&e.target.closest('td.ed');
       if(td && st.canEdit){ openEditor(td); return; }
       var b=e.target.closest&&e.target.closest('.tt-seg button');
