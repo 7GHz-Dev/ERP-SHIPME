@@ -270,7 +270,7 @@ function miniBubble(b: Box, bl: string, by: string, at: string) {
       { type: 'box', layout: 'horizontal', contents: [pill(b.status)] },
       { type: 'text', text: b.item.containerNo || bl, weight: 'bold', size: 'md', wrap: true, margin: 'sm' },
       { type: 'text', text: `🚚 ${b.item.plate || '-'} • ${b.item.driverName || '-'}`, size: 'xs', color: '#555555', wrap: true },
-      { type: 'text', text: `BL ${bl} • กดโดย ${by} ${hm(at)}`, size: 'xxs', color: '#888888', wrap: true },
+      { type: 'text', text: by ? `BL ${bl} • กดโดย ${by} ${hm(at)}` : `BL ${bl} • อัปเดตล่าสุด ${hm(at)}`, size: 'xxs', color: '#888888', wrap: true },
       boxButtons(b)
     ] }
   };
@@ -412,7 +412,7 @@ export async function handleReleasePostback(ev: any, origin: string) {
     if (res.error === 'stale') {
       const box = { item, step: res.step, status: res.current! };
       await replyLine(replyToken, [{ type: 'text', text: `${cn} เป็น "${RELEASE_STEPS[res.current!]}" อยู่แล้ว — ปุ่มนี้มาจากการ์ดเก่า ใช้ปุ่มด้านล่างแทน` },
-        { type: 'flex', altText: `${cn} • ${RELEASE_STEPS[res.current!]}`, contents: miniBubble(box, item.bl, '-', res.step!.updatedAt) }]);
+        { type: 'flex', altText: `${cn} • ${RELEASE_STEPS[res.current!]}`, contents: miniBubble(box, item.bl, '', res.step!.updatedAt) }]);
     } else await say('เปลี่ยนสถานะไม่สำเร็จ ลองใหม่อีกครั้ง');
     return true;
   }
