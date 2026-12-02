@@ -46,6 +46,12 @@ const TYPE_LABEL: Record<JobType, string> = { MSFZ: 'MSFZ • ฟรีโซน
 const text = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 const blKey = (bl: unknown) => String(bl ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const hm = (iso: string) => new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+const TH_DAY = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+/** "2026-12-09" → "พุธ 9 ธ.ค. 69" (วันที่งาน ตัวใหญ่หัวการ์ด / หน้าสถานะ) */
+export function thJobDate(date: string) {
+  const [y, m, d] = date.split('-').map(Number);
+  return `${TH_DAY[new Date(Date.UTC(y, m - 1, d)).getUTCDay()]} ${thShortDate(date)} ${String(y + 543).slice(2)}`;
+}
 const fmtPhone = (p: string) => (p.length === 10 ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p);
 
 // ---------------- สถานะ ----------------
@@ -270,10 +276,11 @@ function introBubble(date: string, ship: string, jobs: BlJob[], link: Link) {
   };
   return {
     type: 'bubble', size: 'mega',
-    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
-      { type: 'text', text: `SHIPME • งานปล่อยตู้ ${thShortDate(date)} • ${ship}`, color: AMBER, size: 'xs', weight: 'bold', wrap: true },
-      { type: 'text', text: `${all.length} ตู้ • ${jobs.length} BL`, color: '#FFFFFF', weight: 'bold', size: 'xl', margin: 'xs' },
-      { type: 'text', text: 'เลื่อนขวาดูราย BL →', color: '#FFFFFF', size: 'xs', margin: 'xs' }
+    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '16px', contents: [
+      { type: 'text', text: `SHIPME • งานปล่อยตู้ • ชิปปิ้ง ${ship}`, color: '#C7D2E3', size: 'xs', weight: 'bold', wrap: true },
+      { type: 'text', text: `📅 ${thJobDate(date)}`, color: AMBER, weight: 'bold', size: 'xxl', margin: 'sm', wrap: true },
+      { type: 'text', text: `${all.length} ตู้ • ${jobs.length} BL`, color: '#FFFFFF', weight: 'bold', size: 'lg', margin: 'sm' },
+      { type: 'text', text: 'เลื่อนขวาดูราย BL →', color: '#C7D2E3', size: 'xs', margin: 'xs' }
     ] },
     body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [...section('MSFZ'), ...section('TRANSIT')] },
     footer: { type: 'box', layout: 'vertical', contents: [
@@ -534,7 +541,7 @@ export async function releaseBoard(body: ApiBody): Promise<ApiResult> {
   if (!t) return { ok: false, error: 'link_expired' };
   const jobs = await dayJobs(t.date, t.username);
   return {
-    ok: true, date: t.date, dateTh: thShortDate(t.date), shipper: await shipperName(t.username), steps: RELEASE_STEPS, colors: COLORS, next: NEXT_LABEL,
+    ok: true, date: t.date, dateTh: thShortDate(t.date), dateFull: thJobDate(t.date), shipper: await shipperName(t.username), steps: RELEASE_STEPS, colors: COLORS, next: NEXT_LABEL,
     jobs: jobs.map((j) => ({ bl: j.bl, port: j.port, type: j.type, boxes: j.boxes.map((b) => ({
       id: b.item.id, containerNo: b.item.containerNo, driverName: b.item.driverName, plate: b.item.plate,
       phone: smsPhone(b.item.phone), status: b.status, updatedAt: b.step?.updatedAt || ''

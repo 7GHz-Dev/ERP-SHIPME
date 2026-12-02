@@ -10,9 +10,9 @@
 <!--
   หน้าสถานะงานปล่อยตู้ — เปิดจากปุ่ม "อัปเดตสถานะ" ในการ์ดกลุ่ม LINE ของชิปปิ้ง (release-cards.ts)
   ลิงก์ลงนาม ?t=… (วัน + ชิปปิ้ง หมดอายุ 3 วัน) ไม่ต้องล็อกอิน — API releaseBoard / releaseBoardSet
-  2 แท็บ (ผู้ใช้กำหนด 2 ธ.ค. 69):
-    สรุปสถานะ  — ภาพรวมทั้งวัน: แจก ER แล้วกี่ตู้ · จำนวนตู้แต่ละสถานะ (กดไปดูตู้) · MSFZ / TRANSIT · ความคืบหน้าราย BL
+  2 แท็บ (ผู้ใช้กำหนด 2 ธ.ค. 69) — อัปเดตสถานะอยู่ซ้าย (เปิดมาเป็นแท็บนี้) · สรุปสถานะอยู่ขวา:
     อัปเดตสถานะ — กรอบแยกชุด BL ชัด ๆ · แต่ละตู้กดปุ่มสถานะได้เลย (6 ปุ่ม บันทึกทันที) · ค้นหา / กรองสถานะ
+    สรุปสถานะ  — หัวสรุป (วันที่งาน · ชิปปิ้ง · ตู้/BL · MSFZ/TRANSIT) · จำนวนตู้แต่ละสถานะ (กดไปดูตู้) · ความคืบหน้าราย BL
   &i=<itemId> = เปิดที่แท็บอัปเดต แล้วเลื่อนไปที่ตู้นั้น
 -->
 <style>
@@ -37,12 +37,17 @@
   .card{ background:var(--card); border-radius:14px; padding:14px; box-shadow:0 1px 2px rgba(11,42,82,.08) }
   .card h3{ margin:0 0 10px; font-size:15px; color:var(--navy) }
   /* ---- สรุป ---- */
-  .kpi{ display:grid; grid-template-columns:1fr 1fr; gap:10px }
-  .kpi .k{ background:var(--card); border-radius:14px; padding:12px 14px; box-shadow:0 1px 2px rgba(11,42,82,.08) }
-  .kpi .k small{ display:block; color:var(--sub); font-size:12.5px }
-  .kpi .k b{ font-size:26px; line-height:1.2; font-variant-numeric:tabular-nums }
-  .kpi .k i{ display:block; height:7px; border-radius:4px; background:#e9edf2; margin-top:6px; overflow:hidden; font-style:normal }
-  .kpi .k i s{ display:block; height:100%; background:#06a64b; border-radius:4px; text-decoration:none }
+  .hero{ background:linear-gradient(135deg,#0b2a52,#163f74); color:#fff; border-radius:16px; padding:16px; display:grid; gap:10px; box-shadow:0 2px 8px rgba(11,42,82,.25) }
+  .hero .who{ font-size:13px; color:#c7d2e3; font-weight:700 }
+  .hero .date{ font-size:26px; font-weight:700; color:var(--amber); line-height:1.2 }
+  .hero .tot{ display:flex; align-items:baseline; gap:8px; flex-wrap:wrap }
+  .hero .tot b{ font-size:34px; line-height:1; font-variant-numeric:tabular-nums }
+  .hero .tot span{ font-size:15px; color:#dbe3ee }
+  .hero .split{ display:grid; grid-template-columns:1fr 1fr; gap:8px }
+  .hero .split div{ background:rgba(255,255,255,.1); border-radius:12px; padding:8px 10px }
+  .hero .split small{ display:block; font-size:12px; font-weight:700 }
+  .hero .split strong{ font-size:20px } .hero .split em{ font-style:normal; font-size:12px; color:#c7d2e3 }
+  .hero .split .MSFZ small{ color:#ffd98a } .hero .split .TRANSIT small{ color:#a9c8ff }
   .srow{ display:grid; grid-template-columns:12px 1fr 1.2fr 34px 18px; gap:8px; align-items:center; padding:9px 2px; border-top:1px solid var(--sep); cursor:pointer; background:none; border-left:0; border-right:0; border-bottom:0; width:100%; font:inherit; color:inherit; text-align:left; min-height:44px }
   .srow:first-of-type{ border-top:0 }
   .srow .dot{ width:12px; height:12px; border-radius:50% }
@@ -95,24 +100,24 @@
 <header id="hd">
   <div class="t"><b id="title">สถานะงานปล่อย</b><span id="count"></span></div>
   <div class="tabs" role="tablist">
-    <button id="tab-sum" class="on" role="tab" aria-selected="true">📊 สรุปสถานะ</button>
-    <button id="tab-upd" role="tab" aria-selected="false">✏️ อัปเดตสถานะ</button>
+    <button id="tab-upd" class="on" role="tab" aria-selected="true">✏️ อัปเดตสถานะ</button>
+    <button id="tab-sum" role="tab" aria-selected="false">📊 สรุปสถานะ</button>
   </div>
 </header>
 <div class="wrap">
-  <section class="panel" id="p-sum"><div class="msg">กำลังโหลด…</div></section>
-  <section class="panel" id="p-upd" hidden>
+  <section class="panel" id="p-sum" hidden></section>
+  <section class="panel" id="p-upd">
     <div class="tools"><input id="q" type="search" placeholder="ค้นหา เลขตู้ / BL / ทะเบียน / คนขับ" aria-label="ค้นหา">
       <input id="who" type="text" maxlength="40" placeholder="ชื่อผู้กด" aria-label="ชื่อผู้กด (จำไว้ในเครื่องนี้)"></div>
     <div class="chips" id="chips" role="group" aria-label="กรองตามสถานะ"></div>
-    <div id="list" style="display:grid;gap:14px"></div>
+    <div id="list" style="display:grid;gap:14px"><div class="msg">กำลังโหลด…</div></div>
   </section>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 (function(){
   var qs=new URLSearchParams(location.search), token=qs.get('t')||'', focusId=qs.get('i')||'';
-  var S={ data:null, filt:-1, tab:focusId?'upd':'sum', focused:false };
+  var S={ data:null, filt:-1, tab:'upd', focused:false };
   var $=function(id){ return document.getElementById(id); };
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function api(p){ return fetch('/api',{ method:'POST', headers:{'Content-Type':'application/json;charset=utf-8'}, body:JSON.stringify(p) }).then(function(r){ return r.json(); }); }
@@ -134,20 +139,18 @@
     var d=S.data, boxes=all(), c=counts(boxes), max=Math.max.apply(null,c)||1, n=boxes.length;
     var types=['MSFZ','TRANSIT'].map(function(t){
       var js=d.jobs.filter(function(j){ return j.type===t; }), bx=js.reduce(function(a,j){ return a+j.boxes.length; },0);
-      var er=js.reduce(function(a,j){ return a+j.boxes.filter(function(b){ return b.status===5; }).length; },0);
-      return '<div class="ty '+t+'"><b>'+(t==='MSFZ'?'MSFZ • ฟรีโซน':'TRANSIT • ผ่านแดน')+'</b><strong>'+bx+'</strong> ตู้<small>'+js.length+' BL • แจก ER แล้ว '+er+'/'+bx+'</small></div>';
+      return '<div class="'+t+'"><small>'+(t==='MSFZ'?'MSFZ • ฟรีโซน':'TRANSIT • ผ่านแดน')+'</small><strong>'+bx+'</strong> ตู้ <em>'+js.length+' BL</em></div>';
     }).join('');
     $('p-sum').innerHTML=
-      '<div class="kpi"><div class="k"><small>ตู้ทั้งหมด</small><b>'+n+'</b> <small style="display:inline">ตู้ • '+d.jobs.length+' BL</small></div>'+
-      '<div class="k"><small>แจก ER แล้ว</small><b>'+c[5]+'</b><small style="display:inline"> / '+n+'</small><i><s style="width:'+(n?Math.round(c[5]/n*100):0)+'%"></s></i></div></div>'+
+      '<div class="hero"><div class="who">สรุปงานปล่อยตู้ • ชิปปิ้ง '+esc(d.shipper)+'</div><div class="date">📅 '+esc(d.dateFull||d.dateTh)+'</div>'+
+      '<div class="tot"><b>'+n+'</b><span>ตู้ • '+d.jobs.length+' BL</span></div><div class="split">'+types+'</div></div>'+
       '<div class="card"><h3>จำนวนตู้แต่ละสถานะ</h3>'+d.steps.map(function(s,k){
         return '<button type="button" class="srow" data-goto="'+k+'" aria-label="ดูตู้สถานะ '+esc(s)+'"><span class="dot" style="background:'+d.colors[k]+'"></span><span>'+esc(s)+'</span>'+
           '<span class="bar"><s style="width:'+(c[k]?Math.max(4,Math.round(c[k]/max*100)):0)+'%;background:'+d.colors[k]+'"></s></span><span class="n">'+c[k]+'</span><span class="go">›</span></button>';
       }).join('')+'</div>'+
-      '<div class="types">'+types+'</div>'+
       '<div class="card"><h3>ความคืบหน้าราย BL</h3>'+d.jobs.map(function(j){
         var cc=counts(j.boxes), tot=j.boxes.length;
-        return '<div class="blp"><div class="h"><b>'+esc(j.bl)+'</b><span><span class="tag '+j.type+'">'+j.type+'</span> ER '+cc[5]+'/'+tot+'</span></div>'+
+        return '<div class="blp"><div class="h"><b>'+esc(j.bl)+'</b><span><span class="tag '+j.type+'">'+j.type+'</span> '+tot+' ตู้</span></div>'+
           '<div class="stack">'+cc.map(function(v,k){ return v?'<s style="width:'+(v/tot*100)+'%;background:'+d.colors[k]+'" title="'+esc(d.steps[k])+' '+v+'"></s>':''; }).join('')+'</div></div>';
       }).join('')+'</div>';
   }
@@ -178,9 +181,9 @@
   }
   function render(){
     if(!S.data) return;
-    var c=counts(all());
+
     $('title').textContent='งานปล่อย '+S.data.dateTh+' • '+S.data.shipper;
-    $('count').textContent='แจก ER แล้ว '+c[5]+'/'+all().length;
+    $('count').textContent=all().length+' ตู้';
     if(S.tab==='sum') renderSum(); else renderUpd();
   }
   function setStatus(id, to, btn){
