@@ -459,7 +459,8 @@ function plRender(){
 
   html+='<div class="pl-actions">'+
     '<button class="btn btn-ghost btn-sm" data-act="addrow">＋ เพิ่มแถว</button>'+
-    (plan.rows.length?'<button class="btn btn-primary btn-sm" data-act="notifyimg" title="สร้างรูปสรุปงานของวันนี้ ไว้ส่งไลน์ให้ชิปปิ้ง">📣 แจ้งชิปปิ้ง</button>':'')+
+    (plan.rows.length?'<button class="btn btn-primary btn-sm" data-act="notifyimg" title="สร้างรูปสรุปงานของวันนี้ ไว้ส่งไลน์ให้ชิปปิ้ง">📣 แจ้งชิปปิ้ง</button>'+
+      '<button class="btn btn-ghost btn-sm" data-act="eoprint" title="รวมไฟล์ E-Office หลาย BL แล้วปริ้นทีเดียว">🖨 ปริ้น E-Office</button>':'')+
     '<button class="btn btn-ghost btn-sm" data-act="reauto" title="เลือกชิปปิ้งใหม่ตามท่า/ชีต (ยกเว้นแถวที่แก้เอง)">↺ เลือกชิปปิ้งตามท่าอีกครั้ง</button>'+
     '<span class="grow"></span>'+
     (d.plan?'<button class="btn btn-ghost btn-sm" data-act="delete" style="color:#b91c1c">ลบแพลน</button>':'')+
@@ -521,6 +522,121 @@ function plNotifyImage(btn){
   }).then(function(cv){ TableImage.show(cv, 'plan-'+plan.date+'.png'); })
     .catch(function(){ toast('สร้างรูปไม่สำเร็จ'); })
     .then(function(){ if(btn) btn.disabled=false; });
+}
+
+/**
+ * ปริ้นชุด E-Office หลาย BL ทีเดียว (ผู้ใช้กำหนด 2 ธ.ค. 69) — รวมเป็น PDF ไฟล์เดียวในเบราว์เซอร์ (pdf-lib) แล้วเปิดให้กดปริ้น
+ * 1 ชุด = ทุกหน้าในไฟล์ E-Office ต่อด้วย หน้าที่ 2 × (จำนวนตู้ + 3) แผ่น · ไฟล์มีหน้าเดียว = ใช้หน้าที่ 1 แทน
+ * เรียงชุดตามท่า แล้วตามชิปปิ้ง (เหมือนรูปแจ้งชิปปิ้ง) · จำนวนตู้ = ตู้ของ BL ในแพลนบนหน้าจอ
+ */
+var PL_PDFLIB='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
+var PL_EO_EXTRA=3;
+function plLoadPdfLib(){
+  if(window.PDFLib) return Promise.resolve(window.PDFLib);
+  if(plLoadPdfLib.p) return plLoadPdfLib.p;
+  plLoadPdfLib.p=new Promise(function(ok, bad){
+    var s=document.createElement('script'); s.src=PL_PDFLIB;
+    s.onload=function(){ window.PDFLib ? ok(window.PDFLib) : bad(new Error('pdf-lib')); };
+    s.onerror=function(){ plLoadPdfLib.p=null; bad(new Error('pdf-lib')); };
+    document.head.appendChild(s);
+  });
+  return plLoadPdfLib.p;
+}
+function plEofficeSets(){
+  var docs=(plan.data && plan.data.docs)||{};
+  var cmp=function(a,b){ return String(a).localeCompare(String(b),'en',{numeric:true}); };
+  return plGroups().filter(function(g){ return g.key.charAt(0)!=='#'; }).map(function(g){
+    var rows=g.idx.map(function(i){ return plan.rows[i]; }), first=rows[0], d=docs[docBadgeKey(first.bl)];
+    return { bl:first.bl, n:rows.length, port:plUniq(rows.map(function(r){ return r.port; })).join(', '),
+      ship:plUniq(rows.map(function(r){ return plShipperName(r.username); })).join(', '),
+      file:d && d.eoffice && d.eoffice.url ? d.eoffice : null };
+  }).sort(function(a,b){ return cmp(a.port,b.port) || a.ship.localeCompare(b.ship) || cmp(a.bl,b.bl); });
+}
+/** รวมชุด E-Office → bytes ของ PDF (onStep รายงานความคืบหน้า) · ชุดที่โหลดไม่ได้ข้ามแล้วคืนใน failed */
+function plEofficeBuild(sets, onStep){
+  return plLoadPdfLib().then(function(L){
+    return L.PDFDocument.create().then(function(out){
+      var failed=[], pages=0, i=0;
+      function next(){
+        if(i>=sets.length) return (pages ? out.save() : Promise.resolve(null)).then(function(bytes){ return { bytes:bytes, failed:failed, pages:pages }; });
+        var set=sets[i++];
+        if(onStep) onStep(i, sets.length, set);
+        return fetch(set.file.url, { cache:'no-store' }).then(function(r){
+          if(!r.ok) throw new Error('HTTP '+r.status);
+          return r.arrayBuffer();
+        }).then(function(buf){
+          return L.PDFDocument.load(buf, { ignoreEncryption:true });
+        }).then(function(src){
+          var count=src.getPageCount(), all=[];
+          for(var p=0;p<count;p++) all.push(p);
+          var rep=count>=2 ? 1 : 0, extra=[];
+          for(var k=0;k<set.n+PL_EO_EXTRA;k++) extra.push(rep);
+          return out.copyPages(src, all.concat(extra)).then(function(copied){
+            copied.forEach(function(pg){ out.addPage(pg); });
+            pages+=copied.length; set.pages=count; set.total=copied.length;
+          });
+        }).catch(function(err){ failed.push({ bl:set.bl, error:String(err && err.message || err) }); }).then(next);
+      }
+      return next();
+    });
+  });
+}
+function plEofficeDialog(){
+  var sets=plEofficeSets();
+  if(!sets.length){ toast('ยังไม่มี BL ในแพลน'); return; }
+  var have=sets.filter(function(s){ return s.file; }).length;
+  var bg=document.createElement('div');
+  bg.className='modal-bg';
+  bg.innerHTML='<div class="modal" style="max-width:640px"><h3>🖨 ปริ้นชุด E-Office</h3>'+
+    '<p class="muted" style="margin:-6px 0 10px">1 ชุด = <b>ทุกหน้าในไฟล์</b> ต่อด้วย <b>หน้าที่ 2 × (จำนวนตู้ + '+PL_EO_EXTRA+')</b> แผ่น • เรียงตามท่า แล้วตามชิปปิ้ง • มีไฟล์ '+have+' จาก '+sets.length+' BL</p>'+
+    '<label style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-start;margin-bottom:6px;font-weight:600;width:auto"><input type="checkbox" id="pl-eo-all" style="width:auto;padding:0;margin:0"'+(have?' checked':'')+'> เลือกทั้งหมดที่มีไฟล์</label>'+
+    '<div class="tablewrap" style="max-height:46vh"><table class="inv-tbl"><thead><tr><th></th><th>BL</th><th>ท่า</th><th>ชิปปิ้ง</th><th>ตู้</th><th>หน้าที่ 2 ซ้ำ</th></tr></thead><tbody>'+
+    sets.map(function(s, i){
+      return '<tr'+(s.file?'':' style="color:#94a3b8"')+'><td><input type="checkbox" class="pl-eo-pick" data-i="'+i+'"'+(s.file?' checked':' disabled')+' aria-label="เลือก '+esc(s.bl)+'"></td>'+
+        '<td class="mono">'+esc(s.bl)+(s.file?'':'<div class="pl-sub bad">ยังไม่มีไฟล์ E-Office</div>')+'</td><td>'+esc(s.port||'—')+'</td><td>'+esc(s.ship||'—')+'</td>'+
+        '<td style="text-align:center">'+s.n+'</td><td style="text-align:center">'+(s.n+PL_EO_EXTRA)+' แผ่น</td></tr>';
+    }).join('')+'</tbody></table></div>'+
+    '<div id="pl-eo-msg" class="muted" style="margin-top:8px;min-height:20px" aria-live="polite"></div>'+
+    '<div class="actions" style="margin-top:8px"><button class="btn btn-ghost btn-sm" data-x>ปิด</button>'+
+      '<button class="btn btn-primary btn-sm" data-ok>🖨 รวมไฟล์แล้วปริ้น</button></div></div>';
+  document.body.appendChild(bg);
+  var close=function(){ bg.remove(); };
+  var picks=bg.querySelectorAll('.pl-eo-pick'), msg=bg.querySelector('#pl-eo-msg'), ok=bg.querySelector('[data-ok]');
+  var chosen=function(){ return [].filter.call(picks, function(c){ return c.checked; }).map(function(c){ return sets[+c.getAttribute('data-i')]; }); };
+  var sum=function(){
+    var list=chosen(), extra=list.reduce(function(a,s){ return a+s.n+PL_EO_EXTRA; },0);
+    msg.style.color=''; msg.textContent='เลือก '+list.length+' ชุด • หน้าที่ 2 ซ้ำรวม '+extra+' แผ่น (+ ทุกหน้าในไฟล์)';
+    ok.disabled=!list.length;
+  };
+  bg.querySelector('[data-x]').onclick=close;
+  bg.addEventListener('click', function(e){ if(e.target===bg) close(); });
+  bg.querySelector('#pl-eo-all').addEventListener('change', function(){ var on=this.checked; [].forEach.call(picks, function(c){ if(!c.disabled) c.checked=on; }); sum(); });
+  [].forEach.call(picks, function(c){ c.addEventListener('change', sum); });
+  sum();
+  ok.onclick=function(){
+    var list=chosen(); if(!list.length) return;
+    // เปิดหน้าต่างไว้ก่อนตอนกด (กันเบราว์เซอร์บล็อกป๊อปอัป) แล้วค่อยใส่ไฟล์ที่รวมเสร็จ
+    var win=window.open('', '_blank');
+    if(win) win.document.body.textContent='กำลังรวมไฟล์ E-Office…';
+    ok.disabled=true;
+    plEofficeBuild(list, function(i, n, s){ msg.textContent='กำลังโหลด '+i+'/'+n+' — '+s.bl; }).then(function(res){
+      ok.disabled=false;
+      if(!res.bytes){
+        if(win) win.close();
+        msg.style.color='#b91c1c'; msg.textContent='โหลดไฟล์ไม่ได้เลย — ลิงก์ไฟล์อาจหมดอายุ ให้กด "ดึงงาน" ใหม่แล้วลองอีกครั้ง';
+        return;
+      }
+      var url=URL.createObjectURL(new Blob([res.bytes], { type:'application/pdf' }));
+      if(win) win.location.href=url;
+      else { var a=document.createElement('a'); a.href=url; a.download='E-Office-'+plan.date+'.pdf'; document.body.appendChild(a); a.click(); a.remove(); }
+      msg.style.color=res.failed.length?'#b45309':'#047857';
+      msg.textContent='รวมแล้ว '+(list.length-res.failed.length)+' ชุด • '+res.pages+' หน้า — กดปริ้นในหน้าต่างที่เปิดขึ้น'+
+        (res.failed.length?' • โหลดไม่ได้: '+res.failed.map(function(f){ return f.bl; }).join(', ')+' (ลิงก์อาจหมดอายุ — กด "ดึงงาน" ใหม่)':'');
+    }).catch(function(){
+      ok.disabled=false; if(win) win.close();
+      msg.style.color='#b91c1c'; msg.textContent='โหลดตัวรวมไฟล์ PDF ไม่ได้ — ตรวจอินเทอร์เน็ตแล้วลองใหม่';
+    });
+  };
 }
 
 function plMappingHelp(){
@@ -586,6 +702,7 @@ function plOnClick(e){
   if(act==='template') return plDownloadTemplate();
   if(act==='track') return plRefreshTracking(b);
   if(act==='notifyimg') return plNotifyImage(b);
+  if(act==='eoprint') return plEofficeDialog();
   if(act==='addrow'){
     plan.rows.push({ id:null, bl:'', containerNo:'', port:'', destination:'', customer:'', source:'MANUAL', sheetShipping:'', sheetUser:'',
                      driverName:'', plate:'', phone:'', username:'', assignedBy:'' });
