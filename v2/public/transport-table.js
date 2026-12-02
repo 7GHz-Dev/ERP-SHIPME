@@ -69,6 +69,8 @@
   // ค่าใช้จ่ายที่ฝ่ายบัญชีดูได้เท่านั้น — เซิร์ฟเวอร์ส่ง costsHidden มาเมื่อผู้ใช้ไม่ใช่ฝ่ายบัญชี/ADMIN (ยอดถูกตัดตั้งแต่ฝั่งเซิร์ฟเวอร์)
   var ACCOUNT_COLS=['dem','extraMovement','storage','liftOn','liftOff','orderForm','overtime','sealFee','prb','prbService',
     'inspectorFee','er','knock','tire','falseDecl','detention','repairFee','otherFee'];
+  // แผนกที่ไม่ใช่บัญชี: ช่องแลก DO แสดงสถานะเอกสารจากแพลนงานแทนยอดเงิน (DO · E-Office · มีใบขน ติ๊กเองได้)
+  var STATUS_COL = { k:'doFee', h:'สถานะ', t:'docs', g:Y };
   function savedView(){ try { var v=localStorage.getItem(VIEW_KEY); return VIEWS.some(function(x){ return x.id===v; }) ? v : 'all'; } catch(e){ return 'all'; } }
   function savedCols(){
     try { var v=JSON.parse(localStorage.getItem(COLS_KEY)||'null'); if(Array.isArray(v) && v.length) return v; } catch(e){}
@@ -146,7 +148,24 @@
     var d=new Date(iso); if(isNaN(d)) return '';
     return String(d.getDate()).padStart(2,'0')+'/'+String(d.getMonth()+1).padStart(2,'0')+'/'+d.getFullYear()+' '+String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0');
   }
+  /** สถานะเอกสาร (row.docs จาก doc-status.ts) — DO · E-Office (กดเปิดไฟล์) · ใบขน (ปุ่มติ๊กเอง) */
+  var PILL='display:inline-block;font-size:11px;line-height:1.6;padding:0 7px;border-radius:999px;margin:1px 2px;white-space:nowrap;text-decoration:none;border:0;font-family:inherit;';
+  var P_OK=PILL+'background:#dcfce7;color:#166534;', P_NO=PILL+'background:#fee2e2;color:#b91c1c;', P_GRAY=PILL+'background:#e5e7eb;color:#4b5563;';
+  function docsCell(row, at){
+    var d=row.docs||{}, m=d.declMark;
+    var DO={ yes:['✓ DO',P_OK], no:['✗ DO',P_NO], notfound:['DO ไม่พบใน KOLA',P_GRAY] }[d.do] || ['? DO',P_GRAY];
+    var eo=d.eoffice ? (d.eoffice.url ? '<a style="'+P_OK+'" href="'+esc(d.eoffice.url)+'" target="_blank" rel="noopener" title="'+esc(d.eoffice.fileName)+'">✓ E-Office</a>'
+      : '<span style="'+P_OK+'">✓ E-Office</span>') : '<span style="'+P_NO+'">✗ E-Office</span>';
+    var tip=m ? 'ติ๊กโดย '+m.by+' • '+stamp(m.at)+' — กดเพื่อเอาติ๊กออก' : 'กดเพื่อติ๊กว่ามีใบขนแล้ว';
+    var decl='<button type="button" class="tt-decl" data-i="'+at+'" style="'+(m?P_OK:P_GRAY)+'cursor:pointer" title="'+esc(tip)+'">'+(m?'✓ ใบขน':'+ ใบขน')+'</button>';
+    return '<td class="tt-docs"><span style="'+DO[1]+'">'+DO[0]+'</span>'+eo+decl+'</td>';
+  }
+  function docsText(row){
+    var d=row.docs||{};
+    return ({ yes:'DO ✓', no:'DO ✗' }[d.do] || 'DO ?')+'  E-Office '+(d.eoffice?'✓':'✗')+(d.declMark?'  ใบขน ✓':'');
+  }
   function isEmpty(col, v){
+    if(col.t==='docs') return false;
     if(col.t==='money'||col.t==='qty') return !(Number(v)>0);
     if(col.t==='bool') return !v;
     if(col.t==='star') return String(v||'').indexOf('*')<0;
@@ -254,7 +273,10 @@
         var on=b.getAttribute('data-v')===st.view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
       });
     }
-    function allowedCols(){ return st.costsHidden ? COLS.filter(function(c){ return ACCOUNT_COLS.indexOf(c.k)<0; }) : COLS; }
+    function allowedCols(){
+      if(!st.costsHidden) return COLS;
+      return COLS.filter(function(c){ return ACCOUNT_COLS.indexOf(c.k)<0; }).map(function(c){ return c.k==='doFee' ? STATUS_COL : c; });
+    }
     function shownCols(rows){
       return viewCols().filter(function(c){
         if(!st.hideEmpty) return true;
@@ -294,6 +316,7 @@
     // ---- รูปส่งไลน์ ----
     function imgCell(c, r){
       var v=r[c.k];
+      if(c.t==='docs') return docsText(r);
       if(c.t==='money') return Number(v)>0 ? money(v) : '';
       if(c.t==='qty') return Number(v)>0 ? { t:String(Math.round(Number(v))), bold:true } : '';
       if(c.t==='date') return dmy(v);
@@ -342,7 +365,8 @@
           +(tab&&tab.from?' • วันที่ '+dmy(tab.from)+' – '+dmy(tab.to):'')
           +(st.system?' • <b style="color:#047857">ข้อมูลจากระบบ</b> (Transport Request + ใบปิดบัญชี + ใบแจ้งหนี้)':'')
           +(tab&&tab.syncedAt?(st.system?' • อัปเดตล่าสุด ':' • อัปเดตจากชีตล่าสุด ')+stamp(tab.syncedAt):'');
-      if(rows.some(function(r){ return r.system; })){
+      if(st.costsHidden) head+='<br><span style="color:#475569">สถานะ = DO / E-Office จากแพลนงาน • กด “+ ใบขน” เพื่อติ๊กว่ามีใบขนแล้ว</span>';
+      else if(rows.some(function(r){ return r.system; })){
         head+=rows.some(function(r){ return r.kolaDo==='unknown'; })
           ? '<br><span style="color:#b45309">⚠ ดึงยอดชำระค่าแลก DO จาก ERP KOLA ไม่ได้ตอนนี้ — แลก DO / DEM / Detention แสดงยอดที่บันทึกในระบบ กด "โหลดใหม่" อีกครั้ง</span>'
           : '<br><span style="color:#047857">แลก DO / DEM / Detention = ยอดชำระที่ตั้งเบิกแล้วใน ERP KOLA (ตัวเลขขีดเส้นใต้ กดดูแยกรายการ)</span>';
@@ -363,6 +387,7 @@
         var at=st.rows.indexOf(r), ed=st.canEdit && r.system;
         var kc=(r.kola && r.kola.cols) || [];
         html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){
+          if(c.t==='docs') return docsCell(r, at);
           var h=cell(c,r);
           // ยอดจาก ERP KOLA — กดดูแยกรายการ (ไม่ใช่ช่องแก้)
           if(kc.indexOf(c.k)>=0) return h.replace('<td class="', '<td data-i="'+at+'" data-bd="'+c.k+'" title="ยอดจาก ERP KOLA — กดดูแยกรายการ" class="kv ');
@@ -423,6 +448,20 @@
       el.addEventListener('blur',function(){ finish(true); });
       if(kind==='ship') el.addEventListener('change',function(){ finish(true); });
     }
+    // ---- ติ๊ก "มีใบขน" เอง (API setDeclFlag — เก็บราย BL) ----
+    function toggleDecl(btn){
+      var row=st.rows[+btn.getAttribute('data-i')]; if(!row) return;
+      var on=!!(row.docs && row.docs.declMark);
+      if(on && !confirm('เอาติ๊ก "มีใบขน" ของ BL '+row.bl+' ออก?')) return;
+      btn.disabled=true;
+      opts.api({ action:'setDeclFlag', token:opts.token, bl:row.bl, value:!on }).then(function(res){
+        if(!res || !res.ok){ btn.disabled=false; msg('บันทึกไม่สำเร็จ: '+((res&&res.error)||'ไม่ทราบสาเหตุ')); return; }
+        // BL เดียวกันหลายแถว (คนละวัน) ใช้สถานะเดียวกัน
+        var k=String(row.bl||'').toUpperCase().replace(/[^A-Z0-9]/g,'');
+        st.rows.forEach(function(r){ if(String(r.bl||'').toUpperCase().replace(/[^A-Z0-9]/g,'')===k){ r.docs=Object.assign({}, r.docs, { declMark:res.declMark }); } });
+        render(); msg(res.declMark ? '✓ มีใบขน — '+row.bl : 'เอาติ๊กใบขนออกแล้ว — '+row.bl, true);
+      }).catch(function(){ btn.disabled=false; msg('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
+    }
     // ---- แยกรายการยอดจาก ERP KOLA ----
     var pop=null;
     function closePop(){ if(pop){ pop.remove(); pop=null; } }
@@ -453,6 +492,8 @@
       var vb=e.target.closest&&e.target.closest('.tt-views button');
       if(vb){ st.view=vb.getAttribute('data-v'); try { localStorage.setItem(VIEW_KEY, st.view); } catch(err){} closePicker(); render(); return; }
       if(e.target.closest&&e.target.closest('.tt-cols')){ openPicker(e.target.closest('.tt-cols')); return; }
+      var db=e.target.closest&&e.target.closest('.tt-decl');
+      if(db){ toggleDecl(db); return; }
       if(e.target.closest&&e.target.closest('.tt-img')){ makeImage(e.target.closest('.tt-img')); return; }
       var td=e.target.closest&&e.target.closest('td.ed');
       if(td && st.canEdit){ openEditor(td); return; }

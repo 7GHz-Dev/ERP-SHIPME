@@ -66,6 +66,7 @@ import { saveDataImage } from './storage';
 import { lookupTransport, transportDiagnostics } from './transport';
 import { pruneTransportSheets, syncTransportSheet, transportSyncStatus } from './transport-sync';
 import { TRANSPORT_VIEW_ROLES, transportTable } from './transport-table';
+import { setDeclFlag } from './doc-status';
 import {
   deleteTransportRecord, editableShippers, importTransportRequest, transportRecordsDay, updateTransportRecord
 } from './transport-records';
@@ -482,6 +483,11 @@ const handlers: Record<string, Handler> = {
     const res = await transportTable(body, session.user.role);
     if (res.ok && session.user.role === 'admin') Object.assign(res, { canEdit: true, shippers: await editableShippers() });
     return res;
+  },
+  // ติ๊ก "มีใบขน" เอง — แพลนงาน (ADMIN/ผู้จัดการ) + ตารางขนส่งของแผนกที่ไม่ใช่บัญชี (doc-status.ts)
+  setDeclFlag: async (body) => {
+    const session = await guard(body, ['admin', 'manager', 'employee-shipping', 'employee-office']);
+    return session.error || setDeclFlag(body, session.user);
   },
   updateTransportRecord: async (body) => {
     const session = await guard(body, ['admin']);

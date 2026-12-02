@@ -196,7 +196,7 @@ function plRowHtml(row, i, opt){
     '<td><span class="pl-src'+(extra?' extra':'')+'" title="'+esc(row.source)+'">'+esc(src)+'</span></td>'+
     '<td class="pl-eta">'+(row.eta?esc(plDmy(row.eta)):'<span class="muted">—</span>')+'</td>'+
     '<td>'+(opt.g?inp('bl','mono','BL'):plBlInput(row))+'</td>'+
-    '<td class="pl-st">'+(opt.g?'':docBadges(plan.data && plan.data.docs, row.bl))+'</td>'+
+    '<td class="pl-st">'+(opt.g?'':docBadges(plan.data && plan.data.docs, row.bl, {toggle:!!plBlKey(row.bl)}))+'</td>'+
     '<td>'+inp('containerNo','mono','เลขตู้')+'</td>'+
     '<td>'+inp('port','short','PORT')+'</td>'+
     '<td>'+inp('destination','short','ปลายทาง')+'</td>'+
@@ -240,7 +240,7 @@ function plGroupHeadHtml(g, no){
     '<td><span class="pl-src">'+esc(src)+'</span></td>'+
     '<td class="pl-eta">'+(plUniq(rows.map(function(r){ return r.eta; })).map(plDmy).join(', ')||'<span class="muted">—</span>')+'</td>'+
     '<td><b class="mono'+(mv?' pl-bl-moved':'')+'"'+(mv?' title="'+esc(plMovedText(mv))+'" tabindex="0"':'')+'>'+esc(first.bl)+(mv?' ↪':'')+'</b></td>'+
-    '<td class="pl-st">'+docBadges(plan.data && plan.data.docs, first.bl)+'</td>'+
+    '<td class="pl-st">'+docBadges(plan.data && plan.data.docs, first.bl, {toggle:true})+'</td>'+
     '<td><button class="pl-toggle" data-act="grp" data-g="'+esc(g.key)+'" aria-expanded="'+open+'">'+(open?'▾':'▸')+' '+n+' ตู้</button>'+
       '<div class="pl-sub mono" title="'+esc(cnts.join(', '))+'">'+esc(cnts.slice(0,2).join(', '))+(cnts.length>2?' …':'')+'</div></td>'+
     '<td>'+esc(plUniq(rows.map(function(r){ return r.port; })).join(', ')||'—')+'</td>'+
@@ -544,6 +544,22 @@ function plLoadPdfLib(){
   });
   return plLoadPdfLib.p;
 }
+/** ติ๊ก / เอาติ๊ก "มีใบขน" ของ BL (เก็บราย BL ใน transport_doc_flags — ไม่ต้องกดบันทึกแพลน) */
+function plToggleDecl(b){
+  var bl=b.getAttribute('data-bl'), on=b.getAttribute('data-on')==='1';
+  if(on && !confirm('เอาติ๊ก "มีใบขน" ของ BL '+bl+' ออก?')) return;
+  b.disabled=true;
+  api({action:'setDeclFlag', token:state.token, bl:bl, value:!on}).then(function(res){
+    b.disabled=false;
+    if(!guard(res)) return;
+    if(!res.ok){ toast(plErr(res.error)); return; }
+    var docs=plan.data.docs=plan.data.docs||{};
+    docs[res.key]=docs[res.key]||{ do:'unknown', decl:null, eoffice:null, declMark:null };
+    docs[res.key].declMark=res.declMark;
+    plRender();
+    toast(res.declMark ? '✓ มีใบขน — '+bl : 'เอาติ๊กใบขนออกแล้ว — '+bl);
+  }).catch(function(){ b.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
+}
 function plEofficeSets(){
   var docs=(plan.data && plan.data.docs)||{};
   var cmp=function(a,b){ return String(a).localeCompare(String(b),'en',{numeric:true}); };
@@ -705,6 +721,7 @@ function plOnClick(e){
   if(act==='track') return plRefreshTracking(b);
   if(act==='notifyimg') return plNotifyImage(b);
   if(act==='eoprint') return plEofficeDialog();
+  if(act==='decl') return plToggleDecl(b);
   if(act==='addrow'){
     plan.rows.push({ id:null, bl:'', containerNo:'', port:'', destination:'', customer:'', source:'MANUAL', sheetShipping:'', sheetUser:'',
                      driverName:'', plate:'', phone:'', username:'', assignedBy:'' });

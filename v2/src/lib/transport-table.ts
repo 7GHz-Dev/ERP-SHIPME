@@ -1,7 +1,9 @@
 import { and, asc, desc, eq, ilike, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { transportJobs, transportRecords } from '@/db/schema';
+import { docStatusFor, docSummary } from './doc-status';
 import { noteExtras } from './service-invoices';
+import { docKey } from './transport-docs-rules';
 import { monthTabName, systemRows, systemTabs } from './transport-records';
 import { prbAmount } from './shipping-reconcile';
 import type { ApiBody, ApiResult } from './types';
@@ -144,7 +146,8 @@ async function listTabs() {
  */
 /**
  * คอลัมน์ค่าใช้จ่ายที่ฝ่ายบัญชีดูได้เท่านั้น (ผู้ใช้กำหนด 2 ธ.ค. 69) — แผนกอื่นได้ 0 / ไม่มีรายการแยก
- * แลก DO ยังเห็นทุกคน · หมายเหตุเหลือแค่เครื่องหมาย * (ข้อความในหมายเหตุของชีตมียอดค่าใช้จ่ายอยู่)
+ * แลก DO ของแผนกอื่น = สถานะเอกสารจากแพลนงานแทนยอดเงิน (row.docs: DO · E-Office · มีใบขน ที่ติ๊กเอง)
+ * หมายเหตุเหลือแค่เครื่องหมาย * (ข้อความในหมายเหตุของชีตมียอดค่าใช้จ่ายอยู่)
  */
 export const ACCOUNT_COST_COLUMNS = ['dem', 'extraMovement', 'storage', 'liftOn', 'liftOff', 'orderForm', 'overtime', 'sealFee', 'prb',
   'prbService', 'inspectorFee', 'er', 'knock', 'tire', 'falseDecl', 'detention', 'repairFee', 'otherFee'] as const;
@@ -153,11 +156,10 @@ export const ACCOUNT_COST_ROLES = ['admin', 'manager-account', 'employee-account
 export function hideAccountCosts(row: Record<string, any>) {
   const out: Record<string, any> = { ...row };
   for (const k of ACCOUNT_COST_COLUMNS) out[k] = 0;
+  out.doFee = 0;
   out.note = (String(row.note || '').match(/\*/g) || []).join('');
-  if (row.kola) {
-    const lines = (row.kola.lines || []).filter((l: { col: string }) => l.col === 'doFee');
-    out.kola = lines.length ? { ...row.kola, lines, cols: (row.kola.cols || []).filter((c: string) => c === 'doFee') } : null;
-  }
+  out.kola = null;
+  delete out.kolaDo;
   return out;
 }
 
@@ -165,7 +167,9 @@ export function hideAccountCosts(row: Record<string, any>) {
 export async function transportTable(body: ApiBody, role: string): Promise<ApiResult> {
   const res = await loadTransportTable(body);
   if (!res.ok || ACCOUNT_COST_ROLES.includes(role)) return res;
-  return { ...res, rows: (res.rows as any[]).map(hideAccountCosts), costsHidden: true };
+  const rows = res.rows as any[];
+  const docs = await docStatusFor(rows.map((r) => r.bl));
+  return { ...res, rows: rows.map((r) => ({ ...hideAccountCosts(r), docs: docSummary(docs[docKey(r.bl)]) })), costsHidden: true };
 }
 
 async function loadTransportTable(body: ApiBody): Promise<ApiResult> {

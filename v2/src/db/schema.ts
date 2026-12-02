@@ -438,6 +438,18 @@ export const transportReschedules = pgTable('transport_reschedules', {
   index('transport_reschedules_bl_idx').on(t.blKey)
 ]);
 
+/**
+ * สถานะเอกสารที่ติ๊กเอง ราย BL (คีย์ = BL ตัวใหญ่เหลือแค่ A-Z0-9 เหมือน transport_docs) — ผู้ใช้กำหนด 2 ธ.ค. 69
+ * ใบขน: เลิกดูจากไฟล์ที่ ERP-KOLA ส่งมา → ติ๊ก "มีใบขน" เองที่แพลนงาน / ตารางขนส่ง
+ */
+export const transportDocFlags = pgTable('transport_doc_flags', {
+  blKey: text('bl_key').primaryKey(),
+  bl: text('bl').notNull().default(''),
+  decl: boolean('decl').notNull().default(false),
+  updatedBy: citext('updated_by').notNull().default(''),
+  updatedAt: text('updated_at').notNull()
+});
+
 export const transportDocs = pgTable('transport_docs', {
   id: text('id').primaryKey(),
   bl: text('bl').notNull(),

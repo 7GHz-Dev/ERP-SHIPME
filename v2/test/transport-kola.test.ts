@@ -82,14 +82,20 @@ test('fetchKolaDo chunks at 300 keys', async () => {
 import fs from 'node:fs';
 import vm from 'node:vm';
 
-test('docBadges shows ? when KOLA could not be asked, and links files', () => {
+test('docBadges: ? DO when KOLA unknown, E-Office links file, ใบขน only from the manual tick', () => {
   const ctx: Record<string, any> = {};
   vm.runInNewContext(fs.readFileSync(new URL('../public/doc-badges.js', import.meta.url), 'utf8'), ctx);
-  const docs = { AMP0572751A: { do: 'unknown', decl: { id: '1', url: 'https://x/a.pdf', fileName: 'A031.pdf' }, eoffice: null } };
+  const docs = {
+    AMP0572751A: { do: 'unknown', decl: { id: '1', url: 'https://x/a.pdf', fileName: 'A031.pdf' }, eoffice: { id: '2', url: 'https://x/e.pdf', fileName: 'E.pdf' }, declMark: null },
+    AMP1: { do: 'yes', decl: null, eoffice: null, declMark: { by: 'mgr', at: '2026-12-02T03:00:00Z' } }
+  };
   const html: string = ctx.docBadges(docs, 'amp 0572751a');
   assert.match(html, /\? DO/);
-  assert.match(html, /href="https:\/\/x\/a\.pdf"[^>]*>✓ ใบขน/);
-  assert.match(html, /✗ E-Office/);
+  assert.match(html, /href="https:\/\/x\/e\.pdf"[^>]*>✓ E-Office/);
+  assert.doesNotMatch(html, /ใบขน/, 'ไฟล์ใบขนจาก KOLA ไม่นับแล้ว');
+  assert.match(ctx.docBadges(docs, 'AMP1'), /✓ ใบขน/);
+  assert.match(ctx.docBadges(docs, 'amp 0572751a', { toggle: true }), /data-act="decl"[^>]*data-on="0"[^>]*>\+ ใบขน/);
+  assert.match(ctx.docBadges(docs, 'AMP1', { toggle: true }), /data-on="1"[^>]*>✓ ใบขน/);
   assert.equal(ctx.docBadges(docs, 'NOPE'), '');
 });
 
