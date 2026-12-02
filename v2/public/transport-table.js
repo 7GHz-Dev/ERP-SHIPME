@@ -66,6 +66,9 @@
     { id:'custom', label:'กำหนดเอง', keys:null }
   ];
   var VIEW_KEY='tt_view', COLS_KEY='tt_cols';
+  // ค่าใช้จ่ายที่ฝ่ายบัญชีดูได้เท่านั้น — เซิร์ฟเวอร์ส่ง costsHidden มาเมื่อผู้ใช้ไม่ใช่ฝ่ายบัญชี/ADMIN (ยอดถูกตัดตั้งแต่ฝั่งเซิร์ฟเวอร์)
+  var ACCOUNT_COLS=['dem','extraMovement','storage','liftOn','liftOff','orderForm','overtime','sealFee','prb','prbService',
+    'inspectorFee','er','knock','tire','falseDecl','detention','repairFee','otherFee'];
   function savedView(){ try { var v=localStorage.getItem(VIEW_KEY); return VIEWS.some(function(x){ return x.id===v; }) ? v : 'all'; } catch(e){ return 'all'; } }
   function savedCols(){
     try { var v=JSON.parse(localStorage.getItem(COLS_KEY)||'null'); if(Array.isArray(v) && v.length) return v; } catch(e){}
@@ -202,7 +205,7 @@
           return;
         }
         st.tabs=res.tabs||[]; st.rows=res.rows||[];
-        st.canEdit=!!res.canEdit; st.shippers=res.shippers||[];
+        st.canEdit=!!res.canEdit; st.shippers=res.shippers||[]; st.costsHidden=!!res.costsHidden;
         if(res.q){ st.searching=true; st.q=res.q; st.truncated=!!res.truncated; }
         else { st.searching=false; st.q=''; st.source=res.source; st.sheet=res.sheet; st.system=!!res.system; }
         st.ship=''; st.day='';
@@ -244,13 +247,14 @@
     function viewCols(){
       var v=VIEWS.filter(function(x){ return x.id===st.view; })[0];
       var keys=v && v.id==='custom' ? st.custom : (v && v.keys);
-      return keys ? COLS.filter(function(c){ return keys.indexOf(c.k)>=0; }) : COLS;
+      return allowedCols().filter(function(c){ return !keys || keys.indexOf(c.k)>=0; });
     }
     function markView(){
       Array.prototype.forEach.call(root.querySelectorAll('.tt-views button'), function(b){
         var on=b.getAttribute('data-v')===st.view; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
       });
     }
+    function allowedCols(){ return st.costsHidden ? COLS.filter(function(c){ return ACCOUNT_COLS.indexOf(c.k)<0; }) : COLS; }
     function shownCols(rows){
       return viewCols().filter(function(c){
         if(!st.hideEmpty) return true;
@@ -265,7 +269,7 @@
       closePop();
       var cur=viewCols().map(function(c){ return c.k; });
       picker=document.createElement('div'); picker.className='tt-colpick'; picker.setAttribute('role','dialog'); picker.setAttribute('aria-label','เลือกคอลัมน์');
-      picker.innerHTML='<h4>เลือกคอลัมน์ที่จะแสดง</h4><div class="g">'+COLS.map(function(c){
+      picker.innerHTML='<h4>เลือกคอลัมน์ที่จะแสดง</h4>'+(st.costsHidden?'<div style="color:#64748b;margin:-4px 0 8px">คอลัมน์ค่าใช้จ่าย (DEM … คชจ. อื่นๆ) ฝ่ายบัญชีดูได้เท่านั้น</div>':'')+'<div class="g">'+allowedCols().map(function(c){
         return '<label><input type="checkbox" value="'+c.k+'"'+(cur.indexOf(c.k)>=0?' checked':'')+'> '+esc(c.h)+'</label>';
       }).join('')+'</div><div class="a"><button type="button" class="tt-btn" data-p="all">เลือกทั้งหมด</button>'
         +'<button type="button" class="tt-btn" data-p="none">ล้าง</button><button type="button" class="tt-btn" data-p="close">เสร็จ</button></div>';

@@ -478,7 +478,8 @@ const handlers: Record<string, Handler> = {
   transportTable: async (body) => {
     const session = await guard(body, TRANSPORT_VIEW_ROLES);
     if (session.error) return session.error;
-    const res = await transportTable(body);
+    // ค่าใช้จ่าย (DEM … คชจ. อื่นๆ) ฝ่ายบัญชี + ADMIN เห็นเท่านั้น — ตัดที่ transportTable ตาม role
+    const res = await transportTable(body, session.user.role);
     if (res.ok && session.user.role === 'admin') Object.assign(res, { canEdit: true, shippers: await editableShippers() });
     return res;
   },

@@ -142,7 +142,33 @@ async function listTabs() {
  * body.q (≥ 3 ตัวอักษร) = ค้นทุกแท็บ: BL / เลขตู้ / ชิปเปอร์ / ชิปปิ้ง / คนรถ / หมายเหตุ / เลขที่ใบแจ้งหนี้ — คืนทั้ง BL ที่เจอ
  * ไม่ส่งอะไร = แท็บล่าสุดของ MAESOT FREEZONE
  */
-export async function transportTable(body: ApiBody): Promise<ApiResult> {
+/**
+ * คอลัมน์ค่าใช้จ่ายที่ฝ่ายบัญชีดูได้เท่านั้น (ผู้ใช้กำหนด 2 ธ.ค. 69) — แผนกอื่นได้ 0 / ไม่มีรายการแยก
+ * แลก DO ยังเห็นทุกคน · หมายเหตุเหลือแค่เครื่องหมาย * (ข้อความในหมายเหตุของชีตมียอดค่าใช้จ่ายอยู่)
+ */
+export const ACCOUNT_COST_COLUMNS = ['dem', 'extraMovement', 'storage', 'liftOn', 'liftOff', 'orderForm', 'overtime', 'sealFee', 'prb',
+  'prbService', 'inspectorFee', 'er', 'knock', 'tire', 'falseDecl', 'detention', 'repairFee', 'otherFee'] as const;
+export const ACCOUNT_COST_ROLES = ['admin', 'manager-account', 'employee-account'];
+
+export function hideAccountCosts(row: Record<string, any>) {
+  const out: Record<string, any> = { ...row };
+  for (const k of ACCOUNT_COST_COLUMNS) out[k] = 0;
+  out.note = (String(row.note || '').match(/\*/g) || []).join('');
+  if (row.kola) {
+    const lines = (row.kola.lines || []).filter((l: { col: string }) => l.col === 'doFee');
+    out.kola = lines.length ? { ...row.kola, lines, cols: (row.kola.cols || []).filter((c: string) => c === 'doFee') } : null;
+  }
+  return out;
+}
+
+/** role = บทบาทของผู้เรียก — ไม่ใช่ฝ่ายบัญชี/ADMIN ตัดยอดค่าใช้จ่ายออกตั้งแต่ฝั่งเซิร์ฟเวอร์ */
+export async function transportTable(body: ApiBody, role: string): Promise<ApiResult> {
+  const res = await loadTransportTable(body);
+  if (!res.ok || ACCOUNT_COST_ROLES.includes(role)) return res;
+  return { ...res, rows: (res.rows as any[]).map(hideAccountCosts), costsHidden: true };
+}
+
+async function loadTransportTable(body: ApiBody): Promise<ApiResult> {
   const tabs = await listTabs();
   const realSheets = [...new Set(tabs.filter((tab) => !tab.system).map((tab) => tab.sheet))];
   const q = String(body.q ?? '').trim().slice(0, 60);
