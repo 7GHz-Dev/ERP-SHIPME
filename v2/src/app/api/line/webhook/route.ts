@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { drivers, lineWebhookEvents } from '@/db/schema';
 import { verifyLineSignature } from '@/lib/coord-line';
 import { handleShipAskPostback, handleShipAskText, rememberLineGroup } from '@/lib/ship-ask';
-import { handleReleasePostback } from '@/lib/release-cards';
+import { handleReleaseGroupEvent, handleReleasePostback } from '@/lib/release-cards';
 import { nowIso } from '@/lib/utils';
 
 export const runtime = 'nodejs';
@@ -37,6 +37,8 @@ export async function POST(request: Request) {
     // กลุ่ม LINE: เชิญ OA เข้ากลุ่ม / ออก / มีข้อความในกลุ่ม → จำไว้ให้ผู้จัดการเลือกเป็นกลุ่มรับคำตอบ
     if (ev?.source?.type === 'group' || ev?.source?.type === 'room') {
       await rememberLineGroup(ev).catch((e) => console.error('[line webhook] group', e));
+      // เชิญบอทเข้ากลุ่ม = ตอบยืนยัน · "เช็คบอท" = บอกว่าผูกกับชิปปิ้งคนไหน (release-cards.ts)
+      if (await handleReleaseGroupEvent(ev).catch((e) => { console.error('[line webhook] release group', e); return false; })) continue;
     }
     const userId = String(ev?.source?.userId || '');
     if (!userId) continue;

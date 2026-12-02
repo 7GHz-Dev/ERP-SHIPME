@@ -421,6 +421,32 @@ export async function handleReleasePostback(ev: any, origin: string) {
   return true;
 }
 
+/**
+ * ในกลุ่ม: เชิญบอทเข้ากลุ่ม = ตอบยืนยันพร้อมวิธีผูก · พิมพ์ "เช็คบอท" = บอกว่ากลุ่มนี้ผูกกับชิปปิ้งคนไหน (reply ไม่กินโควตา)
+ * เรียกหลัง rememberLineGroup (ship-ask.ts) จำกลุ่มไว้แล้ว — คืน true ถ้าตอบไปแล้ว
+ */
+export async function handleReleaseGroupEvent(ev: any) {
+  const gid = String(ev?.source?.groupId || ev?.source?.roomId || '');
+  if (!gid) return false;
+  const replyToken = String(ev?.replyToken || '');
+  const how = 'ผู้จัดการเลือกกลุ่มนี้ให้ชิปปิ้งได้ที่ ERP → แพลนงาน (วันที่ Confirm แล้ว) → 📲 ส่งการ์ดเข้ากลุ่ม LINE';
+  if (ev.type === 'join') {
+    await replyLine(replyToken, [{ type: 'text', text: `✅ SHIPME เข้ากลุ่มนี้แล้ว
+${how}
+พิมพ์ "เช็คบอท" เพื่อดูว่ากลุ่มนี้ผูกกับชิปปิ้งคนไหน` }]);
+    return true;
+  }
+  const msg = ev.type === 'message' && ev.message?.type === 'text' ? String(ev.message.text || '').trim() : '';
+  if (!/^(เช็คบอท|เช็กบอท|shipme)$/i.test(msg)) return false;
+  const map = await groupMap();
+  const owners = Object.entries(map).filter(([, g]) => g === gid).map(([u]) => u);
+  const names = await Promise.all(owners.map((u) => shipperName(u)));
+  await replyLine(replyToken, [{ type: 'text', text: owners.length
+    ? `✅ กลุ่มนี้ผูกกับชิปปิ้ง ${names.join(', ')} แล้ว — การ์ดงานปล่อยตู้ของ ${names.join(', ')} จะส่งเข้ากลุ่มนี้`
+    : `กลุ่มนี้ยังไม่ได้ผูกกับชิปปิ้ง\n${how}` }]);
+  return true;
+}
+
 // ---------------- หน้าอัปเดตสถานะ (ลิงก์ลงนาม — ไม่ต้องล็อกอิน) ----------------
 
 export async function releaseBoard(body: ApiBody): Promise<ApiResult> {
