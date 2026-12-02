@@ -46,3 +46,12 @@ export function cleanImport(input: unknown) {
   return rows;
 }
 
+
+/** แถวตารางขนส่งที่ SHIPME กรอกค่าใช้จ่าย (ส่วน 2–3) / หมายเหตุ / วันส่งเอกสารแล้ว — ERP-KOLA ลบได้ต่อเมื่อยืนยัน (force) */
+export function hasCosts(r: {
+  doFee: number; dem: number; extraMovement: number; storage: number; liftOn: number; liftOff: number; overtime: number;
+  sealFee: number; prb: number; prbService: number; detention: number; repairFee: number; note: string; docSentDate: string;
+}): boolean {
+  const money = [r.doFee, r.dem, r.extraMovement, r.storage, r.liftOn, r.liftOff, r.overtime, r.sealFee, r.prb, r.prbService, r.detention, r.repairFee];
+  return money.some((v) => Number(v) !== 0) || Boolean(String(r.note ?? '').trim()) || Boolean(String(r.docSentDate ?? '').trim());
+}

@@ -1,13 +1,14 @@
 import crypto from 'node:crypto';
 import { and, desc, eq } from 'drizzle-orm';
 import { db } from '@/db';
-import { transportDocs } from '@/db/schema';
+import { transportDocs, transportRecords } from '@/db/schema';
 import { env } from './env';
 import { supabaseAdmin } from './supabase';
 import { docKey, validDocInput } from './transport-docs-rules';
 import { id, nowIso } from './utils';
 import { runTransportImport } from './transport-records';
-import { text } from './transport-clean';
+import { blKeyOf, hasCosts, realDate, text } from './transport-clean';
+import { planReschedule } from './plan-reschedule';
 import type { ApiBody, ApiResult } from './types';
 
 /**
@@ -37,6 +38,47 @@ export async function kolaTransportPush(body: ApiBody): Promise<ApiResult> {
     source: text(body.source), commit: body.commit === true,
     actor: `kola:${text(body.sentBy, 60) || 'MAY'}`, importedFrom: 'kola'
   });
+}
+
+/**
+ * ERP-KOLA ย้ายวัน TRANSPORT ของ BL ที่ส่งมาแล้ว (MAY แก้หลังส่ง) — ใช้ตรรกะเดียวกับปุ่มเลื่อนวันในแพลนงาน
+ * ย้ายแถวพร้อมค่าใช้จ่าย · เอา BL ออกจากแพลนวันเดิม · ป้าย "เลื่อนมาจาก" ที่วันใหม่ · ประวัติ transport_reschedules
+ *   body: { bl, fromDate, toDate, sentBy } · ไม่พบแถววันเดิม = { ok:false, error:'not_found' }
+ */
+export async function kolaTransportMove(body: ApiBody): Promise<ApiResult> {
+  const no = kolaDenied(body);
+  if (no) return no;
+  const sentBy = text(body.sentBy, 60) || 'MAY';
+  return planReschedule(
+    { date: text(body.fromDate, 10), bl: text(body.bl, 120), toDate: text(body.toDate, 10), reason: `แก้จาก ERP-KOLA (${sentBy})` },
+    { username: `kola:${sentBy}` }
+  );
+}
+
+/**
+ * ERP-KOLA ลบ BL ที่ส่งมาแล้วออกจากตารางขนส่ง — ลบเฉพาะแถวที่ KOLA ส่งมาเอง (imported_from = kola)
+ *   body: { rows: [{ bl, transportDate }], force, sentBy }
+ *   ไม่พบ / ไม่ใช่ของ KOLA → missing · กรอกค่าใช้จ่ายแล้วและไม่ force → hasCosts (ไม่ลบ) · ที่เหลือ → removed
+ * แพลนที่ยังเป็นร่างอ่านจากตารางขนส่ง จึงหายเอง · แพลนที่ Confirm แล้วไม่แตะ (ทีมเห็นจากกลุ่ม LINE)
+ */
+export async function kolaTransportRemove(body: ApiBody): Promise<ApiResult> {
+  const no = kolaDenied(body);
+  if (no) return no;
+  const rows = (Array.isArray(body.rows) ? body.rows : []).slice(0, 300)
+    .map((r: { bl?: unknown; transportDate?: unknown }) => ({ bl: text(r?.bl, 120), transportDate: text(r?.transportDate, 10) }))
+    .filter((r: { bl: string; transportDate: string }) => r.bl && realDate(r.transportDate));
+  if (!rows.length) return { ok: false, error: 'no_rows' };
+  const force = body.force === true;
+  const removed: string[] = [], missing: string[] = [], costly: string[] = [];
+  for (const r of rows) {
+    const [rec] = await db.select().from(transportRecords)
+      .where(and(eq(transportRecords.blKey, blKeyOf(r.bl)), eq(transportRecords.transportDate, r.transportDate))).limit(1);
+    if (!rec || rec.importedFrom !== 'kola') { missing.push(r.bl); continue; }
+    if (!force && hasCosts(rec)) { costly.push(r.bl); continue; }
+    await db.delete(transportRecords).where(eq(transportRecords.id, rec.id));
+    removed.push(r.bl);
+  }
+  return { ok: true, removed, missing, hasCosts: costly };
 }
 
 // ---------------- ไฟล์ใบขน / E-Office ----------------

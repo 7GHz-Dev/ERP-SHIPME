@@ -96,3 +96,16 @@ test('cleanImport keeps a valid ETA and blanks a bad one without failing the row
   assert.equal(bad.eta, '');
   assert.equal(bad.error, undefined);
 });
+
+import { hasCosts } from '../src/lib/transport-clean';
+
+/** ERP-KOLA ลบ BL ออกจากตารางขนส่ง — แถวที่ SHIPME กรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว ต้องยืนยันก่อน (force) */
+test('hasCosts: zero row is safe to remove, any cost/note/doc date is not', () => {
+  const zero = { doFee: 0, dem: 0, extraMovement: 0, storage: 0, liftOn: 0, liftOff: 0, overtime: 0, sealFee: 0,
+    prb: 0, prbService: 0, detention: 0, repairFee: 0, note: '', docSentDate: '' };
+  assert.equal(hasCosts(zero), false);
+  assert.equal(hasCosts({ ...zero, storage: 500 }), true);
+  assert.equal(hasCosts({ ...zero, note: 'x' }), true);
+  assert.equal(hasCosts({ ...zero, docSentDate: '2026-12-01' }), true);
+  assert.equal(hasCosts({ ...zero, note: '   ' }), false);
+});
