@@ -564,7 +564,7 @@ function plToggleDecl(b){
 }
 /**
  * ส่งการ์ดงานปล่อยตู้เข้ากลุ่ม LINE ของชิปปิ้ง (release-cards.ts) — แยกกลุ่มรายชิปปิ้ง
- * ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้และยังไม่เคยส่ง · ผูกกลุ่มกับชิปปิ้งในหน้าต่างนี้
+ * ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้และยังไม่เคยส่ง (BL ละครั้งเดียว) · ผูกกลุ่มกับชิปปิ้งในหน้าต่างนี้
  */
 var RC_STATE={ sent:'✅ ส่งแล้ว', demo:'🧪 DEMO (ยังไม่ได้ตั้งค่า LINE — ไม่ได้ส่งจริง)', failed:'⚠️ ส่งไม่สำเร็จ', duplicate:'✅ ส่งแล้ว', no_group:'ยังไม่ได้เลือกกลุ่ม', nothing:'ไม่มี BL ที่ต้องส่ง' };
 function plRcDialog(){
@@ -599,23 +599,14 @@ function plRcDialog(){
     }).join('');
     bg.querySelector('#pl-rc-body').innerHTML=
       (info.mode!=='live'?'<div class="pill pending" style="display:inline-block;margin-bottom:8px">🧪 LINE ยังไม่พร้อม (DEMO) — ระบบบันทึกการ์ดไว้แต่ไม่ส่งจริง</div>':'')+
-      '<p class="muted" style="margin:0 0 10px">ส่งเฉพาะ BL ที่ใส่ชื่อคนขับ ทะเบียน และเบอร์ครบทุกตู้ และยังไม่เคยส่ง • แก้ข้อมูลรถของ BL ที่ส่งไปแล้ว → บันทึกแพลน ระบบส่งการ์ด BL นั้นใหม่ให้เอง</p>'+
+      '<p class="muted" style="margin:0 0 10px">ส่งการ์ด BL ละครั้งเดียว — เฉพาะ BL ที่ใส่ชื่อคนขับ ทะเบียน และเบอร์ครบทุกตู้ • ชิปปิ้งกด “📝 เปลี่ยนสถานะ” ในการ์ดแล้วเลือกสถานะเอง (ไม่มีข้อความเพิ่มในกลุ่ม) • แก้ข้อมูลรถภายหลัง ชิปปิ้งเห็นข้อมูลล่าสุดในหน้าอัปเดตสถานะ</p>'+
       (g.length?'':'<div class="pl-noplan" style="margin-bottom:10px">ยังไม่มีกลุ่ม LINE ให้เลือก — เชิญ LINE OA ของ SHIPME เข้ากลุ่มของชิปปิ้ง แล้วพิมพ์ข้อความอะไรก็ได้ 1 ครั้งในกลุ่ม จากนั้นกดโหลดใหม่</div>')+
       (info.shippers.length?'<div class="tablewrap"><table class="inv-tbl"><thead><tr><th></th><th>ชิปปิ้ง</th><th>กลุ่ม LINE</th><th>BL</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
         :'<div class="muted">ยังไม่มีงานที่กำหนดชิปปิ้งในแพลนนี้</div>')+
-      '<label style="display:inline-flex;gap:6px;align-items:center;margin-top:10px;font-size:13px;width:auto"><input type="checkbox" id="pl-rc-resend" style="width:auto;margin:0"> ส่งการ์ดทุก BL ที่ครบอีกครั้ง (รวมที่เคยส่งแล้ว)</label>'+
       '<div class="actions" style="margin-top:10px"><button class="btn btn-ghost btn-sm" data-x>ปิด</button><button class="btn btn-ghost btn-sm" data-reload>โหลดใหม่</button>'+
       '<button class="btn btn-primary btn-sm" data-send>📲 ส่งการ์ด</button></div>';
     bg.querySelector('[data-x]').onclick=close;
     bg.querySelector('[data-reload]').onclick=function(){ results=null; load(); };
-    bg.querySelector('#pl-rc-resend').onchange=function(){
-      var on=this.checked;
-      [].forEach.call(bg.querySelectorAll('.pl-rc-pick'), function(c){
-        var s=info.shippers.filter(function(x){ return x.username===c.getAttribute('data-u'); })[0];
-        var can=s.groupId && (s.ready.length || (on && s.sent.length));
-        c.disabled=!can; c.checked=!!can;
-      });
-    };
     [].forEach.call(bg.querySelectorAll('.pl-rc-grp'), function(sel){ sel.onchange=function(){
       sel.disabled=true;
       api({action:'releaseGroupSet', token:state.token, username:sel.getAttribute('data-u'), groupId:sel.value}).then(function(res){
@@ -629,7 +620,7 @@ function plRcDialog(){
       var us=[].filter.call(bg.querySelectorAll('.pl-rc-pick'), function(c){ return c.checked && !c.disabled; }).map(function(c){ return c.getAttribute('data-u'); });
       if(!us.length){ toast('ยังไม่ได้เลือกชิปปิ้งที่จะส่ง'); return; }
       send.disabled=true; send.textContent='กำลังส่ง…';
-      api({action:'releaseCardsSend', token:state.token, date:plan.date, usernames:us, resend:bg.querySelector('#pl-rc-resend').checked}).then(function(res){
+      api({action:'releaseCardsSend', token:state.token, date:plan.date, usernames:us}).then(function(res){
         if(!guard(res)) return;
         if(!res.ok){ send.disabled=false; send.textContent='📲 ส่งการ์ด'; toast(plErr(res.error)); return; }
         results=res.results||[];
@@ -890,8 +881,7 @@ function plSave(mode, btn){
     plan.dirty=false;
     var tt=res.transportTable;
     toast(mode==='confirm' ? '✅ Confirm แพลนแล้ว — ส่งงานให้ชิปปิ้ง '+Object.keys(res.perShipper||{}).length+' คน'+
-      (tt ? ' • ลงตารางขนส่งแล้ว'+(tt.created ? ' (BL ใหม่ '+tt.created+')' : '') : '') : 'บันทึกแล้ว'+
-      (res.releaseCardsResent ? ' • ส่งการ์ดที่แก้ข้อมูลรถเข้ากลุ่ม LINE ใหม่ '+res.releaseCardsResent+' BL' : ''), 4500);
+      (tt ? ' • ลงตารางขนส่งแล้ว'+(tt.created ? ' (BL ใหม่ '+tt.created+')' : '') : '') : 'บันทึกแล้ว', 4000);
     plOpen(plan.date);
   }).catch(function(){ btn.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }

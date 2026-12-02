@@ -13,16 +13,15 @@ import { id, nowIso, validYmd } from './utils';
  * การ์ดงานปล่อยตู้ในกลุ่ม LINE ของชิปปิ้ง (ผู้ใช้กำหนด 2 ธ.ค. 69)
  *
  * - แยกกลุ่มรายชิปปิ้ง: ผูกกลุ่ม LINE กับชิปปิ้งที่ แพลนงาน → "ส่งการ์ดเข้ากลุ่ม LINE" (app_options.releaseCardGroups)
- * - ผู้จัดการกดส่ง (หลัง Confirm): ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้ และยังไม่เคยส่ง
- *   1 ข้อความ = การ์ดสรุปทั้งวันของชิปปิ้งคนนั้น + การ์ดราย BL (ทุกตู้ของ BL: เลขตู้ · สถานะ · ทะเบียน · คนขับ · ปุ่มโทร · ปุ่มสถานะถัดไป)
+ * - ผู้จัดการกดส่ง (หลัง Confirm): ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้ และยังไม่เคยส่ง — BL ละครั้งเดียว
+ *   1 ข้อความ = การ์ดงานของวัน (แยกตามท่า) + การ์ดราย BL (ทุกตู้: เลขตู้ · ทะเบียน · คนขับ · ปุ่มโทร · ปุ่มเปลี่ยนสถานะ)
  * - สถานะ 6 ขั้นเก็บใน job_steps เดิมของระบบประสานคนขับ (หน้า /staff เห็นตรงกัน):
  *     รอแจกการ์ด → แจกการ์ดแล้ว (card_handed_at) → Fast แล้ว (xray_status scanned) → ผล Fast ผ่านแล้ว (passed)
  *     → ตรวจปล่อยแล้ว (released_at) → แจก ER แล้ว (eir_handed_at)
- * - ทุกคนในกลุ่มกดเปลี่ยนสถานะได้ — บอทตอบในกลุ่ม (reply ไม่กินโควตาข้อความ) ว่าใครกด + การ์ดย่อของตู้นั้นพร้อมปุ่มขั้นต่อไป
- *   ปุ่มในการ์ดเก่าที่สถานะเปลี่ยนไปแล้ว = ไม่ทำอะไร แจ้งสถานะปัจจุบันแทน (กันกดย้อนโดยไม่ตั้งใจ)
- * - หน้าอัปเดตสถานะ (/release-board.html?t=…) ลิงก์ลงนามจากการ์ด — ใครมีลิงก์ในกลุ่มก็ไล่อัปเดตทีละหลายตู้ได้
- * - บันทึกแพลนแล้วข้อมูลรถของ BL ที่ส่งไปแล้วเปลี่ยน = ส่งการ์ด BL นั้นใหม่เข้ากลุ่มเอง (releaseCardsResync)
- * - push เข้ากลุ่มนับโควตาข้อความตามจำนวนสมาชิก — ส่งเฉพาะการ์ด (กดส่ง / ส่งใหม่เมื่อแก้ข้อมูล) ที่เหลือเป็น reply
+ * - เปลี่ยนสถานะ: ปุ่มในการ์ดเปิดหน้าอัปเดตสถานะ (/release-board.html?t=…&i=…) ที่ตู้นั้น เลือกจาก dropdown — ไม่มีข้อความเพิ่มในกลุ่ม
+ *   การ์ดไม่แสดงสถานะ (ส่งครั้งเดียว จะเก่า) · ข้อมูลรถที่แก้ภายหลังเห็นล่าสุดในหน้าอัปเดตสถานะ · ลิงก์ลงนาม ทุกคนในกลุ่มใช้ได้
+ * - การ์ดรุ่นแรก (ปุ่ม postback ในแชท) ยังกดได้ — handleReleasePostback ตอบในกลุ่มแบบเดิม
+ * - push เข้ากลุ่มนับโควตาข้อความตามจำนวนสมาชิก — ส่งการ์ดครั้งเดียวต่อ BL
  */
 
 export const RELEASE_STEPS = ['รอแจกการ์ด', 'แจกการ์ดแล้ว', 'Fast แล้ว', 'ผล Fast ผ่านแล้ว', 'ตรวจปล่อยแล้ว', 'แจก ER แล้ว'];
@@ -165,8 +164,10 @@ export function readBoardToken(t: unknown, now = Date.now()): { date: string; us
     return validYmd(p.d) && p.u && p.e > now ? { date: p.d, username: p.u } : null;
   } catch { return null; }
 }
-const boardUrl = (origin: string, date: string, username: string) =>
-  `${origin.replace(/\/+$/, '')}/release-board.html?t=${encodeURIComponent(boardToken(date, username))}`;
+const boardUrl = (origin: string, date: string, username: string, itemId = '') =>
+  `${origin.replace(/\/+$/, '')}/release-board.html?t=${encodeURIComponent(boardToken(date, username))}${itemId ? `&i=${encodeURIComponent(itemId)}` : ''}`;
+/** ลิงก์หน้าอัปเดตสถานะของการ์ดชุดหนึ่ง — ไม่ส่ง itemId = หน้ารวม */
+type Link = (itemId?: string) => string;
 
 // ---------------- Flex ----------------
 
@@ -189,6 +190,23 @@ function boxButtons(b: Box) {
   };
 }
 
+/** แถวตู้ในการ์ดที่ส่งเข้ากลุ่ม — ไม่มีป้ายสถานะ (ส่งครั้งเดียว) · ปุ่มโทร + ปุ่มเปลี่ยนสถานะ (เปิดหน้าอัปเดตที่ตู้นั้น) */
+function cardRow(b: Box, first: boolean, link: Link) {
+  const phone = smsPhone(b.item.phone);
+  return {
+    type: 'box', layout: 'vertical', paddingTop: 'md', paddingBottom: 'sm',
+    contents: [
+      ...(first ? [] : [{ type: 'separator', margin: 'none', color: '#EBEDF0' }]),
+      { type: 'text', text: b.item.containerNo || '(ไม่มีเลขตู้)', weight: 'bold', size: 'md', wrap: true, margin: first ? 'none' : 'md' },
+      { type: 'text', text: `🚚 ${b.item.plate || '-'} • ${b.item.driverName || '-'}`, size: 'xs', color: '#555555', wrap: true, margin: 'xs' },
+      { type: 'box', layout: 'horizontal', spacing: 'sm', margin: 'sm', contents: [
+        ...(phone ? [{ type: 'button', style: 'secondary', height: 'sm', flex: 1, action: { type: 'uri', label: `📞 ${fmtPhone(phone)}`.slice(0, 20), uri: `tel:${phone}` } }] : []),
+        { type: 'button', style: 'primary', color: NAVY, height: 'sm', flex: 1, action: { type: 'uri', label: '📝 เปลี่ยนสถานะ', uri: link(b.item.id) } }
+      ] }
+    ]
+  };
+}
+
 function boxRow(b: Box, first: boolean) {
   return {
     type: 'box', layout: 'vertical', paddingTop: 'md', paddingBottom: 'sm',
@@ -202,22 +220,48 @@ function boxRow(b: Box, first: boolean) {
   };
 }
 
-function blBubbles(j: BlJob, ship: string, note = '') {
+/** การ์ดราย BL — link = การ์ดที่ส่งเข้ากลุ่ม (ปุ่มเปิดหน้าอัปเดต) · ไม่มี link = ตอบในแชทจากการ์ดรุ่นแรก (มีสถานะ + ปุ่มในแชท) */
+function blBubbles(j: BlJob, ship: string, note = '', link?: Link) {
   const parts: Box[][] = [];
   for (let i = 0; i < j.boxes.length; i += BOXES_PER_BUBBLE) parts.push(j.boxes.slice(i, i + BOXES_PER_BUBBLE));
-  return parts.map((boxes, i) => blBubble(j, ship, note, boxes, parts.length > 1 ? ` (${i + 1}/${parts.length})` : ''));
+  return parts.map((boxes, i) => blBubble(j, ship, note, boxes, parts.length > 1 ? ` (${i + 1}/${parts.length})` : '', link));
 }
 
-function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: string) {
+function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: string, link?: Link) {
   const er = j.boxes.filter((b) => b.status === 5).length;
   return {
     type: 'bubble', size: 'mega',
     header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
       { type: 'text', text: [note, `ท่า ${j.port || '-'} • ${ship}`].filter(Boolean).join(' • '), color: AMBER, size: 'xs', weight: 'bold', wrap: true },
       { type: 'text', text: j.bl + part, color: '#FFFFFF', weight: 'bold', size: j.bl.length > 18 ? 'md' : 'lg', wrap: true, margin: 'xs' },
-      { type: 'text', text: `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
+      { type: 'text', text: link ? `${j.boxes.length} ตู้` : `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
     ] },
-    body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => boxRow(b, i === 0)) }
+    body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => (link ? cardRow(b, i === 0, link) : boxRow(b, i === 0))) }
+  };
+}
+
+/** การ์ดใบแรกที่ส่งเข้ากลุ่ม — งานของวันแยกตามท่า + ปุ่มเปิดหน้าอัปเดตสถานะ (ไม่มีตัวเลขสถานะ เพราะส่งครั้งเดียว) */
+function introBubble(date: string, ship: string, jobs: BlJob[], link: Link) {
+  const all = jobs.flatMap((j) => j.boxes);
+  const ports = new Map<string, { bl: number; box: number }>();
+  for (const j of jobs) { const p = ports.get(j.port || '-') || { bl: 0, box: 0 }; p.bl++; p.box += j.boxes.length; ports.set(j.port || '-', p); }
+  return {
+    type: 'bubble', size: 'mega',
+    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
+      { type: 'text', text: `SHIPME • งานปล่อยตู้ ${thShortDate(date)} • ${ship}`, color: AMBER, size: 'xs', weight: 'bold', wrap: true },
+      { type: 'text', text: `${all.length} ตู้ • ${jobs.length} BL`, color: '#FFFFFF', weight: 'bold', size: 'xl', margin: 'xs' },
+      { type: 'text', text: 'เลื่อนขวาดูราย BL →', color: '#FFFFFF', size: 'xs', margin: 'xs' }
+    ] },
+    body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [
+      ...[...ports].map(([port, p]) => ({ type: 'box', layout: 'horizontal', contents: [
+        { type: 'text', text: `ท่า ${port}`, size: 'sm', weight: 'bold', flex: 3 },
+        { type: 'text', text: `${p.box} ตู้ • ${p.bl} BL`, size: 'sm', color: '#555555', flex: 4, align: 'end' }] })),
+      { type: 'separator', margin: 'md' },
+      { type: 'text', text: 'กด 📝 เปลี่ยนสถานะ ที่ตู้ แล้วเลือกสถานะ — ไม่มีข้อความเพิ่มในกลุ่ม • ข้อมูลรถล่าสุดดูได้ในหน้าอัปเดตสถานะ', size: 'xs', color: '#666666', wrap: true, margin: 'md' }
+    ] },
+    footer: { type: 'box', layout: 'vertical', contents: [
+      { type: 'button', style: 'primary', color: GREEN, height: 'sm', action: { type: 'uri', label: '📋 อัปเดตสถานะทุกตู้', uri: link() } }
+    ] }
   };
 }
 
@@ -305,7 +349,8 @@ async function pushJobs(date: string, username: string, jobs: BlJob[], allJobs: 
   const groupId = (await groupMap())[username];
   if (!groupId) return { state: 'no_group' as const };
   const ship = await shipperName(username);
-  const bubbles = [...(note ? [] : [summaryBubble(date, username, ship, allJobs, origin)]), ...jobs.flatMap((j) => blBubbles(j, ship, note))];
+  const link: Link = (itemId) => boardUrl(origin, date, username, itemId);
+  const bubbles = [...(note ? [] : [introBubble(date, ship, allJobs, link)]), ...jobs.flatMap((j) => blBubbles(j, ship, note, link))];
   const alt = `${note || 'งานปล่อยตู้'} ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`;
   const res = await pushToDriver({ lineUserId: groupId, driverId: '', kind: 'RELEASE_CARD', ref: `rc:${date}:${username}:${jobs.map((j) => j.signature).join(',')}:${nowIso()}`,
     messages: carousels(bubbles, alt) });
@@ -318,7 +363,7 @@ async function pushJobs(date: string, username: string, jobs: BlJob[], allJobs: 
   return res;
 }
 
-/** ส่งการ์ดเข้ากลุ่ม: { date, usernames?: [] } — ส่งเฉพาะ BL ข้อมูลครบที่ยังไม่เคยส่ง (resend: true = ส่ง BL ที่ครบทั้งหมดอีกครั้ง) */
+/** ส่งการ์ดเข้ากลุ่ม: { date, usernames?: [] } — ส่งเฉพาะ BL ข้อมูลครบที่ยังไม่เคยส่ง (BL ละครั้งเดียว · ที่ส่งไม่สำเร็จส่งใหม่ได้) */
 export async function releaseCardsSend(body: ApiBody, user: { username: string }): Promise<ApiResult> {
   const date = text(body.date, 10);
   if (!validYmd(date)) return { ok: false, error: 'bad_date' };
@@ -332,28 +377,12 @@ export async function releaseCardsSend(body: ApiBody, user: { username: string }
     const jobs = await dayJobs(date, s.username);
     const sentKeys = new Set((await db.select({ k: releaseCards.blKey, st: releaseCards.state }).from(releaseCards)
       .where(and(eq(releaseCards.inspectDate, date), eq(releaseCards.username, s.username)))).filter((r) => r.st !== 'failed').map((r) => r.k));
-    const pick = jobs.filter((j) => j.complete && (body.resend === true || !sentKeys.has(j.key)));
+    const pick = jobs.filter((j) => j.complete && !sentKeys.has(j.key));
     if (!pick.length) { results.push({ username: s.username, name: s.name, state: 'nothing', count: 0 }); continue; }
     const res = await pushJobs(date, s.username, pick, jobs, origin, user.username);
     results.push({ username: s.username, name: s.name, state: res.state, error: (res as any).error || '', count: pick.length });
   }
   return { ok: true, date, mode: lineMode(), results };
-}
-
-/** บันทึกแพลนแล้ว: BL ที่ส่งการ์ดไปแล้วแต่ข้อมูลรถ/เบอร์/เลขตู้เปลี่ยน → ส่งการ์ด BL นั้นใหม่ (ป้าย "แก้ไขข้อมูลรถ") */
-export async function releaseCardsResync(date: string, origin: string, actor: string) {
-  const sent = await db.select().from(releaseCards).where(eq(releaseCards.inspectDate, date));
-  const byUser = new Map<string, typeof sent>();
-  for (const r of sent) if (r.state !== 'failed') byUser.set(String(r.username).toLowerCase(), [...(byUser.get(String(r.username).toLowerCase()) || []), r]);
-  let count = 0;
-  for (const [username, rows] of byUser) {
-    const jobs = await dayJobs(date, username);
-    const changed = jobs.filter((j) => j.complete && rows.some((r) => r.blKey === j.key && r.signature !== j.signature));
-    if (!changed.length) continue;
-    const res = await pushJobs(date, username, changed, jobs, origin, actor, '✏️ แก้ไขข้อมูลรถ');
-    if (res.state !== 'no_group') count += changed.length;
-  }
-  return { resent: count };
 }
 
 // ---------------- ปุ่มในกลุ่ม (webhook postback) ----------------

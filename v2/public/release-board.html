@@ -10,6 +10,8 @@
 <!--
   หน้าอัปเดตสถานะงานปล่อยตู้ — เปิดจากปุ่มในการ์ดกลุ่ม LINE ของชิปปิ้ง (release-cards.ts)
   ลิงก์ลงนาม ?t=… (วัน + ชิปปิ้ง หมดอายุ 3 วัน) ไม่ต้องล็อกอิน — API releaseBoard / releaseBoardSet
+  &i=<itemId> = เปิดมาจากปุ่ม "เปลี่ยนสถานะ" ของตู้นั้นในการ์ด → เลื่อนไปที่ตู้ + ไฮไลต์
+  เปลี่ยนสถานะ = เลือกจาก dropdown (บันทึกทันที) — ผู้ใช้กำหนด 2 ธ.ค. 69
 -->
 <style>
   @font-face{font-family:Sarabun;font-weight:400;src:url("/fonts/Sarabun-Regular.ttf") format("truetype");font-display:swap}
@@ -37,14 +39,16 @@
   .cn{ font-weight:700; font-size:16px; letter-spacing:.02em; overflow-wrap:anywhere }
   .pill{ font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; color:#fff; white-space:nowrap }
   .r2{ font-size:13px; color:var(--sub) } .r2 b{ color:var(--ink) }
-  .r3{ display:grid; grid-template-columns:1fr 1.2fr auto; gap:6px }
+  .r3{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:8px; align-items:stretch }
+  .st{ width:100%; min-height:44px; border-radius:10px; border:2px solid var(--c,#cfd5dd); background:#fff; font:inherit; font-size:15px; font-weight:700; color:var(--c,#30384a); padding:6px 30px 6px 10px; appearance:none; -webkit-appearance:none;
+    background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%); background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%; background-size:5px 5px; background-repeat:no-repeat }
+  .st:disabled{ opacity:.5 }
+  .it.focus{ background:#fff8e6; box-shadow:inset 4px 0 0 var(--amber) }
   .btn{ border:0; border-radius:10px; padding:9px 8px; font:inherit; font-weight:700; font-size:14px; cursor:pointer; text-align:center; min-height:44px; text-decoration:none; display:flex; align-items:center; justify-content:center }
   .call{ background:#fff; color:var(--greenText); border:1.5px solid var(--green) }
   .go{ background:var(--green); color:#fff }
   .more{ background:#eef0f3; color:#30384a; padding:9px 12px }
   .btn:disabled{ opacity:.5 }
-  .pick{ display:flex; flex-wrap:wrap; gap:6px; padding-top:2px }
-  .pick button{ border:1.5px solid #cfd5dd; background:#fff; border-radius:999px; padding:6px 10px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; min-height:36px }
   .msg{ text-align:center; color:var(--sub); padding:40px 16px }
   .toast{ position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:rgba(20,28,40,.94); color:#fff; padding:10px 14px; border-radius:12px; font-size:14px; max-width:90%; text-align:center; z-index:9 }
   .toast[hidden]{ display:none }
@@ -63,7 +67,8 @@
 <script>
 (function(){
   var token=new URLSearchParams(location.search).get('t')||'';
-  var S={ data:null, filt:-1, open:'' };
+  var focusId=new URLSearchParams(location.search).get('i')||'';
+  var S={ data:null, filt:-1, focused:false };
   var $=function(id){ return document.getElementById(id); };
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function api(p){ return fetch('/api',{ method:'POST', headers:{'Content-Type':'application/json;charset=utf-8'}, body:JSON.stringify(p) }).then(function(r){ return r.json(); }); }
@@ -92,35 +97,39 @@
       var er=j.boxes.filter(function(b){ return b.status===5; }).length;
       html+='<section class="grp"><div class="gh"><b>'+esc(j.bl)+'</b><span>ท่า '+esc(j.port||'-')+' • '+j.boxes.length+' ตู้ • ER '+er+'/'+j.boxes.length+'</span></div>'+
         list.map(function(b){
-          var nx=d.next[b.status];
-          return '<div class="it"><div class="r1"><span class="cn">'+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+pill(b.status)+'</div>'+
+          return '<div class="it'+(b.id===focusId?' focus':'')+'" id="it-'+esc(b.id)+'"><div class="r1"><span class="cn">'+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+pill(b.status)+'</div>'+
             '<div class="r2">🚚 <b>'+esc(b.plate||'-')+'</b> • '+esc(b.driverName||'-')+'</div>'+
             '<div class="r3">'+(b.phone?'<a class="btn call" href="tel:'+esc(b.phone)+'">📞 '+esc(fmtPhone(b.phone))+'</a>':'<span></span>')+
-            (nx?'<button class="btn go" data-go="'+esc(b.id)+'">✔ '+esc(nx)+'</button>':'<button class="btn go" disabled>✅ ครบแล้ว</button>')+
-            '<button class="btn more" data-more="'+esc(b.id)+'" aria-expanded="'+(S.open===b.id)+'" aria-label="เลือกสถานะอื่น">⋯</button></div>'+
-            (S.open===b.id?'<div class="pick">'+d.steps.map(function(s,k){ return k===b.status?'':'<button data-set="'+esc(b.id)+'" data-k="'+k+'">'+esc(s)+'</button>'; }).join('')+'</div>':'')+
+            '<select class="st" data-id="'+esc(b.id)+'" style="--c:'+d.colors[b.status]+'" aria-label="สถานะของ '+esc(b.containerNo||j.bl)+'">'+
+              d.steps.map(function(s,k){ return '<option value="'+k+'"'+(k===b.status?' selected':'')+'>'+esc(s)+'</option>'; }).join('')+'</select></div>'+
           '</div>';
         }).join('')+'</section>';
     });
     $('list').innerHTML=html||'<div class="msg">ไม่มีตู้ที่ตรงกับตัวกรอง</div>';
     fit();
+    // เปิดมาจากปุ่มของตู้ในการ์ด — เลื่อนไปที่ตู้นั้นครั้งแรก
+    if(focusId && !S.focused){
+      var el=$('it-'+focusId);
+      if(el){ S.focused=true; el.scrollIntoView({ block:'center' }); var sel=el.querySelector('select'); if(sel) sel.focus({ preventScroll:true }); }
+    }
   }
-  function setStatus(id, to, btn){
-    var b=all().filter(function(x){ return x.id===id; })[0]; if(!b) return;
-    if(btn) btn.disabled=true;
+  function setStatus(id, to, ctl){
+    var b=all().filter(function(x){ return x.id===id; })[0]; if(!b || to===b.status) return;
+    if(ctl) ctl.disabled=true;
     api({ action:'releaseBoardSet', t:token, itemId:id, from:b.status, to:to, name:$('who').value.trim() }).then(function(res){
-      if(res && res.ok){ b.status=res.status; S.open=''; render(); toast((b.containerNo||b.j.bl)+' → '+S.data.steps[res.status]); return; }
-      if(res && res.error==='stale'){ b.status=res.current; S.open=''; render(); toast('มีคนเปลี่ยนสถานะตู้นี้ไปก่อนแล้ว — ตอนนี้เป็น "'+S.data.steps[res.current]+'"'); return; }
-      if(btn) btn.disabled=false;
+      if(res && res.ok){ b.status=res.status; render(); toast('✅ '+(b.containerNo||b.j.bl)+' → '+S.data.steps[res.status]); return; }
+      if(res && res.error==='stale'){ b.status=res.current; render(); toast('มีคนเปลี่ยนสถานะตู้นี้ไปก่อนแล้ว — ตอนนี้เป็น "'+S.data.steps[res.current]+'" เลือกใหม่ได้'); return; }
+      if(ctl){ ctl.disabled=false; ctl.value=String(b.status); }
       toast(res && res.error==='link_expired' ? 'ลิงก์หมดอายุ — กดปุ่มจากการ์ดในกลุ่มใหม่' : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
-    }).catch(function(){ if(btn) btn.disabled=false; toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
+    }).catch(function(){ if(ctl){ ctl.disabled=false; ctl.value=String(b.status); } toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
   }
   document.addEventListener('click',function(e){
     var t=e.target.closest('button'); if(!t) return;
     if(t.hasAttribute('data-f')){ S.filt=+t.getAttribute('data-f'); render(); return; }
-    if(t.hasAttribute('data-more')){ var id=t.getAttribute('data-more'); S.open=S.open===id?'':id; render(); return; }
-    if(t.hasAttribute('data-go')){ var g=t.getAttribute('data-go'), b=all().filter(function(x){ return x.id===g; })[0]; if(b) setStatus(g, b.status+1, t); return; }
-    if(t.hasAttribute('data-set')) setStatus(t.getAttribute('data-set'), +t.getAttribute('data-k'), t);
+  });
+  document.addEventListener('change',function(e){
+    var sel=e.target.closest && e.target.closest('select.st'); if(!sel) return;
+    setStatus(sel.getAttribute('data-id'), +sel.value, sel);
   });
   $('q').addEventListener('input', function(){ if(S.data) render(); });
   function load(){

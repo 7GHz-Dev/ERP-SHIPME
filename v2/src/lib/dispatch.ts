@@ -67,7 +67,7 @@ import { lookupTransport, transportDiagnostics } from './transport';
 import { pruneTransportSheets, syncTransportSheet, transportSyncStatus } from './transport-sync';
 import { TRANSPORT_VIEW_ROLES, transportTable } from './transport-table';
 import { setDeclFlag } from './doc-status';
-import { releaseBoard, releaseBoardSet, releaseCardsInfo, releaseCardsResync, releaseCardsSend, releaseGroupSet } from './release-cards';
+import { releaseBoard, releaseBoardSet, releaseCardsInfo, releaseCardsSend, releaseGroupSet } from './release-cards';
 import {
   deleteTransportRecord, editableShippers, importTransportRequest, transportRecordsDay, updateTransportRecord
 } from './transport-records';
@@ -523,14 +523,7 @@ const handlers: Record<string, Handler> = {
   },
   planSave: async (body) => {
     const session = await guard(body, PLAN_ROLES);
-    if (session.error) return session.error;
-    const res = await planSave(body, session.user);
-    // การ์ดในกลุ่ม LINE ของชิปปิ้งที่ส่งไปแล้ว: ข้อมูลรถเปลี่ยน = ส่งการ์ด BL นั้นใหม่ (release-cards.ts)
-    if (res.ok && typeof body.date === 'string') {
-      const rc = await releaseCardsResync(body.date, String(body._origin || ''), session.user.username).catch((e) => { console.error('releaseCardsResync', e); return null; });
-      if (rc?.resent) Object.assign(res, { releaseCardsResent: rc.resent });
-    }
-    return res;
+    return session.error || planSave(body, session.user);
   },
   // การ์ดงานปล่อยตู้ในกลุ่ม LINE ของชิปปิ้ง — ผู้จัดการกดส่งที่แพลนงาน
   releaseCardsInfo: async (body) => {
