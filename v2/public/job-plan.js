@@ -195,8 +195,8 @@ function plRowHtml(row, i, opt){
     '<td class="no">'+(opt.no!=null?opt.no:(i+1))+'</td>'+
     '<td><span class="pl-src'+(extra?' extra':'')+'" title="'+esc(row.source)+'">'+esc(src)+'</span></td>'+
     '<td class="pl-eta">'+(row.eta?esc(plDmy(row.eta)):'<span class="muted">—</span>')+'</td>'+
-    '<td>'+inp('bl','mono','BL')+(!opt.g && row.customer?'<div class="pl-sub" title="'+esc(row.customer)+'">'+esc(row.customer)+'</div>':'')+
-      (opt.g?'':docBadges(plan.data && plan.data.docs, row.bl))+'</td>'+
+    '<td>'+(opt.g?inp('bl','mono','BL'):plBlInput(row))+'</td>'+
+    '<td class="pl-st">'+(opt.g?'':docBadges(plan.data && plan.data.docs, row.bl))+'</td>'+
     '<td>'+inp('containerNo','mono','เลขตู้')+'</td>'+
     '<td>'+inp('port','short','PORT')+'</td>'+
     '<td>'+inp('destination','short','ปลายทาง')+'</td>'+
@@ -206,7 +206,6 @@ function plRowHtml(row, i, opt){
     '<td><select class="pl-in" data-f="username">'+plShipperOptions(row.username)+'</select>'+
       (row.username && PL_WHY[row.assignedBy]?'<div class="pl-sub">'+PL_WHY[row.assignedBy]+'</div>':'')+
       (!row.username?'<div class="pl-sub bad">ยังไม่กำหนด</div>':'')+'</td>'+
-    (plan.data && plan.data.plan ? '<td class="pl-sms">'+plSmsCell(row)+'</td>' : '')+
     '<td><button class="btn btn-ghost btn-sm" data-act="del" title="ลบแถวนี้ออกจากแพลน">✕</button></td>'+
   '</tr>';
 }
@@ -235,18 +234,13 @@ function plGroupHeadHtml(g, no){
   var plates=rows.filter(function(r){ return String(r.plate||'').trim(); }).length;
   var phones=rows.filter(function(r){ return plSmsPhone(r.phone); }).length;
   var cnts=rows.map(function(r){ return r.containerNo; }).filter(Boolean);
-  var sms='';
-  if(plan.data && plan.data.plan){
-    var sent=0, opened=0;
-    rows.forEach(function(r){ var s=plSmsFor(r); if(s && s.status!=='failed'){ sent++; if(s.openedAt) opened++; } });
-    sms='<td class="pl-sms">'+(sent?'<span class="pl-tag">ส่ง '+sent+'/'+n+'</span>'+(opened?' <span class="pl-tag ok">เปิด '+opened+'</span>':''):'<span class="muted">—</span>')+'</td>';
-  }
+  var mv=plMovedIn(first.bl);
   return '<tr class="pl-grp'+(users.length?'':' pl-unassigned')+'" data-g="'+esc(g.key)+'">'+
     '<td class="no">'+no+'</td>'+
     '<td><span class="pl-src">'+esc(src)+'</span></td>'+
     '<td class="pl-eta">'+(plUniq(rows.map(function(r){ return r.eta; })).map(plDmy).join(', ')||'<span class="muted">—</span>')+'</td>'+
-    '<td><b class="mono">'+esc(first.bl)+'</b>'+(first.customer?'<div class="pl-sub" title="'+esc(first.customer)+'">'+esc(first.customer)+'</div>':'')+
-      plMovedInHtml(first.bl)+docBadges(plan.data && plan.data.docs, first.bl)+'</td>'+
+    '<td><b class="mono'+(mv?' pl-bl-moved':'')+'"'+(mv?' title="'+esc(plMovedText(mv))+'" tabindex="0"':'')+'>'+esc(first.bl)+(mv?' ↪':'')+'</b></td>'+
+    '<td class="pl-st">'+docBadges(plan.data && plan.data.docs, first.bl)+'</td>'+
     '<td><button class="pl-toggle" data-act="grp" data-g="'+esc(g.key)+'" aria-expanded="'+open+'">'+(open?'▾':'▸')+' '+n+' ตู้</button>'+
       '<div class="pl-sub mono" title="'+esc(cnts.join(', '))+'">'+esc(cnts.slice(0,2).join(', '))+(cnts.length>2?' …':'')+'</div></td>'+
     '<td>'+esc(plUniq(rows.map(function(r){ return r.port; })).join(', ')||'—')+'</td>'+
@@ -258,17 +252,25 @@ function plGroupHeadHtml(g, no){
       (common?'':'<option value="" selected>'+(users.length>1?'— หลายคน —':'— เลือกชิปปิ้ง —')+'</option>')+
       plShipperOptions(common).replace('<option value="">— เลือกชิปปิ้ง —</option>', common?'<option value="">— เลือกชิปปิ้ง —</option>':'')+'</select>'+
       (!users.length?'<div class="pl-sub bad">ยังไม่กำหนด</div>':(users.length>1?'<div class="pl-sub">แยกตามตู้ (กด ▸)</div>':''))+'</td>'+
-    sms+
     '<td class="pl-acts"><button class="btn btn-ghost btn-sm" data-act="resched" data-g="'+esc(g.key)+'" title="เลื่อนวัน TRANSPORT ของทั้ง BL (ใส่เหตุผล)">📅</button>'+
       '<button class="btn btn-ghost btn-sm" data-act="delgrp" data-g="'+esc(g.key)+'" title="ลบทั้ง BL ออกจากแพลน">✕</button></td>'+
   '</tr>';
 }
 
-/** ป้าย "เลื่อนมาจากวัน…" ใต้เลข BL — ประวัติจาก planLoad.reschedules (plan-reschedule.ts) */
-function plMovedInHtml(bl){
-  var k=plBlKey(bl);
-  var r=((plan.data && plan.data.reschedules)||[]).filter(function(x){ return x.toDate===plan.date && plBlKey(x.bl)===k; })[0];
-  return r ? '<div class="pl-moved" title="'+esc('โดย '+r.by)+'">↪ เลื่อนมาจาก '+esc(plDmy(r.fromDate))+' — '+esc(r.reason)+'</div>' : '';
+/**
+ * BL ที่เลื่อนวัน TRANSPORT มาวันนี้ — เลข BL สีแดง เอาเมาส์วาง = ข้อความการย้าย (ผู้ใช้กำหนด 2 ธ.ค. 69)
+ * ประวัติจาก planLoad.reschedules (plan-reschedule.ts)
+ */
+function plMovedIn(bl){
+  var k=plBlKey(bl); if(!k) return null;
+  return ((plan.data && plan.data.reschedules)||[]).filter(function(x){ return x.toDate===plan.date && plBlKey(x.bl)===k; })[0] || null;
+}
+function plMovedText(r){
+  return 'เลื่อน TRANSPORT มาจาก '+plDmy(r.fromDate)+' → '+plDmy(r.toDate)+'\nเหตุผล: '+r.reason+'\nโดย '+r.by+(r.at?' • '+plDT(r.at):'');
+}
+function plBlInput(row){
+  var mv=plMovedIn(row.bl);
+  return '<input class="pl-in mono'+(mv?' pl-bl-moved':'')+'" data-f="bl" value="'+esc(row.bl)+'" placeholder="BL"'+(mv?' title="'+esc(plMovedText(mv))+'"':'')+'>';
 }
 
 /** รายการเลื่อนวันที่เกี่ยวกับวันนี้ (เลื่อนออก / เลื่อนเข้า) */
@@ -450,13 +452,14 @@ function plRender(){
       ' — อัปไฟล์คนขับรถเพื่อเพิ่มงานจากไฟล์ หรือกด “＋ เพิ่มแถว”</div>';
   } else {
     html+='<div class="tablewrap pl-wrap"><table class="inv-tbl pl-tbl"><thead><tr>'+
-      '<th>#</th><th>ที่มา</th><th>ETA</th><th>BL</th><th>เลขตู้</th><th>PORT</th><th>ปลายทาง</th><th>ชื่อ พขร</th><th>ทะเบียน</th><th>โทรศัพท์</th><th>ชิปปิ้ง</th>'+
-      (d.plan?'<th>SMS <button class="btn btn-ghost btn-sm" data-act="track" title="อัปเดตสถานะ SMS">↻</button></th>':'')+'<th></th>'+
+      '<th>#</th><th>ที่มา</th><th>ETA</th><th>BL</th><th>สถานะ</th><th>เลขตู้</th><th>PORT</th><th>ปลายทาง</th><th>ชื่อ พขร</th><th>ทะเบียน</th><th>โทรศัพท์</th><th>ชิปปิ้ง</th>'+
+      '<th></th>'+
       '</tr></thead><tbody>'+plTbodyHtml()+'</tbody></table></div>';
   }
 
   html+='<div class="pl-actions">'+
     '<button class="btn btn-ghost btn-sm" data-act="addrow">＋ เพิ่มแถว</button>'+
+    (plan.rows.length?'<button class="btn btn-primary btn-sm" data-act="notifyimg" title="สร้างรูปสรุปงานของวันนี้ ไว้ส่งไลน์ให้ชิปปิ้ง">📣 แจ้งชิปปิ้ง</button>':'')+
     '<button class="btn btn-ghost btn-sm" data-act="reauto" title="เลือกชิปปิ้งใหม่ตามท่า/ชีต (ยกเว้นแถวที่แก้เอง)">↺ เลือกชิปปิ้งตามท่าอีกครั้ง</button>'+
     '<span class="grow"></span>'+
     (d.plan?'<button class="btn btn-ghost btn-sm" data-act="delete" style="color:#b91c1c">ลบแพลน</button>':'')+
@@ -467,6 +470,57 @@ function plRender(){
         '<button class="btn btn-ok" data-act="confirm">✅ Confirm Plan → ส่งให้ชิปปิ้ง</button>')+
   '</div>';
   $('pl-body').innerHTML=html;
+}
+
+/**
+ * แจ้งชิปปิ้ง — รูปสรุปงานของวัน (ส่งไลน์) แยก ฟรีโซน / ผ่านแดน · BL ละแถว เรียงตามท่า แล้วตามชิปปิ้ง
+ * คอลัมน์: # · BL · ตู้ · ท่า · ชิปปิ้ง · DO · E-Office (สถานะจาก ERP-KOLA / ไฟล์ที่ส่งมา)
+ * BL ที่เลื่อนวันมา = ตัวแดง + หมายเหตุท้ายรูป · ใช้ข้อมูลบนหน้าจอตอนนี้ (รวมที่ยังไม่บันทึก)
+ */
+function plNotifyImage(btn){
+  if(!window.TableImage){ toast('โหลดตัวสร้างรูปไม่สำเร็จ — รีเฟรชหน้า'); return; }
+  var docs=(plan.data && plan.data.docs)||{};
+  var portCmp=function(a,b){ return String(a).localeCompare(String(b),'en',{numeric:true}); };
+  var bls=plGroups().map(function(g){
+    var rows=g.idx.map(function(i){ return plan.rows[i]; }), first=rows[0];
+    var users=plUniq(rows.map(function(r){ return plShipperName(r.username); }));
+    var d=docs[docBadgeKey(first.bl)];
+    return { bl:first.bl||'(ไม่มี BL)', n:rows.length, port:plUniq(rows.map(function(r){ return r.port; })).join(', '),
+      ship:users.join(', ')||'ยังไม่กำหนด', noShip:!users.length,
+      transit:/TRANSIT/i.test(String(first.source||'')), mv:plMovedIn(first.bl),
+      doMark:!d ? 'unk' : (d.do==='yes' ? 'ok' : (d.do==='no' ? 'no' : 'unk')), eoMark:!d ? 'unk' : (d.eoffice ? 'ok' : 'no') };
+  });
+  bls.sort(function(a,b){ return portCmp(a.port,b.port) || a.ship.localeCompare(b.ship) || portCmp(a.bl,b.bl); });
+  var sections=[['ฟรีโซน',false,'amber'],['ผ่านแดน',true,'blue']].map(function(s){
+    var list=bls.filter(function(x){ return x.transit===s[1]; });
+    if(!list.length) return null;
+    var boxes=list.reduce(function(a,x){ return a+x.n; },0), band=false, prev=null;
+    return { title:s[0], tone:s[2], meta:list.length+' BL · '+boxes+' ตู้',
+      columns:[{h:'#',align:'center',min:44},{h:'BL',align:'left',min:220},{h:'ตู้',align:'center',min:56},{h:'ท่า',align:'center',min:90},
+        {h:'ชิปปิ้ง',align:'center',min:110},{h:'DO',align:'center',min:64},{h:'E-Office',align:'center',min:92}],
+      rows:list.map(function(x,i){
+        var sep=prev!==null && prev!==x.port; if(sep) band=!band; prev=x.port;
+        return { band:band, sep:sep, cells:[String(i+1), { t:x.bl+(x.mv?'  ↪':''), bold:true, color:x.mv?'#dc2626':'' }, { t:String(x.n), bold:true },
+          { t:x.port||'—', bold:true }, { t:x.ship, color:x.noShip?'#dc2626':'' }, { mark:x.doMark }, { mark:x.eoMark }] };
+      }) };
+  }).filter(Boolean);
+  var total=bls.reduce(function(a,x){ return a+x.n; },0), per={};
+  bls.forEach(function(x){ per[x.ship]=(per[x.ship]||0)+x.n; });
+  var notes=bls.filter(function(x){ return x.mv; }).map(function(x){
+    return { color:'#dc2626', text:'↪ '+x.bl+' เลื่อน TRANSPORT มาจาก '+plDmy(x.mv.fromDate)+' — '+x.mv.reason };
+  });
+  if(bls.some(function(x){ return x.doMark==='unk' || x.eoMark==='unk'; })) notes.push({ text:'— = ยังตรวจสถานะกับ ERP-KOLA ไม่ได้' });
+  if(plan.dirty) notes.push({ color:'#b45309', text:'⚠ แพลนมีการแก้ไขที่ยังไม่บันทึก' });
+  var p=String(plan.date).split('-'), th=Number(p[2])+'/'+Number(p[1])+'/'+String(Number(p[0])+543).slice(2);
+  var st=plState(plan.data && plan.data.plan);
+  if(btn) btn.disabled=true;
+  TableImage.draw({
+    title:'แผนปล่อยตู้ '+th, subtitle:(st==='confirmed'?'✓ Confirm แล้ว':PL_STATE[st].label)+' • '+bls.length+' BL',
+    badge:total+' ตู้', chips:Object.keys(per).sort().map(function(k){ return k+' '+per[k]+' ตู้'; }),
+    sections:sections, notes:notes, footer:'ERP SHIPME • สร้าง '+new Date().toLocaleString('th-TH',{day:'numeric',month:'short',year:'2-digit',hour:'2-digit',minute:'2-digit'})
+  }).then(function(cv){ TableImage.show(cv, 'plan-'+plan.date+'.png'); })
+    .catch(function(){ toast('สร้างรูปไม่สำเร็จ'); })
+    .then(function(){ if(btn) btn.disabled=false; });
 }
 
 function plMappingHelp(){
@@ -531,6 +585,7 @@ function plOnClick(e){
   if(act==='paste') return plPasteDialog();
   if(act==='template') return plDownloadTemplate();
   if(act==='track') return plRefreshTracking(b);
+  if(act==='notifyimg') return plNotifyImage(b);
   if(act==='addrow'){
     plan.rows.push({ id:null, bl:'', containerNo:'', port:'', destination:'', customer:'', source:'MANUAL', sheetShipping:'', sheetUser:'',
                      driverName:'', plate:'', phone:'', username:'', assignedBy:'' });
