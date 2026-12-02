@@ -2,6 +2,7 @@
  * ถามสถานะ DO จาก ERP-KOLA — GET <โดเมน KOLA>/api/shipme/doc-status?bl=..  (สเปก: ERP-KOLA docs/SHIPME-TRANSPORT-REQUEST.md)
  *
  * ใช้คีย์และโดเมนชุดเดียวกับที่ส่งค่าพิเศษให้ KOLA (KOLA_SPECIALS_KEY / KOLA_SPECIALS_URL)
+ * ✓ DO = DO Complete ที่ KOLA (สายเรืออนุมัติแล้ว · doCompleteAt) — แค่ส่งแลกแล้ว (doExchangedAt) ยังเป็น no
  * ถามทุกครั้งที่เปิดแพลน ไม่เก็บซ้ำ — สถานะ DO เปลี่ยนที่ KOLA ภายหลังเสมอ
  * ถามไม่ได้ (ไม่มีคีย์ · KOLA ล่ม · คีย์ผิด · ช้าเกิน 4 วินาที) = null → หน้าเว็บแสดง "?" ห้ามเดาว่าพร้อมหรือไม่พร้อม
  */
@@ -36,9 +37,9 @@ export async function fetchKolaDo(
         headers: { Authorization: `Bearer ${cfg.key}` }, signal: AbortSignal.timeout(TIMEOUT_MS), cache: 'no-store'
       });
       if (!res.ok) return null;
-      const body = await res.json() as { ok?: boolean; items?: Record<string, { found?: boolean; doExchangedAt?: string | null }> };
+      const body = await res.json() as { ok?: boolean; items?: Record<string, { found?: boolean; doCompleteAt?: string | null }> };
       if (!body?.ok) return null;
-      for (const [k, v] of Object.entries(body.items || {})) out.set(k, !v?.found ? 'notfound' : (v.doExchangedAt ? 'yes' : 'no'));
+      for (const [k, v] of Object.entries(body.items || {})) out.set(k, !v?.found ? 'notfound' : (v.doCompleteAt ? 'yes' : 'no'));
     }
   } catch {
     return null;

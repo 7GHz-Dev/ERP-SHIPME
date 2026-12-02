@@ -58,12 +58,18 @@ test('fetchKolaDo returns null without a key', async () => {
   assert.equal(called, false);
 });
 
-test('fetchKolaDo maps found/doExchangedAt', async () => {
-  const body = { ok: true, items: { A1: { found: true, doExchangedAt: '2026-11-20T00:00:00Z' }, B2: { found: true, doExchangedAt: null }, C3: { found: false } } };
-  const r = await fetchKolaDo(['A1', 'B2', 'C3'], cfg, async () => new Response(JSON.stringify(body)));
+test('fetchKolaDo: ✓ DO = DO Complete (สายเรืออนุมัติแล้ว) — ส่งแลกแล้วแต่ยังไม่อนุมัติ = no', async () => {
+  const body = { ok: true, items: {
+    A1: { found: true, doExchangedAt: '2026-11-20T00:00:00Z', doCompleteAt: '2026-11-21T00:00:00Z' },
+    B2: { found: true, doExchangedAt: null, doCompleteAt: null },
+    C3: { found: false },
+    D4: { found: true, doExchangedAt: '2026-11-20T00:00:00Z', doCompleteAt: null },
+  } };
+  const r = await fetchKolaDo(['A1', 'B2', 'C3', 'D4'], cfg, async () => new Response(JSON.stringify(body)));
   assert.equal(r?.get('A1'), 'yes');
   assert.equal(r?.get('B2'), 'no');
   assert.equal(r?.get('C3'), 'notfound');
+  assert.equal(r?.get('D4'), 'no');
 });
 
 test('fetchKolaDo chunks at 300 keys', async () => {

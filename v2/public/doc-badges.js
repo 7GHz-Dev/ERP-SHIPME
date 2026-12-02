@@ -10,7 +10,7 @@ function docBadges(docs, bl){
   var e = function(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); };
   var css = 'display:inline-block;font-size:11px;line-height:1.5;padding:0 6px;border-radius:999px;margin:2px 4px 0 0;white-space:nowrap;text-decoration:none;';
   var ok = css+'background:#dcfce7;color:#166534;', no = css+'background:#fee2e2;color:#b91c1c;', gray = css+'background:#e5e7eb;color:#4b5563;';
-  var DO = { yes:['✓ DO', ok, 'ANN ส่งแลก DO แล้ว (ERP-KOLA)'], no:['✗ DO', no, 'ยังไม่ได้ส่งแลก DO (ERP-KOLA)'],
+  var DO = { yes:['✓ DO', ok, 'DO Complete — สายเรืออนุมัติ DO แล้ว (ERP-KOLA)'], no:['✗ DO', no, 'ยังไม่ DO Complete (ERP-KOLA)'],
              notfound:['DO ไม่พบใน KOLA', gray, 'ไม่มี BL นี้ใน ERP-KOLA'], unknown:['? DO', gray, 'ตรวจกับ ERP-KOLA ไม่ได้ตอนนี้'] }[d.do] || ['? DO', gray, ''];
   var file = function(f, label){
     if(!f) return '<span style="'+no+'" title="ยังไม่มีไฟล์">✗ '+label+'</span>';
