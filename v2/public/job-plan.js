@@ -526,11 +526,13 @@ function plNotifyImage(btn){
 
 /**
  * ปริ้นชุด E-Office หลาย BL ทีเดียว (ผู้ใช้กำหนด 2 ธ.ค. 69) — รวมเป็น PDF ไฟล์เดียวในเบราว์เซอร์ (pdf-lib) แล้วเปิดให้กดปริ้น
- * 1 ชุด = ทุกหน้าในไฟล์ E-Office ต่อด้วย หน้าที่ 2 × (จำนวนตู้ + 3) แผ่น · ไฟล์มีหน้าเดียว = ใช้หน้าที่ 1 แทน
+ * 1 ชุด = ทุกหน้าในไฟล์ E-Office ต่อด้วย หน้าที่ 2 × (3 แผ่น × จำนวนตู้ + 3) แผ่น (ผู้ใช้แก้ 2 ธ.ค. 69) · ไฟล์มีหน้าเดียว = ใช้หน้าที่ 1 แทน
  * เรียงชุดตามท่า แล้วตามชิปปิ้ง (เหมือนรูปแจ้งชิปปิ้ง) · จำนวนตู้ = ตู้ของ BL ในแพลนบนหน้าจอ
  */
 var PL_PDFLIB='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
-var PL_EO_EXTRA=3;
+var PL_EO_PER_BOX=3, PL_EO_EXTRA=3;
+/** จำนวนแผ่นหน้าที่ 2 ของ 1 ชุด = 3 × จำนวนตู้ + 3 */
+function plEoCopies(n){ return PL_EO_PER_BOX*n+PL_EO_EXTRA; }
 function plLoadPdfLib(){
   if(window.PDFLib) return Promise.resolve(window.PDFLib);
   if(plLoadPdfLib.p) return plLoadPdfLib.p;
@@ -570,7 +572,7 @@ function plEofficeBuild(sets, onStep){
           var count=src.getPageCount(), all=[];
           for(var p=0;p<count;p++) all.push(p);
           var rep=count>=2 ? 1 : 0, extra=[];
-          for(var k=0;k<set.n+PL_EO_EXTRA;k++) extra.push(rep);
+          for(var k=0;k<plEoCopies(set.n);k++) extra.push(rep);
           return out.copyPages(src, all.concat(extra)).then(function(copied){
             copied.forEach(function(pg){ out.addPage(pg); });
             pages+=copied.length; set.pages=count; set.total=copied.length;
@@ -588,13 +590,13 @@ function plEofficeDialog(){
   var bg=document.createElement('div');
   bg.className='modal-bg';
   bg.innerHTML='<div class="modal" style="max-width:640px"><h3>🖨 ปริ้นชุด E-Office</h3>'+
-    '<p class="muted" style="margin:-6px 0 10px">1 ชุด = <b>ทุกหน้าในไฟล์</b> ต่อด้วย <b>หน้าที่ 2 × (จำนวนตู้ + '+PL_EO_EXTRA+')</b> แผ่น • เรียงตามท่า แล้วตามชิปปิ้ง • มีไฟล์ '+have+' จาก '+sets.length+' BL</p>'+
+    '<p class="muted" style="margin:-6px 0 10px">1 ชุด = <b>ทุกหน้าในไฟล์</b> ต่อด้วย <b>หน้าที่ 2 × ('+PL_EO_PER_BOX+' แผ่น × จำนวนตู้ + '+PL_EO_EXTRA+')</b> แผ่น • เรียงตามท่า แล้วตามชิปปิ้ง • มีไฟล์ '+have+' จาก '+sets.length+' BL</p>'+
     '<label style="display:inline-flex;gap:8px;align-items:center;justify-content:flex-start;margin-bottom:6px;font-weight:600;width:auto"><input type="checkbox" id="pl-eo-all" style="width:auto;padding:0;margin:0"'+(have?' checked':'')+'> เลือกทั้งหมดที่มีไฟล์</label>'+
     '<div class="tablewrap" style="max-height:46vh"><table class="inv-tbl"><thead><tr><th></th><th>BL</th><th>ท่า</th><th>ชิปปิ้ง</th><th>ตู้</th><th>หน้าที่ 2 ซ้ำ</th></tr></thead><tbody>'+
     sets.map(function(s, i){
       return '<tr'+(s.file?'':' style="color:#94a3b8"')+'><td><input type="checkbox" class="pl-eo-pick" data-i="'+i+'"'+(s.file?' checked':' disabled')+' aria-label="เลือก '+esc(s.bl)+'"></td>'+
         '<td class="mono">'+esc(s.bl)+(s.file?'':'<div class="pl-sub bad">ยังไม่มีไฟล์ E-Office</div>')+'</td><td>'+esc(s.port||'—')+'</td><td>'+esc(s.ship||'—')+'</td>'+
-        '<td style="text-align:center">'+s.n+'</td><td style="text-align:center">'+(s.n+PL_EO_EXTRA)+' แผ่น</td></tr>';
+        '<td style="text-align:center">'+s.n+'</td><td style="text-align:center">'+plEoCopies(s.n)+' แผ่น</td></tr>';
     }).join('')+'</tbody></table></div>'+
     '<div id="pl-eo-msg" class="muted" style="margin-top:8px;min-height:20px" aria-live="polite"></div>'+
     '<div class="actions" style="margin-top:8px"><button class="btn btn-ghost btn-sm" data-x>ปิด</button>'+
@@ -604,7 +606,7 @@ function plEofficeDialog(){
   var picks=bg.querySelectorAll('.pl-eo-pick'), msg=bg.querySelector('#pl-eo-msg'), ok=bg.querySelector('[data-ok]');
   var chosen=function(){ return [].filter.call(picks, function(c){ return c.checked; }).map(function(c){ return sets[+c.getAttribute('data-i')]; }); };
   var sum=function(){
-    var list=chosen(), extra=list.reduce(function(a,s){ return a+s.n+PL_EO_EXTRA; },0);
+    var list=chosen(), extra=list.reduce(function(a,s){ return a+plEoCopies(s.n); },0);
     msg.style.color=''; msg.textContent='เลือก '+list.length+' ชุด • หน้าที่ 2 ซ้ำรวม '+extra+' แผ่น (+ ทุกหน้าในไฟล์)';
     ok.disabled=!list.length;
   };
