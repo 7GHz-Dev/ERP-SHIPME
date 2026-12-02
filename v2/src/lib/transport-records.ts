@@ -5,6 +5,7 @@ import { portKey } from './options';
 import type { ApiBody, ApiResult } from './types';
 import { id, nowIso, round2, safeJson } from './utils';
 import { blKeyOf, cleanImport, realDate, text } from './transport-clean';
+import { fetchKolaDoPay, type DoPay, type DoPayCol } from './kola-do-pay';
 
 export { blKeyOf };
 
@@ -221,22 +222,29 @@ async function invoiceNumbers(keys: string[]) {
 export async function systemRows(where: any) {
   const recs = await db.select().from(transportRecords).where(and(where, inConfirmedPlan))
     .orderBy(asc(transportRecords.transportDate), asc(transportRecords.createdAt), asc(transportRecords.bl)).limit(5000);
-  const [parts, invs, labels] = await Promise.all([
-    settlementParts(recs), invoiceNumbers([...new Set(recs.map((r) => r.blKey))]), shipperLabels()
+  const [parts, invs, labels, kolaPay] = await Promise.all([
+    settlementParts(recs), invoiceNumbers([...new Set(recs.map((r) => r.blKey))]), shipperLabels(),
+    // ส่วน 2 — ยอดชำระค่าแลก DO ที่ตั้งเบิกแล้วใน ERP KOLA (kola-do-pay.ts) · ถามไม่ได้ = null ใช้ยอดในระบบ
+    recs.length ? fetchKolaDoPay(recs.map((r) => r.bl)) : Promise.resolve(new Map<string, DoPay | null>())
   ]);
   return recs.map((r) => {
     const p = parts.get(`${r.blKey}|${r.transportDate}`) || {};
     const who = labels.get(String(r.username).toLowerCase());
     const containers = safeJson<string[]>(r.containersJson, []);
+    const kp = kolaPay ? kolaPay.get(String(r.bl).toUpperCase().replace(/[^A-Z0-9]/g, '')) || null : null;
+    // คอลัมน์ที่ KOLA มียอด ใช้ยอดของ KOLA (แก้ในตารางไม่ได้) · คอลัมน์อื่นใช้ยอดที่บันทึกในระบบ
+    const k: Partial<Record<DoPayCol, number>> = kp?.totals || {};
     return {
       id: r.id, eta: r.eta, transportDate: r.transportDate, customer: r.customer, vessel: r.vessel, bl: r.bl,
       containerNo: containers.join('\n'), quantity: r.quantity || containers.length,
-      doFee: r.doFee, dem: r.dem, extraMovement: r.extraMovement, storage: r.storage, liftOn: r.liftOn, liftOff: r.liftOff,
+      doFee: k.doFee ?? r.doFee, dem: k.dem ?? r.dem, extraMovement: r.extraMovement, storage: r.storage, liftOn: r.liftOn, liftOff: r.liftOff,
       orderForm: 0, overtime: r.overtime, sealFee: r.sealFee, prb: r.prb, prbService: r.prbService,
       inspectorFee: p.inspectorFee || 0, er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0,
-      detention: r.detention, repairFee: r.repairFee, otherFee: 0, note: r.note, port: '', importPort: r.port, docSentDate: r.docSentDate,
+      detention: k.detention ?? r.detention, repairFee: r.repairFee, otherFee: k.otherFee ?? 0, note: r.note, port: '', importPort: r.port, docSentDate: r.docSentDate,
       shipping: who ? (who.code || who.name) : '', username: String(r.username || ''), invoiceNo: invs.get(r.blKey) || '', driver: '', settled: false,
-      source: r.source, sheet: monthTabName(r.transportDate.slice(0, 7)), system: true
+      source: r.source, sheet: monthTabName(r.transportDate.slice(0, 7)), system: true,
+      kola: kp ? { jobNo: kp.jobNo, claimedAt: kp.claimedAt, lines: kp.lines, cols: Object.keys(kp.totals) } : null,
+      kolaDo: kolaPay ? 'ok' : 'unknown'
     };
   });
 }

@@ -8,6 +8,8 @@
  * - รูปแบบตามแท็บ "สำเนาของ พฤศจิกายน69": 1 แถว = 1 BL เลขตู้เรียงในช่องเดียว สีหัวคอลัมน์ตามกลุ่ม
  * - ซ่อนคอลัมน์ที่ว่างทั้งคอลัมน์ได้ • แถวรวมท้ายตาราง • หัวตารางค้างตอนเลื่อน
  * - ปุ่มมุมมอง ทั้งหมด / แพลนงาน / บัญชี — เลือกชุดคอลัมน์ (VIEWS) จำค่าไว้ในเครื่อง
+ * - แลก DO / DEM / Detention / คชจ. อื่นๆ ของตารางระบบ: ยอดที่ตั้งเบิกแล้วใน ERP KOLA (row.kola) — กดที่ตัวเลขดูแยกรายการ
+ *   (แลก DO = ค่า DO + ค่าแลก DO ล่าช้า) ช่องที่มาจาก KOLA แก้ในตารางไม่ได้
  * - ADMIN (เซิร์ฟเวอร์ส่ง canEdit มา): คลิกช่องของตารางระบบ (ตั้งแต่ ธ.ค. 69) เพื่อแก้ — API updateTransportRecord
  *   คอลัมน์ที่ดึงจากใบปิดบัญชี/ใบแจ้งหนี้ และเดือนที่มาจากชีต แก้ไม่ได้
  */
@@ -109,6 +111,15 @@
     + '.tt td.editing textarea{min-height:90px;min-width:180px;resize:vertical}'
     + '.tt td.saving{opacity:.5}'
     + '.tt-msg{display:inline-block;margin-left:6px;font-weight:600}'
+    + '.tt td.kv{cursor:pointer;text-decoration:underline dotted #047857;text-underline-offset:3px}'
+    + '.tt td.kv:hover{background:#ecfdf5}'
+    + '.tt-pop{position:fixed;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:10px 12px;min-width:240px;max-width:340px;font-size:13px;color:#0f172a}'
+    + '.tt-pop h4{margin:0 0 6px;font-size:13px}'
+    + '.tt-pop table{width:100%;border-collapse:collapse;font-size:13px}'
+    + '.tt-pop td{padding:3px 0;border:0;text-align:left;white-space:normal;background:none}'
+    + '.tt-pop td.a{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap;padding-left:12px}'
+    + '.tt-pop tr.t td{border-top:1px solid #cbd5e1;font-weight:700}'
+    + '.tt-pop .m{color:#64748b;font-size:12px;margin-top:6px}'
     + '@media (max-width:640px){.tt-wrap{max-height:calc(100vh - 290px)}.tt table{font-size:12.5px}}';
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
@@ -218,6 +229,7 @@
       });
     }
     function render(){
+      closePop();
       markView();
       var rows=visibleRows();
       var base=viewCols();
@@ -234,6 +246,11 @@
           +(tab&&tab.from?' • วันที่ '+dmy(tab.from)+' – '+dmy(tab.to):'')
           +(st.system?' • <b style="color:#047857">ข้อมูลจากระบบ</b> (Transport Request + ใบปิดบัญชี + ใบแจ้งหนี้)':'')
           +(tab&&tab.syncedAt?(st.system?' • อัปเดตล่าสุด ':' • อัปเดตจากชีตล่าสุด ')+stamp(tab.syncedAt):'');
+      if(rows.some(function(r){ return r.system; })){
+        head+=rows.some(function(r){ return r.kolaDo==='unknown'; })
+          ? '<br><span style="color:#b45309">⚠ ดึงยอดชำระค่าแลก DO จาก ERP KOLA ไม่ได้ตอนนี้ — แลก DO / DEM / Detention แสดงยอดที่บันทึกในระบบ กด "โหลดใหม่" อีกครั้ง</span>'
+          : '<br><span style="color:#047857">แลก DO / DEM / Detention = ยอดชำระที่ตั้งเบิกแล้วใน ERP KOLA (ตัวเลขขีดเส้นใต้ กดดูแยกรายการ)</span>';
+      }
       if(st.canEdit && rows.some(function(r){ return r.system; }))
         head+='<br>✏️ <b>ADMIN</b>: คลิกช่องเพื่อแก้ — Enter หรือคลิกที่อื่น = บันทึก • Esc ยกเลิก • เลขตู้/หมายเหตุ ขึ้นบรรทัดใหม่ได้ (Ctrl+Enter บันทึก) (ค่านายตรวจ / ER / น็อคตู้ / ยางเกิน / สำแดงเท็จ / เลขที่ใบแจ้งหนี้ ดึงอัตโนมัติ แก้ไม่ได้)';
       info(head+'<span class="tt-msg"></span>');
@@ -248,8 +265,11 @@
       }).join('')+'</tr></thead><tbody>';
       rows.forEach(function(r,i){
         var at=st.rows.indexOf(r), ed=st.canEdit && r.system;
+        var kc=(r.kola && r.kola.cols) || [];
         html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){
           var h=cell(c,r);
+          // ยอดจาก ERP KOLA — กดดูแยกรายการ (ไม่ใช่ช่องแก้)
+          if(kc.indexOf(c.k)>=0) return h.replace('<td class="', '<td data-i="'+at+'" data-bd="'+c.k+'" title="ยอดจาก ERP KOLA — กดดูแยกรายการ" class="kv ');
           if(!ed || !EDIT[c.k]) return h;
           var attr=' data-i="'+at+'" data-k="'+c.k+'" title="คลิกเพื่อแก้"';
           return /^<td class="/.test(h) ? h.replace('<td class="', '<td'+attr+' class="ed ') : h.replace('<td', '<td'+attr+' class="ed"');
@@ -307,7 +327,32 @@
       el.addEventListener('blur',function(){ finish(true); });
       if(kind==='ship') el.addEventListener('change',function(){ finish(true); });
     }
+    // ---- แยกรายการยอดจาก ERP KOLA ----
+    var pop=null;
+    function closePop(){ if(pop){ pop.remove(); pop=null; } }
+    function openPop(td){
+      closePop();
+      var row=st.rows[+td.getAttribute('data-i')], k=td.getAttribute('data-bd');
+      if(!row || !row.kola) return;
+      var col=COLS.filter(function(c){ return c.k===k; })[0];
+      var lines=row.kola.lines.filter(function(l){ return l.col===k; });
+      var sum=lines.reduce(function(s,l){ return s+l.amount; },0);
+      pop=document.createElement('div'); pop.className='tt-pop'; pop.setAttribute('role','dialog');
+      pop.innerHTML='<h4>'+esc(col?col.h:k)+' — '+esc(row.bl)+'</h4><table>'+
+        lines.map(function(l){ return '<tr><td>'+esc(l.label)+'</td><td class="a">'+money(l.amount)+'</td></tr>'; }).join('')+
+        (lines.length>1?'<tr class="t"><td>รวม</td><td class="a">'+money(sum)+'</td></tr>':'')+'</table>'+
+        '<div class="m">จาก ERP KOLA '+esc(row.kola.jobNo)+(row.kola.claimedAt?' • ตั้งเบิก '+esc(stamp(row.kola.claimedAt)):'')+'</div>';
+      document.body.appendChild(pop);
+      var r=td.getBoundingClientRect(), w=pop.offsetWidth, h=pop.offsetHeight;
+      pop.style.left=Math.max(8, Math.min(r.left, innerWidth-w-8))+'px';
+      pop.style.top=(r.bottom+h+8<innerHeight ? r.bottom+4 : Math.max(8, r.top-h-4))+'px';
+    }
+    document.addEventListener('click',function(e){ if(pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('td.kv'))) closePop(); });
+    document.addEventListener('keydown',function(e){ if(e.key==='Escape') closePop(); });
+    root.querySelector('.tt-wrap').addEventListener('scroll', closePop);
     root.addEventListener('click',function(e){
+      var kv=e.target.closest&&e.target.closest('td.kv');
+      if(kv){ openPop(kv); return; }
       var vb=e.target.closest&&e.target.closest('.tt-views button');
       if(vb){ st.view=vb.getAttribute('data-v'); try { localStorage.setItem(VIEW_KEY, st.view); } catch(err){} render(); return; }
       var td=e.target.closest&&e.target.closest('td.ed');
