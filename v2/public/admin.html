@@ -330,6 +330,12 @@
 .pl-tag.bad{background:#fee2e2;color:#991b1b}
 .pl-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin:14px 0 30px}
 .pl-actions .grow{flex:1;min-width:10px}
+.pa-sets{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin:0 0 14px;max-width:640px}
+.pa-sets-h{margin-bottom:8px;font-size:14px}
+.pa-set{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:6px 0;border-top:1px dashed var(--line)}
+.pa-set-name{font-weight:700;color:var(--blue);min-width:44px}
+.pa-set-ports{flex:1 1 220px;font-size:13px;color:#334155}
+.pa-set select{min-width:200px;max-width:100%}
 .pa-summary{display:flex;flex-direction:column;gap:6px;margin:0 0 14px;max-width:640px}
 .pa-sum{background:#fff;border:1px solid var(--line);border-radius:10px;padding:8px 12px;font-size:13px}
 .pa-sum b{color:var(--blue);margin-right:6px}
@@ -592,6 +598,7 @@
           <label class="muted" style="display:flex;align-items:center;gap:8px;font-weight:600">เดือน <input type="month" id="pa-month"></label>
           <button id="pa-copy" class="btn btn-ghost btn-sm">คัดลอกจากเดือนก่อน</button>
         </div>
+        <div id="pa-sets"></div>
         <div id="pa-summary" class="pa-summary"></div>
         <div class="tbl-wrap" style="max-width:640px">
           <table class="grid">

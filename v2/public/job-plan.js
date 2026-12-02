@@ -830,13 +830,55 @@ function initPortAssign(){
     pa.extra.push(p); paRender();
   });
   $('pa-save').addEventListener('click', paSave);
+  $('pa-sets').addEventListener('change', function(e){
+    var sel=e.target.closest('select[data-set]'); if(!sel) return;
+    paApplySet(+sel.getAttribute('data-set'), sel.value);
+  });
   $('pa-body').addEventListener('change', function(e){
     var sel=e.target.closest('select[data-pk]'); if(!sel) return;
     var key=sel.getAttribute('data-pk');
     pa.map[key]={ port:sel.getAttribute('data-port'), username:sel.value };
-    paSummary(); $('pa-hint').textContent='ยังไม่ได้บันทึก';
+    paSummary(); $('pa-sets').innerHTML=paSetsHtml(); $('pa-hint').textContent='ยังไม่ได้บันทึก';
   });
   paLoad();
+}
+
+/**
+ * Set ท่า — เลือกชิปปิ้งทีเดียวให้ทุกท่าในชุด (ผู้ใช้กำหนด 2 ธ.ค. 69)
+ * ท่าในชุดที่ยังไม่มีในรายการท่า (เช่น DG) เพิ่มเข้าตารางให้เมื่อเลือก · ท่านอกชุดเลือกรายท่าได้เหมือนเดิม
+ */
+var PA_SETS = [
+  { name:'Set1', ports:['C1C2','D1D2'] },
+  { name:'Set2', ports:['B2','B3','B4','B5','C3','KERRY','SiamCSP'] },
+  { name:'Set3', ports:['A0','B1','A1','A3','A4','A5','DG'] }
+];
+function paSetUser(set){
+  var users=set.ports.map(function(p){ return String((pa.map[plPortKey(p)]||{}).username||'').toLowerCase(); });
+  var uniq=users.filter(function(u,i){ return users.indexOf(u)===i; });
+  return uniq.length===1 ? uniq[0] : (uniq.length ? '*' : '');
+}
+function paSetsHtml(){
+  return '<div class="pa-sets"><div class="pa-sets-h"><b>Set ท่า</b> <span class="muted">เลือกชิปปิ้งทีเดียวทั้งชุด แล้วกดบันทึก</span></div>'+
+    PA_SETS.map(function(set, i){
+      var cur=paSetUser(set);
+      var opts=(cur==='*'?'<option value="*" selected>— หลายคน —</option>':'')+'<option value=""'+(cur===''?' selected':'')+'>— ไม่กำหนด —</option>'+
+        pa.shippers.map(function(s){
+          return '<option value="'+esc(s.username)+'"'+(cur===s.username.toLowerCase()?' selected':'')+'>'+esc(s.name||s.username)+(s.shippingCode?' ('+esc(s.shippingCode)+')':'')+'</option>';
+        }).join('');
+      return '<div class="pa-set"><span class="pa-set-name">'+esc(set.name)+'</span><span class="pa-set-ports">'+set.ports.map(esc).join(' · ')+'</span>'+
+        '<select data-set="'+i+'" aria-label="ชิปปิ้งของ '+esc(set.name)+'">'+opts+'</select></div>';
+    }).join('')+'</div>';
+}
+function paApplySet(i, username){
+  var set=PA_SETS[i]; if(!set || username==='*') return;
+  set.ports.forEach(function(p){
+    var at=paPortIndex(p);
+    if(at<0){ pa.extra.push(p); at=paPortIndex(p); }
+    var name=paAllPorts()[at];
+    pa.map[plPortKey(name)]={ port:name, username:username };
+  });
+  paRender();
+  $('pa-hint').textContent='ยังไม่ได้บันทึก — '+set.name+' ('+set.ports.join(', ')+') = '+(username ? (pa.shippers.filter(function(s){ return s.username===username; })[0]||{}).name||username : 'ไม่กำหนด');
 }
 
 function paMonthTh(period){
@@ -869,6 +911,7 @@ function paRender(){
     }).join('');
     return '<tr><td>'+(i+1)+'</td><td class="name">'+esc(p)+'</td><td><select data-pk="'+esc(key)+'" data-port="'+esc(p)+'" style="min-width:200px">'+opts+'</select></td></tr>';
   }).join('') || '<tr><td colspan="3" class="muted">ยังไม่มีรายการท่า — เพิ่มได้ที่ ตั้งค่าระบบ → รายการเบิก → ท่า</td></tr>';
+  $('pa-sets').innerHTML=paSetsHtml();
   paSummary();
 }
 
