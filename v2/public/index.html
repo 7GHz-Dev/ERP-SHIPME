@@ -2791,11 +2791,13 @@ function fetchBL(refresh){
     renderSettleRows();
     if(!f.available.length){
       st.className='status wait';
-      st.textContent='ไม่พบงานของคุณในวันที่นี้ในชีตงานขนส่ง — เพิ่มรายการเองได้ด้านล่าง';
+      st.textContent=res.system
+        ? 'ไม่พบงานของคุณในวันที่นี้ในตารางขนส่ง (ต้องเป็น BL ในแพลนที่ Confirm แล้ว และช่องชิปปิ้งเป็นชื่อคุณ) — เพิ่มรายการเองได้ด้านล่าง'
+        : 'ไม่พบงานของคุณในวันที่นี้ในชีตงานขนส่ง — เพิ่มรายการเองได้ด้านล่าง';
     } else {
       st.className='status ok';
       var orderTxt=(res.sourceOrder&&res.sourceOrder.length)?(' • เรียง '+res.sourceOrder.join(' → ')):'';
-      st.textContent='พบ '+f.available.length+' BL • รวม '+res.totalContainers+' ตู้'+orderTxt+
+      st.textContent='พบ '+f.available.length+' BL • รวม '+res.totalContainers+' ตู้'+(res.system?' • จากตารางขนส่ง':'')+orderTxt+
         (res.cached?' (ข้อมูลที่จำไว้ กด ↻ เพื่อดึงใหม่)':'');
     }
     $('st-add').classList.remove('hidden');

@@ -145,7 +145,7 @@ export const monthTabName = (month: string) => THAI_MONTHS[Number(month.slice(5,
  * งานจากสคริปต์แจ้งลากตู้/ERP-KOLA รออยู่ที่แพลนงานก่อน · BL ที่ลบออกจากแพลนไม่ขึ้น · ยกเลิก Confirm = หายจากตาราง
  * แถวที่ MAY ส่งจาก ERP-KOLA (source = KOLA) นับเป็นส่งแล้วโดยไม่ต้อง Confirm (เหมือนหน้างานปล่อย)
  */
-const inConfirmedPlan = sql`exists (
+export const inConfirmedPlan = sql`exists (
   select 1 from job_plan_items i join job_plans p on p.inspect_date = i.inspect_date
   where i.inspect_date = ${transportRecords.transportDate}
     and upper(regexp_replace(i.bl, '\\s+', '', 'g')) = ${transportRecords.blKey}

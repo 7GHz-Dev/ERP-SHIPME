@@ -1,7 +1,10 @@
-import { asc, eq, sql } from 'drizzle-orm';
+import { and, asc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { transportJobs } from '@/db/schema';
+import { transportJobs, transportRecords } from '@/db/schema';
 import { TRANSPORT_SOURCE_ORDER, TRANSPORT_SOURCE_STYLE } from './constants';
+import { inConfirmedPlan } from './transport-records';
+import { SYSTEM_FROM } from './transport-table';
+import { safeJson } from './utils';
 
 /** ตัดช่องว่าง จุด และ zero-width space ที่มักติดมาจากชีตงานขนส่ง */
 const normPerson = (value: unknown) => String(value ?? '').toLowerCase().replace(/[\s​.]+/g, '');
@@ -27,7 +30,13 @@ function sourcePriority(source: unknown) {
   return index < 0 ? TRANSPORT_SOURCE_ORDER.length : index;
 }
 
+/**
+ * งานของชิปปิ้งในวันนั้น (หน้าปิดบัญชีของชิปปิ้ง → เลือก BL)
+ *   ตั้งแต่ ธ.ค. 69 (SYSTEM_FROM): ตารางขนส่งของระบบเป็นฐานข้อมูลหลัก — BL ในแพลนที่ Confirm แล้ว ช่องชิปปิ้ง = ผู้ใช้คนนี้
+ *   ก่อนหน้านั้น: ชีตงานขนส่ง (transport_jobs) จับชื่อ/รหัสชิปปิ้งในช่อง SHIPPING
+ */
 export async function lookupTransport(date: string, user: LookupUser) {
+  if (date >= SYSTEM_FROM) return lookupSystem(date, user);
   const all = await db.select().from(transportJobs)
     .where(eq(transportJobs.transportDate, date))
     .orderBy(asc(transportJobs.id));
@@ -119,5 +128,35 @@ export async function transportDiagnostics() {
       usable: true, score: 7, found: {}, missing: [], headers: [],
       note: `${row.firstDate || '-'} ถึง ${row.lastDate || '-'}`
     }))
+  };
+}
+
+/** ตั้งแต่ ธ.ค. 69 — จากตารางขนส่งของระบบ (transport_records) รูปแบบคำตอบเดียวกับแบบชีต */
+async function lookupSystem(date: string, user: LookupUser) {
+  const recs = await db.select().from(transportRecords)
+    .where(and(eq(transportRecords.transportDate, date), eq(transportRecords.username, user.username), inConfirmedPlan))
+    .orderBy(asc(transportRecords.createdAt), asc(transportRecords.bl));
+  const sheet = 'ตารางขนส่ง (ระบบ)';
+  const rows = recs
+    .sort((a, b) => sourcePriority(a.source) - sourcePriority(b.source))
+    .map((r) => {
+      const containerNos = safeJson<string[]>(r.containersJson, []).map((c) => String(c).toUpperCase());
+      return {
+        bl: r.bl, port: r.port, customer: r.customer,
+        containers: Math.round(r.quantity || containerNos.length || 1),
+        containerNos, sheet, file: r.source, source: r.source,
+        style: TRANSPORT_SOURCE_STYLE[r.source] || ''
+      };
+    });
+  return {
+    ok: true,
+    rows,
+    totalContainers: rows.reduce((sum, row) => sum + row.containers, 0),
+    rowsMatched: recs.length,
+    scanned: [...new Set(recs.map((r) => r.source))].map((file) => ({
+      file, sheet, used: true, matched: recs.filter((r) => r.source === file).length
+    })),
+    sourceOrder: TRANSPORT_SOURCE_ORDER,
+    system: true
   };
 }
