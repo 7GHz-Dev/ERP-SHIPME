@@ -14,15 +14,14 @@ import { id, nowIso, validYmd } from './utils';
  *
  * - แยกกลุ่มรายชิปปิ้ง: ผูกกลุ่ม LINE กับชิปปิ้งที่ แพลนงาน → "ส่งการ์ดเข้ากลุ่ม LINE" (app_options.releaseCardGroups)
  * - ผู้จัดการกดส่ง (หลัง Confirm): ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้ และยังไม่เคยส่ง — BL ละครั้งเดียว
- *   1 ข้อความ = การ์ดสรุปสถานะงานของวัน + การ์ดราย BL (ทุกตู้: เลขตู้ · ทะเบียน · คนขับ · ปุ่มโทร · ปุ่มสถานะ ▾)
+ *   1 ข้อความ = การ์ดแรก: แยกประเภทงาน MSFZ / TRANSIT แต่ละประเภทมีทุก BL (เลข BL · จำนวนตู้ · ท่า) + ปุ่ม "อัปเดตสถานะ"
+ *              + การ์ดราย BL: ทุกตู้ (เลขตู้ · ทะเบียน · คนขับ) + ปุ่มโทรเต็มความกว้าง — ไม่มีสถานะ/ปุ่มสถานะในการ์ด
  * - สถานะ 6 ขั้นเก็บใน job_steps เดิมของระบบประสานคนขับ (หน้า /staff เห็นตรงกัน):
  *     รอแจกการ์ด → แจกการ์ดแล้ว (card_handed_at) → Fast แล้ว (xray_status scanned) → ผล Fast ผ่านแล้ว (passed)
  *     → ตรวจปล่อยแล้ว (released_at) → แจก ER แล้ว (eir_handed_at)
- * - เปลี่ยนสถานะที่การ์ดได้เลย (ผู้ใช้กำหนด 2 ธ.ค. 69): กด "📝 สถานะ ▾" ของตู้ → บอทตอบข้อความสั้น 1 บรรทัด + ปุ่มเลือกสถานะ 6 ปุ่ม
- *   ด้านล่างแชท (quick reply ≈ dropdown) → เลือกแล้วบันทึกทันที ขึ้นในกลุ่มว่า "<ตู้> → <สถานะ>" (บอทไม่ตอบซ้ำ)
- *   แถวตู้ในการ์ดไม่แสดงสถานะ (ส่งครั้งเดียว จะเก่า) · ดูสถานะล่าสุดได้จากปุ่ม "ขอสรุปล่าสุด" ในการ์ดแรก
- * - หน้าอัปเดตสถานะ (/release-board.html?t=…) ลิงก์ลงนามจากการ์ดแรก — ไล่อัปเดตทีละหลายตู้ / ค้นหา / กรองสถานะ
- * - การ์ดรุ่นแรก (ปุ่ม postback ในแชท) ยังกดได้ — handleReleasePostback ตอบในกลุ่มแบบเดิม
+ * - ปุ่ม "อัปเดตสถานะ" เปิดหน้าสถานะ /release-board.html?t=… (ลิงก์ลงนาม 3 วัน ไม่ต้องล็อกอิน)
+ *   2 แท็บ: สรุปสถานะทั้งวัน · อัปเดตสถานะ (กรอบแยกชุด BL · กดปุ่มสถานะ 6 ปุ่มได้เลย)
+ * - การ์ดรุ่นก่อนที่ส่งไปแล้ว (ปุ่ม postback ในแชท / quick reply) ยังกดได้ — handleReleasePostback
  * - push เข้ากลุ่มนับโควตาข้อความตามจำนวนสมาชิก — ส่งการ์ดครั้งเดียวต่อ BL
  */
 
@@ -38,7 +37,11 @@ const BOXES_PER_BUBBLE = 10;   // การ์ด 1 ใบ ≤ 30KB ของ LI
 type Step = typeof jobSteps.$inferSelect;
 type Item = typeof jobPlanItems.$inferSelect;
 type Box = { item: Item; step: Step | undefined; status: number };
-type BlJob = { bl: string; key: string; port: string; boxes: Box[]; complete: boolean; signature: string };
+type BlJob = { bl: string; key: string; port: string; type: JobType; boxes: Box[]; complete: boolean; signature: string };
+type JobType = 'MSFZ' | 'TRANSIT';
+/** ประเภทงานจาก job_plan_items.source — TRANSIT = ผ่านแดน · ที่เหลือ (MAESOT FREEZONE / ไฟล์คนขับ / เพิ่มเอง) = ฟรีโซน */
+export const jobTypeOf = (source: unknown): JobType => (/TRANSIT/i.test(String(source || '')) ? 'TRANSIT' : 'MSFZ');
+const TYPE_LABEL: Record<JobType, string> = { MSFZ: 'MSFZ • ฟรีโซน', TRANSIT: 'TRANSIT • ผ่านแดน' };
 
 const text = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
 const blKey = (bl: unknown) => String(bl ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -127,7 +130,7 @@ async function dayJobs(date: string, username: string) {
   const byBl = new Map<string, BlJob>();
   for (const item of items) {
     const key = blKey(item.bl) || `#${item.id}`;
-    const job = byBl.get(key) || { bl: item.bl || '(ไม่มี BL)', key, port: item.port, boxes: [], complete: true, signature: '' };
+    const job = byBl.get(key) || { bl: item.bl || '(ไม่มี BL)', key, port: item.port, type: jobTypeOf(item.source), boxes: [], complete: true, signature: '' };
     const step = steps.get(item.id);
     job.boxes.push({ item, step, status: releaseStatus(step) });
     byBl.set(key, job);
@@ -139,7 +142,7 @@ async function dayJobs(date: string, username: string) {
       [b.item.containerNo, b.item.driverName, b.item.plate, smsPhone(b.item.phone)]))).digest('hex');
   }
   const cmp = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
-  jobs.sort((a, b) => cmp(a.port, b.port) || cmp(a.bl, b.bl));
+  jobs.sort((a, b) => cmp(a.type, b.type) || cmp(a.port, b.port) || cmp(a.bl, b.bl));
   return jobs;
 }
 
@@ -192,8 +195,8 @@ function boxButtons(b: Box) {
   };
 }
 
-/** แถวตู้ในการ์ดที่ส่งเข้ากลุ่ม — ไม่มีป้ายสถานะ (ส่งครั้งเดียว) · ปุ่มโทร + ปุ่มสถานะ ▾ (เลือกสถานะในแชท) */
-function cardRow(b: Box, first: boolean, link: Link) {
+/** แถวตู้ในการ์ดที่ส่งเข้ากลุ่ม — เลขตู้ · ทะเบียน · คนขับ + ปุ่มโทรเต็มความกว้าง (ไม่มีสถานะ/ปุ่มสถานะ — อัปเดตที่หน้าสถานะ) */
+function cardRow(b: Box, first: boolean) {
   const phone = smsPhone(b.item.phone);
   return {
     type: 'box', layout: 'vertical', paddingTop: 'md', paddingBottom: 'sm',
@@ -201,10 +204,9 @@ function cardRow(b: Box, first: boolean, link: Link) {
       ...(first ? [] : [{ type: 'separator', margin: 'none', color: '#EBEDF0' }]),
       { type: 'text', text: b.item.containerNo || '(ไม่มีเลขตู้)', weight: 'bold', size: 'md', wrap: true, margin: first ? 'none' : 'md' },
       { type: 'text', text: `🚚 ${b.item.plate || '-'} • ${b.item.driverName || '-'}`, size: 'xs', color: '#555555', wrap: true, margin: 'xs' },
-      { type: 'box', layout: 'horizontal', spacing: 'sm', margin: 'sm', contents: [
-        ...(phone ? [{ type: 'button', style: 'secondary', height: 'sm', flex: 1, action: { type: 'uri', label: `📞 ${fmtPhone(phone)}`.slice(0, 20), uri: `tel:${phone}` } }] : []),
-        { type: 'button', style: 'primary', color: NAVY, height: 'sm', flex: 1, action: { type: 'postback', label: '📝 สถานะ ▾', data: `rc=p&i=${b.item.id}` } }
-      ] }
+      phone
+        ? { type: 'button', style: 'primary', color: GREEN, height: 'sm', margin: 'sm', action: { type: 'uri', label: `📞 โทร ${fmtPhone(phone)}`.slice(0, 20), uri: `tel:${phone}` } }
+        : { type: 'text', text: 'ไม่มีเบอร์โทร', size: 'xs', color: '#B91C1C', margin: 'sm' }
     ]
   };
 }
@@ -234,11 +236,49 @@ function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: stri
   return {
     type: 'bubble', size: 'mega',
     header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
-      { type: 'text', text: [note, `ท่า ${j.port || '-'} • ${ship}`].filter(Boolean).join(' • '), color: AMBER, size: 'xs', weight: 'bold', wrap: true },
+      { type: 'text', text: [note, `${j.type} • ท่า ${j.port || '-'} • ${ship}`].filter(Boolean).join(' • '), color: AMBER, size: 'xs', weight: 'bold', wrap: true },
       { type: 'text', text: j.bl + part, color: '#FFFFFF', weight: 'bold', size: j.bl.length > 18 ? 'md' : 'lg', wrap: true, margin: 'xs' },
       { type: 'text', text: link ? `${j.boxes.length} ตู้` : `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
     ] },
-    body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => (link ? cardRow(b, i === 0, link) : boxRow(b, i === 0))) }
+    body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => (link ? cardRow(b, i === 0) : boxRow(b, i === 0))) }
+  };
+}
+
+/** การ์ดใบแรกที่ส่งเข้ากลุ่ม — แยกประเภทงาน MSFZ / TRANSIT แต่ละประเภทแสดงทุก BL (เลข BL · จำนวนตู้ · ท่า) + ปุ่มอัปเดตสถานะ */
+function introBubble(date: string, ship: string, jobs: BlJob[], link: Link) {
+  const all = jobs.flatMap((j) => j.boxes);
+  const COLOR: Record<JobType, { bg: string; fg: string }> = { MSFZ: { bg: '#FFF6E0', fg: '#7C4A03' }, TRANSIT: { bg: '#E8F1FF', fg: '#1E3A8A' } };
+  const section = (t: JobType) => {
+    const list = jobs.filter((j) => j.type === t);
+    if (!list.length) return [];
+    const box = list.reduce((n, j) => n + j.boxes.length, 0);
+    const cell = (text: string, flex: number, align: string, extra: object = {}) => ({ type: 'text', text, size: 'xs', flex, align, wrap: true, ...extra });
+    return [{
+      type: 'box', layout: 'vertical', backgroundColor: COLOR[t].bg, cornerRadius: '10px', paddingAll: '10px', spacing: 'xs',
+      contents: [
+        { type: 'box', layout: 'horizontal', alignItems: 'center', contents: [
+          { type: 'text', text: TYPE_LABEL[t], weight: 'bold', size: 'sm', color: COLOR[t].fg, flex: 1, wrap: true },
+          { type: 'text', text: `${box} ตู้ • ${list.length} BL`, weight: 'bold', size: 'sm', color: COLOR[t].fg, flex: 0 }] },
+        { type: 'box', layout: 'horizontal', margin: 'sm', contents: [
+          cell('เลข BL', 6, 'start', { color: '#888888' }), cell('ตู้', 2, 'center', { color: '#888888' }), cell('ท่า', 3, 'end', { color: '#888888' })] },
+        { type: 'separator', color: '#D9DDE3' },
+        ...list.map((j) => ({ type: 'box', layout: 'horizontal', alignItems: 'center', paddingTop: 'xs', contents: [
+          cell(j.bl, 6, 'start', { weight: 'bold', color: '#111111' }), cell(String(j.boxes.length), 2, 'center', { weight: 'bold', color: '#111111' }),
+          cell(j.port || '-', 3, 'end', { color: '#333333' })] }))
+      ]
+    }];
+  };
+  return {
+    type: 'bubble', size: 'mega',
+    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
+      { type: 'text', text: `SHIPME • งานปล่อยตู้ ${thShortDate(date)} • ${ship}`, color: AMBER, size: 'xs', weight: 'bold', wrap: true },
+      { type: 'text', text: `${all.length} ตู้ • ${jobs.length} BL`, color: '#FFFFFF', weight: 'bold', size: 'xl', margin: 'xs' },
+      { type: 'text', text: 'เลื่อนขวาดูราย BL →', color: '#FFFFFF', size: 'xs', margin: 'xs' }
+    ] },
+    body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [...section('MSFZ'), ...section('TRANSIT')] },
+    footer: { type: 'box', layout: 'vertical', contents: [
+      { type: 'button', style: 'primary', color: GREEN, height: 'md', action: { type: 'uri', label: '📋 อัปเดตสถานะ', uri: link() } }
+    ] }
   };
 }
 
@@ -327,7 +367,7 @@ async function pushJobs(date: string, username: string, jobs: BlJob[], allJobs: 
   if (!groupId) return { state: 'no_group' as const };
   const ship = await shipperName(username);
   const link: Link = (itemId) => boardUrl(origin, date, username, itemId);
-  const bubbles = [...(note ? [] : [summaryBubble(date, username, ship, allJobs, origin)]), ...jobs.flatMap((j) => blBubbles(j, ship, note, link))];
+  const bubbles = [...(note ? [] : [introBubble(date, ship, allJobs, link)]), ...jobs.flatMap((j) => blBubbles(j, ship, note, link))];
   const alt = `${note || 'งานปล่อยตู้'} ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`;
   const res = await pushToDriver({ lineUserId: groupId, driverId: '', kind: 'RELEASE_CARD', ref: `rc:${date}:${username}:${jobs.map((j) => j.signature).join(',')}:${nowIso()}`,
     messages: carousels(bubbles, alt) });
@@ -495,7 +535,7 @@ export async function releaseBoard(body: ApiBody): Promise<ApiResult> {
   const jobs = await dayJobs(t.date, t.username);
   return {
     ok: true, date: t.date, dateTh: thShortDate(t.date), shipper: await shipperName(t.username), steps: RELEASE_STEPS, colors: COLORS, next: NEXT_LABEL,
-    jobs: jobs.map((j) => ({ bl: j.bl, port: j.port, boxes: j.boxes.map((b) => ({
+    jobs: jobs.map((j) => ({ bl: j.bl, port: j.port, type: j.type, boxes: j.boxes.map((b) => ({
       id: b.item.id, containerNo: b.item.containerNo, driverName: b.item.driverName, plate: b.item.plate,
       phone: smsPhone(b.item.phone), status: b.status, updatedAt: b.step?.updatedAt || ''
     })) }))

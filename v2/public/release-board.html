@@ -8,84 +8,151 @@
 <title>อัปเดตสถานะงานปล่อย — SHIPME</title>
 <link rel="icon" href="/brand/mark.svg?v=4" type="image/svg+xml">
 <!--
-  หน้าอัปเดตสถานะงานปล่อยตู้ — เปิดจากปุ่มในการ์ดกลุ่ม LINE ของชิปปิ้ง (release-cards.ts)
+  หน้าสถานะงานปล่อยตู้ — เปิดจากปุ่ม "อัปเดตสถานะ" ในการ์ดกลุ่ม LINE ของชิปปิ้ง (release-cards.ts)
   ลิงก์ลงนาม ?t=… (วัน + ชิปปิ้ง หมดอายุ 3 วัน) ไม่ต้องล็อกอิน — API releaseBoard / releaseBoardSet
-  &i=<itemId> = เปิดมาจากปุ่ม "เปลี่ยนสถานะ" ของตู้นั้นในการ์ด → เลื่อนไปที่ตู้ + ไฮไลต์
-  เปลี่ยนสถานะ = เลือกจาก dropdown (บันทึกทันที) — ผู้ใช้กำหนด 2 ธ.ค. 69
+  2 แท็บ (ผู้ใช้กำหนด 2 ธ.ค. 69):
+    สรุปสถานะ  — ภาพรวมทั้งวัน: แจก ER แล้วกี่ตู้ · จำนวนตู้แต่ละสถานะ (กดไปดูตู้) · MSFZ / TRANSIT · ความคืบหน้าราย BL
+    อัปเดตสถานะ — กรอบแยกชุด BL ชัด ๆ · แต่ละตู้กดปุ่มสถานะได้เลย (6 ปุ่ม บันทึกทันที) · ค้นหา / กรองสถานะ
+  &i=<itemId> = เปิดที่แท็บอัปเดต แล้วเลื่อนไปที่ตู้นั้น
 -->
 <style>
   @font-face{font-family:Sarabun;font-weight:400;src:url("/fonts/Sarabun-Regular.ttf") format("truetype");font-display:swap}
   @font-face{font-family:Sarabun;font-weight:700;src:url("/fonts/Sarabun-Bold.ttf") format("truetype");font-display:swap}
-  :root{ --navy:#0b2a52; --amber:#d4a044; --green:#06c755; --greenText:#05994a; --bg:#f4f6f9; --ink:#1d1d1d; --sub:#5f6b7a; --sep:#e8ebef; }
+  :root{ --navy:#0b2a52; --amber:#d4a044; --green:#06c755; --greenText:#05994a; --bg:#eef1f5; --ink:#1d1d1d; --sub:#5f6b7a; --sep:#e6e9ee; --card:#fff;
+         --msfz:#b45309; --msfzBg:#fff6e0; --transit:#1e40af; --transitBg:#e8f1ff; }
+  *{ box-sizing:border-box }
   html,body{ margin:0; background:var(--bg); color:var(--ink); font-family:Sarabun,-apple-system,'Segoe UI','Noto Sans Thai',sans-serif; font-size:15px; }
-  header{ position:sticky; top:0; z-index:5; background:var(--navy); color:#fff; padding:10px 14px 12px; padding-top:max(10px,env(safe-area-inset-top));
-    padding-left:max(14px,env(safe-area-inset-left)); padding-right:max(14px,env(safe-area-inset-right)); display:grid; gap:8px }
-  .t{ display:flex; justify-content:space-between; align-items:baseline; gap:8px }
+  header{ position:sticky; top:0; z-index:5; background:var(--navy); color:#fff; padding-top:max(10px,env(safe-area-inset-top));
+    padding-left:max(14px,env(safe-area-inset-left)); padding-right:max(14px,env(safe-area-inset-right)) }
+  .t{ display:flex; justify-content:space-between; align-items:baseline; gap:8px; padding-bottom:8px }
   .t b{ font-size:17px }
   .t span{ color:var(--amber); font-weight:700; font-size:13px; white-space:nowrap }
-  .bar{ display:flex; gap:6px }
-  .bar input{ flex:1; min-width:0; border:0; border-radius:10px; padding:9px 11px; font:inherit; font-size:14px }
-  .bar input#who{ flex:0 0 34%; }
-  .chips{ display:flex; gap:6px; overflow-x:auto; padding:8px 14px; background:#fff; border-bottom:1px solid #e3e6ea; position:sticky; top:var(--hh,104px); z-index:4; scrollbar-width:none }
-  .chips button{ flex:none; border:1.5px solid #d6dbe2; background:#fff; border-radius:999px; padding:5px 11px; font:inherit; font-size:13px; font-weight:700; color:#30384a; cursor:pointer; min-height:34px }
+  .tabs{ display:grid; grid-template-columns:1fr 1fr; gap:4px }
+  .tabs button{ border:0; background:transparent; color:#c7d2e3; font:inherit; font-weight:700; font-size:15px; padding:10px 6px 12px; cursor:pointer; border-bottom:3px solid transparent; min-height:46px }
+  .tabs button.on{ color:#fff; border-bottom-color:var(--amber) }
+  .wrap{ max-width:640px; margin:0 auto; padding:12px max(12px,env(safe-area-inset-right)) 40px max(12px,env(safe-area-inset-left)); display:grid; gap:14px }
+  .panel[hidden]{ display:none }
+  .wrap > *, .panel, #list, .grp, .chips{ min-width:0 }
+  .panel{ display:grid; gap:12px }
+  .card{ background:var(--card); border-radius:14px; padding:14px; box-shadow:0 1px 2px rgba(11,42,82,.08) }
+  .card h3{ margin:0 0 10px; font-size:15px; color:var(--navy) }
+  /* ---- สรุป ---- */
+  .kpi{ display:grid; grid-template-columns:1fr 1fr; gap:10px }
+  .kpi .k{ background:var(--card); border-radius:14px; padding:12px 14px; box-shadow:0 1px 2px rgba(11,42,82,.08) }
+  .kpi .k small{ display:block; color:var(--sub); font-size:12.5px }
+  .kpi .k b{ font-size:26px; line-height:1.2; font-variant-numeric:tabular-nums }
+  .kpi .k i{ display:block; height:7px; border-radius:4px; background:#e9edf2; margin-top:6px; overflow:hidden; font-style:normal }
+  .kpi .k i s{ display:block; height:100%; background:#06a64b; border-radius:4px; text-decoration:none }
+  .srow{ display:grid; grid-template-columns:12px 1fr 1.2fr 34px 18px; gap:8px; align-items:center; padding:9px 2px; border-top:1px solid var(--sep); cursor:pointer; background:none; border-left:0; border-right:0; border-bottom:0; width:100%; font:inherit; color:inherit; text-align:left; min-height:44px }
+  .srow:first-of-type{ border-top:0 }
+  .srow .dot{ width:12px; height:12px; border-radius:50% }
+  .srow .bar{ height:9px; border-radius:5px; background:#eef0f3; overflow:hidden }
+  .srow .bar s{ display:block; height:100%; border-radius:5px; text-decoration:none }
+  .srow .n{ text-align:right; font-weight:700; font-variant-numeric:tabular-nums }
+  .srow .go{ color:#9aa3ad }
+  .types{ display:grid; grid-template-columns:1fr 1fr; gap:10px }
+  .ty{ border-radius:12px; padding:10px 12px }
+  .ty b{ display:block; font-size:13px } .ty strong{ font-size:22px } .ty small{ display:block; color:var(--sub); font-size:12px }
+  .ty.MSFZ{ background:var(--msfzBg); } .ty.MSFZ b{ color:var(--msfz) }
+  .ty.TRANSIT{ background:var(--transitBg); } .ty.TRANSIT b{ color:var(--transit) }
+  .blp{ padding:9px 0; border-top:1px solid var(--sep); display:grid; gap:5px }
+  .blp:first-of-type{ border-top:0 }
+  .blp .h{ display:flex; justify-content:space-between; gap:8px; font-size:13.5px } .blp .h b{ overflow-wrap:anywhere }
+  .stack{ display:flex; height:10px; border-radius:5px; overflow:hidden; background:#eef0f3 }
+  .stack s{ display:block; height:100%; text-decoration:none }
+  /* ---- อัปเดต ---- */
+  .tools{ display:grid; grid-template-columns:1fr 34%; gap:6px }
+  .tools input{ border:1px solid #cfd6df; border-radius:10px; padding:10px 11px; font:inherit; font-size:14px; min-width:0; background:#fff }
+  .chips{ display:flex; gap:6px; overflow-x:auto; scrollbar-width:none; padding:2px 0 }
+  .chips button{ flex:none; border:1.5px solid #d6dbe2; background:#fff; border-radius:999px; padding:5px 11px; font:inherit; font-size:13px; font-weight:700; color:#30384a; cursor:pointer; min-height:36px }
   .chips button.on{ border-color:var(--navy); background:var(--navy); color:#fff }
-  main{ padding:10px 12px 40px; display:grid; gap:12px; max-width:640px; margin:0 auto;
-    padding-left:max(12px,env(safe-area-inset-left)); padding-right:max(12px,env(safe-area-inset-right)) }
-  .grp{ background:#fff; border-radius:14px; overflow:hidden; border:1px solid #e3e6ea }
-  .gh{ padding:9px 12px; background:#eef2f7; display:flex; justify-content:space-between; gap:8px; font-size:13px; align-items:baseline; flex-wrap:wrap }
-  .gh b{ font-size:15px; overflow-wrap:anywhere }
-  .it{ padding:11px 12px; border-top:1px solid var(--sep); display:grid; gap:6px }
-  .r1{ display:flex; justify-content:space-between; align-items:center; gap:8px }
-  .cn{ font-weight:700; font-size:16px; letter-spacing:.02em; overflow-wrap:anywhere }
-  .pill{ font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; color:#fff; white-space:nowrap }
-  .r2{ font-size:13px; color:var(--sub) } .r2 b{ color:var(--ink) }
-  .r3{ display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.3fr); gap:8px; align-items:stretch }
-  .st{ width:100%; min-height:44px; border-radius:10px; border:2px solid var(--c,#cfd5dd); background:#fff; font:inherit; font-size:15px; font-weight:700; color:var(--c,#30384a); padding:6px 30px 6px 10px; appearance:none; -webkit-appearance:none;
-    background-image:linear-gradient(45deg,transparent 50%,currentColor 50%),linear-gradient(135deg,currentColor 50%,transparent 50%); background-position:calc(100% - 16px) 50%,calc(100% - 11px) 50%; background-size:5px 5px; background-repeat:no-repeat }
-  .st:disabled{ opacity:.5 }
+  .grp{ border:2px solid var(--navy); border-radius:16px; overflow:hidden; background:#fff; box-shadow:0 2px 6px rgba(11,42,82,.12) }
+  .gh{ background:var(--navy); color:#fff; padding:10px 12px; display:grid; gap:4px }
+  .gh .l1{ display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+  .gh b{ font-size:16px; overflow-wrap:anywhere }
+  .tag{ font-size:11.5px; font-weight:700; padding:1px 8px; border-radius:999px }
+  .tag.MSFZ{ background:var(--msfzBg); color:var(--msfz) } .tag.TRANSIT{ background:var(--transitBg); color:var(--transit) }
+  .gh .l2{ font-size:12.5px; color:#c7d2e3; display:flex; justify-content:space-between; gap:8px }
+  .gh .l2 em{ font-style:normal; color:var(--amber); font-weight:700 }
+  .it{ padding:12px; border-top:1px solid var(--sep); display:grid; gap:8px }
+  .it:first-of-type{ border-top:0 }
   .it.focus{ background:#fff8e6; box-shadow:inset 4px 0 0 var(--amber) }
-  .btn{ border:0; border-radius:10px; padding:9px 8px; font:inherit; font-weight:700; font-size:14px; cursor:pointer; text-align:center; min-height:44px; text-decoration:none; display:flex; align-items:center; justify-content:center }
-  .call{ background:#fff; color:var(--greenText); border:1.5px solid var(--green) }
-  .go{ background:var(--green); color:#fff }
-  .more{ background:#eef0f3; color:#30384a; padding:9px 12px }
-  .btn:disabled{ opacity:.5 }
+  .r1{ display:flex; justify-content:space-between; align-items:center; gap:8px }
+  .cn{ font-weight:700; font-size:16.5px; letter-spacing:.02em; overflow-wrap:anywhere }
+  .call{ display:flex; align-items:center; gap:4px; color:var(--greenText); text-decoration:none; font-weight:700; border:1.5px solid var(--green); border-radius:10px; padding:6px 10px; white-space:nowrap; min-height:38px; font-size:14px }
+  .r2{ font-size:13px; color:var(--sub) } .r2 b{ color:var(--ink) }
+  .sts{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px }
+  .sts button{ border:1.5px solid #d6dbe2; background:#fff; color:#4b5563; border-radius:10px; font:inherit; font-size:13px; font-weight:700; padding:6px 4px; min-height:44px; cursor:pointer; line-height:1.2 }
+  .sts button.on{ color:#fff; border-color:transparent; background:var(--c) }
+  .sts button:disabled{ opacity:.55 }
   .msg{ text-align:center; color:var(--sub); padding:40px 16px }
   .toast{ position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:rgba(20,28,40,.94); color:#fff; padding:10px 14px; border-radius:12px; font-size:14px; max-width:90%; text-align:center; z-index:9 }
   .toast[hidden]{ display:none }
-  .upd{ font-size:11.5px; color:#8a94a3 }
+  button:focus-visible,a:focus-visible,input:focus-visible{ outline:3px solid var(--amber); outline-offset:2px }
 </style>
 </head>
 <body>
 <header id="hd">
-  <div class="t"><b id="title">อัปเดตสถานะงานปล่อย</b><span id="count"></span></div>
-  <div class="bar"><input id="q" type="search" placeholder="ค้นหา เลขตู้ / BL / ทะเบียน / คนขับ" aria-label="ค้นหา">
-    <input id="who" type="text" maxlength="40" placeholder="ชื่อผู้กด" aria-label="ชื่อผู้กด (บันทึกไว้ในเครื่องนี้)"></div>
+  <div class="t"><b id="title">สถานะงานปล่อย</b><span id="count"></span></div>
+  <div class="tabs" role="tablist">
+    <button id="tab-sum" class="on" role="tab" aria-selected="true">📊 สรุปสถานะ</button>
+    <button id="tab-upd" role="tab" aria-selected="false">✏️ อัปเดตสถานะ</button>
+  </div>
 </header>
-<div class="chips" id="chips" role="group" aria-label="กรองตามสถานะ"></div>
-<main id="list"><div class="msg">กำลังโหลด…</div></main>
+<div class="wrap">
+  <section class="panel" id="p-sum"><div class="msg">กำลังโหลด…</div></section>
+  <section class="panel" id="p-upd" hidden>
+    <div class="tools"><input id="q" type="search" placeholder="ค้นหา เลขตู้ / BL / ทะเบียน / คนขับ" aria-label="ค้นหา">
+      <input id="who" type="text" maxlength="40" placeholder="ชื่อผู้กด" aria-label="ชื่อผู้กด (จำไว้ในเครื่องนี้)"></div>
+    <div class="chips" id="chips" role="group" aria-label="กรองตามสถานะ"></div>
+    <div id="list" style="display:grid;gap:14px"></div>
+  </section>
+</div>
 <div class="toast" id="toast" role="status" hidden></div>
 <script>
 (function(){
-  var token=new URLSearchParams(location.search).get('t')||'';
-  var focusId=new URLSearchParams(location.search).get('i')||'';
-  var S={ data:null, filt:-1, focused:false };
+  var qs=new URLSearchParams(location.search), token=qs.get('t')||'', focusId=qs.get('i')||'';
+  var S={ data:null, filt:-1, tab:focusId?'upd':'sum', focused:false };
   var $=function(id){ return document.getElementById(id); };
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function api(p){ return fetch('/api',{ method:'POST', headers:{'Content-Type':'application/json;charset=utf-8'}, body:JSON.stringify(p) }).then(function(r){ return r.json(); }); }
   function fmtPhone(p){ return p && p.length===10 ? p.slice(0,3)+'-'+p.slice(3,6)+'-'+p.slice(6) : (p||''); }
-  var tt; function toast(t){ var el=$('toast'); el.textContent=t; el.hidden=false; clearTimeout(tt); tt=setTimeout(function(){ el.hidden=true; },2600); }
+  var tt; function toast(t){ var el=$('toast'); el.textContent=t; el.hidden=false; clearTimeout(tt); tt=setTimeout(function(){ el.hidden=true; },2400); }
   try { $('who').value=localStorage.getItem('rb_who')||''; } catch(e){}
   $('who').addEventListener('change',function(){ try { localStorage.setItem('rb_who',this.value.trim()); } catch(e){} });
-  function fit(){ document.documentElement.style.setProperty('--hh', $('hd').offsetHeight+'px'); }
-  addEventListener('resize', fit);
 
   function all(){ var out=[]; (S.data.jobs||[]).forEach(function(j){ j.boxes.forEach(function(b){ b.j=j; out.push(b); }); }); return out; }
-  function pill(s){ return '<span class="pill" style="background:'+S.data.colors[s]+'">'+esc(S.data.steps[s])+'</span>'; }
-  function render(){
-    var d=S.data, boxes=all(), c=[0,0,0,0,0,0];
-    boxes.forEach(function(b){ c[b.status]++; });
-    $('title').textContent='งานปล่อย '+d.dateTh+' • '+d.shipper;
-    $('count').textContent='แจก ER แล้ว '+c[5]+'/'+boxes.length;
+  function counts(list){ var c=[0,0,0,0,0,0]; list.forEach(function(b){ c[b.status]++; }); return c; }
+  function showTab(t){
+    S.tab=t;
+    $('tab-sum').classList.toggle('on',t==='sum'); $('tab-upd').classList.toggle('on',t==='upd');
+    $('tab-sum').setAttribute('aria-selected',t==='sum'); $('tab-upd').setAttribute('aria-selected',t==='upd');
+    $('p-sum').hidden=t!=='sum'; $('p-upd').hidden=t!=='upd';
+    render();
+  }
+  function renderSum(){
+    var d=S.data, boxes=all(), c=counts(boxes), max=Math.max.apply(null,c)||1, n=boxes.length;
+    var types=['MSFZ','TRANSIT'].map(function(t){
+      var js=d.jobs.filter(function(j){ return j.type===t; }), bx=js.reduce(function(a,j){ return a+j.boxes.length; },0);
+      var er=js.reduce(function(a,j){ return a+j.boxes.filter(function(b){ return b.status===5; }).length; },0);
+      return '<div class="ty '+t+'"><b>'+(t==='MSFZ'?'MSFZ • ฟรีโซน':'TRANSIT • ผ่านแดน')+'</b><strong>'+bx+'</strong> ตู้<small>'+js.length+' BL • แจก ER แล้ว '+er+'/'+bx+'</small></div>';
+    }).join('');
+    $('p-sum').innerHTML=
+      '<div class="kpi"><div class="k"><small>ตู้ทั้งหมด</small><b>'+n+'</b> <small style="display:inline">ตู้ • '+d.jobs.length+' BL</small></div>'+
+      '<div class="k"><small>แจก ER แล้ว</small><b>'+c[5]+'</b><small style="display:inline"> / '+n+'</small><i><s style="width:'+(n?Math.round(c[5]/n*100):0)+'%"></s></i></div></div>'+
+      '<div class="card"><h3>จำนวนตู้แต่ละสถานะ</h3>'+d.steps.map(function(s,k){
+        return '<button type="button" class="srow" data-goto="'+k+'" aria-label="ดูตู้สถานะ '+esc(s)+'"><span class="dot" style="background:'+d.colors[k]+'"></span><span>'+esc(s)+'</span>'+
+          '<span class="bar"><s style="width:'+(c[k]?Math.max(4,Math.round(c[k]/max*100)):0)+'%;background:'+d.colors[k]+'"></s></span><span class="n">'+c[k]+'</span><span class="go">›</span></button>';
+      }).join('')+'</div>'+
+      '<div class="types">'+types+'</div>'+
+      '<div class="card"><h3>ความคืบหน้าราย BL</h3>'+d.jobs.map(function(j){
+        var cc=counts(j.boxes), tot=j.boxes.length;
+        return '<div class="blp"><div class="h"><b>'+esc(j.bl)+'</b><span><span class="tag '+j.type+'">'+j.type+'</span> ER '+cc[5]+'/'+tot+'</span></div>'+
+          '<div class="stack">'+cc.map(function(v,k){ return v?'<s style="width:'+(v/tot*100)+'%;background:'+d.colors[k]+'" title="'+esc(d.steps[k])+' '+v+'"></s>':''; }).join('')+'</div></div>';
+      }).join('')+'</div>';
+  }
+  function renderUpd(){
+    var d=S.data, boxes=all(), c=counts(boxes);
     $('chips').innerHTML='<button data-f="-1" class="'+(S.filt<0?'on':'')+'">ทั้งหมด '+boxes.length+'</button>'+
       d.steps.map(function(s,k){ return '<button data-f="'+k+'" class="'+(S.filt===k?'on':'')+'">'+esc(s)+' '+c[k]+'</button>'; }).join('');
     var q=$('q').value.trim().toLowerCase(), html='';
@@ -95,52 +162,55 @@
       });
       if(!list.length) return;
       var er=j.boxes.filter(function(b){ return b.status===5; }).length;
-      html+='<section class="grp"><div class="gh"><b>'+esc(j.bl)+'</b><span>ท่า '+esc(j.port||'-')+' • '+j.boxes.length+' ตู้ • ER '+er+'/'+j.boxes.length+'</span></div>'+
+      html+='<section class="grp"><div class="gh"><div class="l1"><b>'+esc(j.bl)+'</b><span class="tag '+j.type+'">'+j.type+'</span></div>'+
+        '<div class="l2"><span>ท่า '+esc(j.port||'-')+' • '+j.boxes.length+' ตู้</span><em>แจก ER แล้ว '+er+'/'+j.boxes.length+'</em></div></div>'+
         list.map(function(b){
-          return '<div class="it'+(b.id===focusId?' focus':'')+'" id="it-'+esc(b.id)+'"><div class="r1"><span class="cn">'+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+pill(b.status)+'</div>'+
+          return '<div class="it'+(b.id===focusId?' focus':'')+'" id="it-'+esc(b.id)+'"><div class="r1"><span class="cn">'+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+
+            (b.phone?'<a class="call" href="tel:'+esc(b.phone)+'">📞 '+esc(fmtPhone(b.phone))+'</a>':'')+'</div>'+
             '<div class="r2">🚚 <b>'+esc(b.plate||'-')+'</b> • '+esc(b.driverName||'-')+'</div>'+
-            '<div class="r3">'+(b.phone?'<a class="btn call" href="tel:'+esc(b.phone)+'">📞 '+esc(fmtPhone(b.phone))+'</a>':'<span></span>')+
-            '<select class="st" data-id="'+esc(b.id)+'" style="--c:'+d.colors[b.status]+'" aria-label="สถานะของ '+esc(b.containerNo||j.bl)+'">'+
-              d.steps.map(function(s,k){ return '<option value="'+k+'"'+(k===b.status?' selected':'')+'>'+esc(s)+'</option>'; }).join('')+'</select></div>'+
-          '</div>';
+            '<div class="sts" role="group" aria-label="สถานะของ '+esc(b.containerNo||j.bl)+'">'+d.steps.map(function(s,k){
+              return '<button type="button" data-id="'+esc(b.id)+'" data-k="'+k+'" class="'+(k===b.status?'on':'')+'" style="--c:'+d.colors[k]+'" aria-pressed="'+(k===b.status)+'">'+esc(s)+'</button>';
+            }).join('')+'</div></div>';
         }).join('')+'</section>';
     });
     $('list').innerHTML=html||'<div class="msg">ไม่มีตู้ที่ตรงกับตัวกรอง</div>';
-    fit();
-    // เปิดมาจากปุ่มของตู้ในการ์ด — เลื่อนไปที่ตู้นั้นครั้งแรก
-    if(focusId && !S.focused){
-      var el=$('it-'+focusId);
-      if(el){ S.focused=true; el.scrollIntoView({ block:'center' }); var sel=el.querySelector('select'); if(sel) sel.focus({ preventScroll:true }); }
-    }
+    if(focusId && !S.focused){ var el=$('it-'+focusId); if(el){ S.focused=true; el.scrollIntoView({ block:'center' }); } }
   }
-  function setStatus(id, to, ctl){
+  function render(){
+    if(!S.data) return;
+    var c=counts(all());
+    $('title').textContent='งานปล่อย '+S.data.dateTh+' • '+S.data.shipper;
+    $('count').textContent='แจก ER แล้ว '+c[5]+'/'+all().length;
+    if(S.tab==='sum') renderSum(); else renderUpd();
+  }
+  function setStatus(id, to, btn){
     var b=all().filter(function(x){ return x.id===id; })[0]; if(!b || to===b.status) return;
-    if(ctl) ctl.disabled=true;
+    var group=btn.parentNode; [].forEach.call(group.children,function(x){ x.disabled=true; });
     api({ action:'releaseBoardSet', t:token, itemId:id, from:b.status, to:to, name:$('who').value.trim() }).then(function(res){
       if(res && res.ok){ b.status=res.status; render(); toast('✅ '+(b.containerNo||b.j.bl)+' → '+S.data.steps[res.status]); return; }
-      if(res && res.error==='stale'){ b.status=res.current; render(); toast('มีคนเปลี่ยนสถานะตู้นี้ไปก่อนแล้ว — ตอนนี้เป็น "'+S.data.steps[res.current]+'" เลือกใหม่ได้'); return; }
-      if(ctl){ ctl.disabled=false; ctl.value=String(b.status); }
+      if(res && res.error==='stale'){ b.status=res.current; render(); toast('มีคนเปลี่ยนตู้นี้ไปก่อนแล้ว — ตอนนี้ "'+S.data.steps[res.current]+'" กดเลือกใหม่ได้'); return; }
+      [].forEach.call(group.children,function(x){ x.disabled=false; });
       toast(res && res.error==='link_expired' ? 'ลิงก์หมดอายุ — กดปุ่มจากการ์ดในกลุ่มใหม่' : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
-    }).catch(function(){ if(ctl){ ctl.disabled=false; ctl.value=String(b.status); } toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
+    }).catch(function(){ [].forEach.call(group.children,function(x){ x.disabled=false; }); toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
   }
   document.addEventListener('click',function(e){
     var t=e.target.closest('button'); if(!t) return;
+    if(t.id==='tab-sum') return showTab('sum');
+    if(t.id==='tab-upd') return showTab('upd');
+    if(t.hasAttribute('data-goto')){ S.filt=+t.getAttribute('data-goto'); showTab('upd'); scrollTo(0,0); return; }
     if(t.hasAttribute('data-f')){ S.filt=+t.getAttribute('data-f'); render(); return; }
+    if(t.hasAttribute('data-k')) setStatus(t.getAttribute('data-id'), +t.getAttribute('data-k'), t);
   });
-  document.addEventListener('change',function(e){
-    var sel=e.target.closest && e.target.closest('select.st'); if(!sel) return;
-    setStatus(sel.getAttribute('data-id'), +sel.value, sel);
-  });
-  $('q').addEventListener('input', function(){ if(S.data) render(); });
+  $('q').addEventListener('input', render);
   function load(){
     api({ action:'releaseBoard', t:token }).then(function(res){
-      if(!res || !res.ok){ $('list').innerHTML='<div class="msg">'+(res && res.error==='link_expired' ? 'ลิงก์หมดอายุหรือไม่ถูกต้อง<br>กดปุ่ม “เปิดหน้าอัปเดตสถานะ” จากการ์ดในกลุ่ม LINE ใหม่' : 'โหลดไม่สำเร็จ ลองใหม่อีกครั้ง')+'</div>'; return; }
-      S.data=res; render();
-    }).catch(function(){ $('list').innerHTML='<div class="msg">เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</div>'; });
+      if(!res || !res.ok){ $('p-sum').innerHTML=$('list').innerHTML='<div class="msg">'+(res && res.error==='link_expired' ? 'ลิงก์หมดอายุหรือไม่ถูกต้อง<br>กดปุ่ม “อัปเดตสถานะ” จากการ์ดในกลุ่ม LINE ใหม่' : 'โหลดไม่สำเร็จ ลองใหม่อีกครั้ง')+'</div>'; return; }
+      S.data=res; showTab(S.tab);
+    }).catch(function(){ $('p-sum').innerHTML='<div class="msg">เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</div>'; });
   }
   // กลับมาที่หน้านี้ (สลับแอป) = โหลดสถานะล่าสุด
   document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && S.data) load(); });
-  fit(); load();
+  load();
 })();
 </script>
 </body>
