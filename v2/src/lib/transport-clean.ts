@@ -51,7 +51,8 @@ export function cleanImport(input: unknown) {
 export function hasCosts(r: {
   doFee: number; dem: number; extraMovement: number; storage: number; liftOn: number; liftOff: number; overtime: number;
   sealFee: number; prb: number; prbService: number; detention: number; repairFee: number; note: string; docSentDate: string;
+  orderForm?: number;
 }): boolean {
-  const money = [r.doFee, r.dem, r.extraMovement, r.storage, r.liftOn, r.liftOff, r.overtime, r.sealFee, r.prb, r.prbService, r.detention, r.repairFee];
+  const money = [r.doFee, r.dem, r.extraMovement, r.storage, r.liftOn, r.liftOff, r.overtime, r.sealFee, r.prb, r.prbService, r.detention, r.repairFee, r.orderForm ?? 0];
   return money.some((v) => Number(v) !== 0) || Boolean(String(r.note ?? '').trim()) || Boolean(String(r.docSentDate ?? '').trim());
 }

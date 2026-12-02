@@ -8,6 +8,7 @@ import {
 } from './constants';
 import { kolaBlKey, kolaSpecialStates } from './kola-specials';
 import { whtByInvoice } from './invoice-wht';
+import { applyTableCosts, invoicesToTransport } from './invoice-transport';
 import { blKey, invoiceOccurrences, jobKey, reusedBls } from './bl-occurrence';
 import { id, nowIso, validYmd, ymd } from './utils';
 import type { ApiBody, ApiResult } from './types';
@@ -278,7 +279,8 @@ export async function invoiceSources(body: ApiBody): Promise<ApiResult> {
         containers: 0, vatBase: 0, costs: {}, jobType: ''
       };
       group.containers += Number(row?.containers) || 0;
-      for (const item of [...INVOICE_VAT_ITEMS, ...INVOICE_NO_VAT_ITEMS]) {
+      // lift_off ไม่อยู่ในรายการตั้งต้นของใบ — ใช้เป็นยอดสำรองของงานตั้งแต่ ธ.ค. 69 (applyTableCosts)
+      for (const item of [...INVOICE_VAT_ITEMS, ...INVOICE_NO_VAT_ITEMS, { key: 'lift_off' }]) {
         group.costs[item.key] = (group.costs[item.key] || 0) + (Number(row?.costs?.[item.key]) || 0);
       }
       for (const item of INVOICE_VAT_ITEMS) group.vatBase += Number(row?.costs?.[item.key]) || 0;
@@ -334,8 +336,10 @@ export async function invoiceSources(body: ApiBody): Promise<ApiResult> {
           amount: money(kind === 'V' ? raw / INVOICE_DIVISOR : raw) };
       });
     }
-    delete row.costs;
   }
+  // งานที่ตรวจปล่อยตั้งแต่ ธ.ค. 69: ยอดตั้งต้นจากตารางขนส่ง (ว่าง = ใบปิดบัญชี) — ดู invoice-transport.ts
+  await applyTableCosts(out);
+  for (const row of out) delete row.costs;
   return { ok: true, rows: out };
 }
 
@@ -457,7 +461,8 @@ export async function saveInvoice(body: ApiBody, actor: { username: string; name
   });
   if (typeof saved !== 'string') return saved;
 
-  return { ok: true, number: saved, ...totals };
+  const transportTable = await invoicesToTransport([{ bl: text(body.bl, 120), settlementId: text(body.settlementId, 60) }], actor.username);
+  return { ok: true, number: saved, ...totals, transportTable };
 }
 
 /** รายการใบแจ้งหนี้ — employee-account เห็นเฉพาะของตัวเอง, manager-account เห็นทั้งหมด */
@@ -613,7 +618,8 @@ export async function saveInvoiceBatch(body: ApiBody, actor: { username: string;
     return out;
   });
 
-  return { ok: true, created, skipped, count: created.length };
+  const transportTable = await invoicesToTransport(prepared, actor.username);
+  return { ok: true, created, skipped, count: created.length, transportTable };
 }
 
 /**
@@ -657,7 +663,9 @@ export async function updateInvoice(body: ApiBody, actor: { username: string; na
     updatedAt: now
   }).where(eq(invoices.number, number));
 
-  return { ok: true, number, kind: existing.kind, items, ...totals };
+  const transportTable = existing.kind === 'D' ? null
+    : await invoicesToTransport([{ bl: existing.bl, settlementId: existing.settlementId }], actor.username);
+  return { ok: true, number, kind: existing.kind, items, ...totals, transportTable };
 }
 
 /** ดึงใบเดิมมาเปิดแก้ */

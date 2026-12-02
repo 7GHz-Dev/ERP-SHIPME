@@ -1,0 +1,1 @@
+ALTER TABLE "transport_records" ADD COLUMN "order_form" double precision DEFAULT 0 NOT NULL;

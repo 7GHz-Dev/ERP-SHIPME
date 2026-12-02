@@ -173,7 +173,7 @@ function renderInlineInvoiceItems(row,index,kind){
     var attrs=' data-row="'+index+'" data-kind="'+kind+'" data-item="'+i+'"'+locked;
     var id='inv-cost-'+index+'-'+kind+'-'+i;
     return '<div class="inv-cost-row"><input id="'+id+'" type="checkbox" class="inv-cost"'+attrs+(item.selected?' checked':'')+' aria-label="เลือก '+esc(item.label)+'">'
-      +(item.custom?'<input type="text" class="inv-cost"'+attrs+' value="'+esc(item.label)+'" placeholder="ชื่อรายการ" aria-label="ชื่อรายการ '+kind+'">':'<label for="'+id+'">'+esc(item.label)+'</label>')
+      +(item.custom?'<input type="text" class="inv-cost"'+attrs+' value="'+esc(item.label)+'" placeholder="ชื่อรายการ" aria-label="ชื่อรายการ '+kind+'">':'<label for="'+id+'">'+esc(item.label)+invSrcTag(item.src)+'</label>')
       +'<input type="number" min="0" max="1000000000" step="0.01" class="inv-cost"'+attrs+' value="'+item.amount+'" aria-label="'+esc(item.label)+' ยอดก่อน VAT"></div>';
   }).join('')+'</div><button class="btn btn-ghost btn-sm inv-add-inline" data-row="'+index+'" data-kind="'+kind+'"'+locked+' style="margin-top:10px">+ เพิ่มรายการ '+(kind==='V'?'VAT':'NON VAT')+'</button><div class="inv-cost-total" id="inv-total-'+index+'-'+kind+'"></div>';
 }
@@ -182,6 +182,24 @@ function updateInlineInvoiceTotal(row,index,kind){
   var subtotal=Math.round(list.reduce(function(sum,item){return sum+(Number.isFinite(item.amount)?item.amount:0);},0)*100)/100;
   var vat=kind==='V'?Math.round(invVatBase(list)*7)/100:0;
   $('inv-total-'+index+'-'+kind).innerHTML='<span>ก่อน VAT '+baht(subtotal)+'</span><b>รวม '+baht(Math.round((subtotal+vat)*100)/100)+'</b>';
+}
+/** ที่มาของยอดตั้งต้น (งานตั้งแต่ ธ.ค. 69 ดึงจากตารางขนส่ง — ดู invoice-transport.ts) */
+var INV_SRC={kola:['KOLA','ยอดที่ตั้งเบิกแล้วใน ERP KOLA (ตามตารางขนส่ง)'],table:['ตาราง','ยอดในตารางขนส่ง'],settlement:['ใบปิดบัญชี','ตารางขนส่งยังว่าง — ใช้ยอดจากใบปิดบัญชีชิปปิ้ง']};
+function invSrcTag(src){
+  var s=INV_SRC[src]; if(!s) return '';
+  return ' <span title="'+esc(s[1])+'" style="font-size:10px;padding:0 5px;border-radius:8px;border:1px solid var(--line,#ccd);color:var(--muted,#667);white-space:nowrap">'+esc(s[0])+'</span>';
+}
+function invSrcNote(row){
+  var c=row.costSource; if(!c||!c.table) return '';
+  var parts=['<div class="muted" style="font-size:11px;margin-top:4px">ยอดจากตารางขนส่ง'+(c.record?' ('+esc(c.record)+')':'')+' · บันทึกใบแล้วลงตารางให้</div>'];
+  if(!c.record) parts.push('<div style="font-size:11px;color:#b45309">ไม่พบ BL นี้ในตารางขนส่ง — ใช้ยอดจากใบปิดบัญชี และบันทึกลงตารางไม่ได้</div>');
+  if(c.kola!=='ok') parts.push('<div style="font-size:11px;color:#b45309">ดึงยอด DO/DEM จาก ERP KOLA ไม่ได้ — ตรวจยอดก่อนบันทึก</div>');
+  return parts.join('');
+}
+function invTransportMsg(t){
+  if(!t) return '';
+  if(t.error) return ' • ⚠ ลงตารางขนส่งไม่สำเร็จ';
+  return (t.updated?' • ลงตารางขนส่งแล้ว '+t.updated+' BL':'')+((t.missing||[]).length?' • ไม่พบในตารางขนส่ง: '+t.missing.join(', '):'');
 }
 function loadInvoiceSources(){
   $('inv-src-body').innerHTML='<tr><td colspan="9" class="muted">กำลังโหลด…</td></tr>';
@@ -200,7 +218,7 @@ function renderInvoiceSources(){
   invState.visible=rows;
   $('inv-src-body').innerHTML=rows.map(function(row,i){
     var issued=INV_KINDS.map(function(kind){return row.issued&&row.issued[kind]?'<span class="pill approved">'+esc(row.issued[kind])+'</span>':'';}).join('');
-    return '<tr><td><input type="checkbox" class="inv-pick" data-row="'+i+'"'+(row.picked?' checked':'')+'></td><td>'+esc(row.inspectDate)+'</td><td>'+esc(row.name||row.username)+'</td><td><b>'+esc(row.bl)+'</b></td><td class="right">'+(row.containers||0)+'</td>'
+    return '<tr><td><input type="checkbox" class="inv-pick" data-row="'+i+'"'+(row.picked?' checked':'')+'></td><td>'+esc(row.inspectDate)+'</td><td>'+esc(row.name||row.username)+'</td><td><b>'+esc(row.bl)+'</b>'+invSrcNote(row)+'</td><td class="right">'+(row.containers||0)+'</td>'
       +'<td>'+renderInlineInvoiceItems(row,i,'V')+'</td><td>'+renderInlineInvoiceItems(row,i,'NV')+'<div class="inv-wht" id="inv-wht-'+i+'">'+invWhtRender(row,i)+'</div></td><td>'+(issued||'<span class="muted">ยังไม่ออก</span>')+'</td>'
       +'<td><div class="inv-row-actions"><button class="btn btn-ghost btn-sm inv-row-preview" data-row="'+i+'">Preview</button><button class="btn btn-primary btn-sm inv-row-create" data-row="'+i+'"'+(invoiceRowIssued(row)?' disabled':'')+'>สร้างใบแจ้งหนี้</button></div></td></tr>';
   }).join('')||'<tr><td colspan="9" class="muted">ไม่มีรายการ</td></tr>';
@@ -465,7 +483,7 @@ async function runInvoicePair(save,rows){
       }
       renderInvoiceSources();loadInvoiceList();
       $('inv-inline-msg').textContent='บันทึกใบแจ้งหนี้แล้ว '+res.created.length+' ใบ — เลขที่ '+res.created.map(function(doc){return doc.number;}).join(', ')
-        +(res.whtCount?' • ใบหัก ณ ที่จ่ายกระทำการแทน '+res.whtCount+' ใบ':'')+' (กด Preview เพื่อดูไฟล์)';
+        +(res.whtCount?' • ใบหัก ณ ที่จ่ายกระทำการแทน '+res.whtCount+' ใบ':'')+invTransportMsg(res.transportTable)+' (กด Preview เพื่อดูไฟล์)';
       return;
     }
     var blob=await InvoicePDF.create(docs,invState.cfg.company);

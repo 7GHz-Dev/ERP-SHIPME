@@ -5,6 +5,7 @@ import { INVOICE_CUSTOMER, INVOICE_DEPOSIT_LABEL } from './constants';
 import { blKey, invoiceOccurrences, jobKey, reusedBls } from './bl-occurrence';
 import { MAX_INVOICE_SEQ, canonicalInvoiceNumber, invoiceSeqOf, invoiceTotals, type InvoiceItem } from './invoices';
 import { cleanWhtCerts, insertWhtCerts, type WhtCert } from './invoice-wht';
+import { invoicesToTransport } from './invoice-transport';
 import { nowIso, validYmd } from './utils';
 import type { ApiBody, ApiResult } from './types';
 
@@ -85,8 +86,9 @@ export async function saveInvoicePairs(body: ApiBody, actor: { username: string;
       return { ok: false, error: 'bl_not_found', bl: entry.bl };
     }
   }
+  let result: ApiResult;
   try {
-    return await db.transaction(async tx => {
+    result = await db.transaction(async tx => {
       // Serialize pair creation; the primary key also guards concurrent legacy writers.
       await tx.execute(sql`select pg_advisory_xact_lock(71942026)`);
       const conflicts = await tx.select({ number: invoices.number }).from(invoices)
@@ -158,10 +160,14 @@ export async function saveInvoicePairs(body: ApiBody, actor: { username: string;
         });
         whtCount += target.certs.length;
       }
-      return { ok: true, created, count: created.length, whtCount };
+      return { ok: true, created, count: created.length, whtCount } as ApiResult;
     });
   } catch (error: any) {
     if (error?.code === '23505' || error?.cause?.code === '23505') return { ok: false, error: 'invoice_number_used' };
     throw error;
   }
+  if (!result.ok) return result;
+  // งานตั้งแต่ ธ.ค. 69: เขียนยอดในใบลงตารางขนส่ง (ยกเว้น DO/DEM/Detention/ค่าซ่อมตู้) — ดู invoice-transport.ts
+  const transportTable = await invoicesToTransport(prepared.filter((e) => e.kind !== 'D'), actor.username);
+  return { ...result, transportTable };
 }

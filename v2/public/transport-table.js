@@ -65,7 +65,7 @@
   function savedView(){ try { var v=localStorage.getItem(VIEW_KEY); return VIEWS.some(function(x){ return x.id===v; }) ? v : 'all'; } catch(e){ return 'all'; } }
   // ช่องที่ ADMIN แก้ได้ (เก็บใน transport_records) → ชนิดช่องกรอก
   var EDIT = { eta:'date', transportDate:'date', customer:'text', vessel:'text', bl:'text', containerNo:'area', quantity:'int',
-    doFee:'money', dem:'money', extraMovement:'money', storage:'money', liftOn:'money', liftOff:'money', overtime:'money',
+    doFee:'money', dem:'money', extraMovement:'money', storage:'money', liftOn:'money', liftOff:'money', orderForm:'money', overtime:'money',
     sealFee:'money', prb:'money', prbService:'money', detention:'money', repairFee:'money', note:'area', importPort:'text', shipping:'ship' };
   var EDIT_ERR = { bad_number:'ตัวเลขไม่ถูกต้อง', bad_date:'วันที่ไม่ถูกต้อง', bl_required:'ต้องมีเลข BL', duplicate_bl:'มี BL นี้ในวันนั้นอยู่แล้ว',
     unknown_shipper:'ไม่พบชิปปิ้งคนนี้', forbidden:'เฉพาะ ADMIN แก้ได้', not_found:'ไม่พบแถวนี้ (อาจถูกลบไปแล้ว) — กดโหลดใหม่',

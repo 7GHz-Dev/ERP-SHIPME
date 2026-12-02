@@ -400,6 +400,7 @@ export const transportRecords = pgTable('transport_records', {
   prbService: doublePrecision('prb_service').notNull().default(0),
   detention: doublePrecision('detention').notNull().default(0),
   repairFee: doublePrecision('repair_fee').notNull().default(0),
+  orderForm: doublePrecision('order_form').notNull().default(0),   // ค่า ORDER FORM — เขียนจากใบแจ้งหนี้ ADV (NV)
   note: text('note').notNull().default(''),
   docSentDate: text('doc_sent_date').notNull().default(''),
   importedFrom: text('imported_from').notNull().default(''),  // import | kola
