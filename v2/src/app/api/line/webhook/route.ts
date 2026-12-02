@@ -3,6 +3,7 @@ import { db } from '@/db';
 import { drivers, lineWebhookEvents } from '@/db/schema';
 import { verifyLineSignature } from '@/lib/coord-line';
 import { handleShipAskPostback, handleShipAskText, rememberLineGroup } from '@/lib/ship-ask';
+import { handleReleasePostback } from '@/lib/release-cards';
 import { nowIso } from '@/lib/utils';
 
 export const runtime = 'nodejs';
@@ -12,7 +13,8 @@ export const preferredRegion = ['sin1'];
 /**
  * Webhook ของ LINE OA — ตรวจลายเซ็นกับ body ดิบก่อน parse เสมอ (ลายเซ็นผิด = ไม่ทำอะไรเลย)
  * follow / unfollow (คนขับเพิ่ม/บล็อก OA) เพื่อรู้ว่าส่งข้อความหาได้ไหม
- * postback / ข้อความ = ชิปปิ้งตอบคำถามผู้จัดการ "งานตรวจปล่อยเสร็จครบหรือยัง" (ship-ask.ts)
+ * postback = ปุ่มสถานะในการ์ดงานปล่อยตู้ของกลุ่มชิปปิ้ง (release-cards.ts) / ชิปปิ้งตอบคำถามผู้จัดการ (ship-ask.ts)
+ * ข้อความ = ชิปปิ้งตอบคำถามผู้จัดการ "งานตรวจปล่อยเสร็จครบหรือยัง" (ship-ask.ts)
  * join / leave / ข้อความในกลุ่ม = จำกลุ่ม LINE ไว้ส่งคำตอบเข้ากลุ่ม
  * LINE ส่งซ้ำได้ — webhookEventId ที่เคยประมวลผลแล้วข้าม
  */
@@ -41,7 +43,9 @@ export async function POST(request: Request) {
     if (ev.type === 'follow' || ev.type === 'unfollow') {
       await db.update(drivers).set({ lineFriend: ev.type === 'follow', updatedAt: nowIso() }).where(eq(drivers.lineUserId, userId));
     } else if (ev.type === 'postback') {
-      await handleShipAskPostback(ev, origin).catch((e) => console.error('[line webhook] postback', e));
+      // การ์ดงานปล่อยตู้ในกลุ่มของชิปปิ้ง (release-cards.ts) ก่อน — ไม่ใช่ของมัน ค่อยให้ถามชิปปิ้ง
+      const mine = await handleReleasePostback(ev, origin).catch((e) => { console.error('[line webhook] release', e); return true; });
+      if (!mine) await handleShipAskPostback(ev, origin).catch((e) => console.error('[line webhook] postback', e));
     } else if (ev.type === 'message' && ev.message?.type === 'text') {
       await handleShipAskText(ev, origin).catch((e) => console.error('[line webhook] text', e));
     }

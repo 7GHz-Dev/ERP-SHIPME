@@ -152,7 +152,7 @@ async function ensureRegistry(items: ItemRow[]) {
 
 function emptyStep(): Omit<StepRow, 'itemId' | 'inspectDate' | 'username' | 'driverId' | 'updatedAt'> {
   return { acceptedAt: '', cardHandedAt: '', cardHandedBy: '', cardAckAt: '', pickedUpAt: '', xrayStatus: 'pending', xrayAt: '', xrayNote: '',
-    eirHandedAt: '', eirHandedBy: '', eirReceivedAt: '', completedAt: '', problem: '', version: 0 };
+    eirHandedAt: '', eirHandedBy: '', eirReceivedAt: '', releasedAt: '', releasedBy: '', completedAt: '', problem: '', version: 0 };
 }
 
 export async function loadBatch(date: string, username: string) {

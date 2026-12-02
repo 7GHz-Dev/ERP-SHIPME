@@ -19,6 +19,7 @@ var PL_ERR = {
   not_found:'ไม่พบ BL นี้ในแพลน/ตารางขนส่งของวันนี้ — กดโหลดใหม่',
   bad_date:'วันที่ไม่ถูกต้อง', plan_empty:'ยังไม่มีงานในแพลน', too_many_items:'งานในแพลนเกิน 400 แถว',
   plan_unassigned:'ยังมีแถวที่ไม่ได้เลือกชิปปิ้ง', unknown_shipper:'ชิปปิ้งที่เลือกไม่มีในระบบหรือถูกปิดบัญชี',
+  group_not_found:'ไม่พบกลุ่ม LINE นี้ (OA อาจออกจากกลุ่มแล้ว) — กดโหลดใหม่',
   bad_period:'เดือนไม่ถูกต้อง', missing_name:'กรุณาตั้งชื่อรูป', bad_key:'ไฟล์ไม่ถูกต้อง', upload_missing:'อัปโหลดรูปไม่สำเร็จ ลองใหม่อีกครั้ง',
   not_found:'ไม่พบข้อมูล'
 };
@@ -461,6 +462,7 @@ function plRender(){
     '<button class="btn btn-ghost btn-sm" data-act="addrow">＋ เพิ่มแถว</button>'+
     (plan.rows.length?'<button class="btn btn-primary btn-sm" data-act="notifyimg" title="สร้างรูปสรุปงานของวันนี้ ไว้ส่งไลน์ให้ชิปปิ้ง">📣 แจ้งชิปปิ้ง</button>'+
       '<button class="btn btn-ghost btn-sm" data-act="eoprint" title="รวมไฟล์ E-Office หลาย BL แล้วปริ้นทีเดียว">🖨 ปริ้น E-Office</button>':'')+
+    (confirmed?'<button class="btn btn-ghost btn-sm" data-act="rcsend" title="ส่งการ์ดงานปล่อยตู้ (ทะเบียน · เบอร์ · ปุ่มสถานะ) เข้ากลุ่ม LINE ของชิปปิ้งแต่ละคน">📲 ส่งการ์ดเข้ากลุ่ม LINE</button>':'')+
     '<button class="btn btn-ghost btn-sm" data-act="reauto" title="เลือกชิปปิ้งใหม่ตามท่า/ชีต (ยกเว้นแถวที่แก้เอง)">↺ เลือกชิปปิ้งตามท่าอีกครั้ง</button>'+
     '<span class="grow"></span>'+
     (d.plan?'<button class="btn btn-ghost btn-sm" data-act="delete" style="color:#b91c1c">ลบแพลน</button>':'')+
@@ -559,6 +561,85 @@ function plToggleDecl(b){
     plRender();
     toast(res.declMark ? '✓ มีใบขน — '+bl : 'เอาติ๊กใบขนออกแล้ว — '+bl);
   }).catch(function(){ b.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
+}
+/**
+ * ส่งการ์ดงานปล่อยตู้เข้ากลุ่ม LINE ของชิปปิ้ง (release-cards.ts) — แยกกลุ่มรายชิปปิ้ง
+ * ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้และยังไม่เคยส่ง · ผูกกลุ่มกับชิปปิ้งในหน้าต่างนี้
+ */
+var RC_STATE={ sent:'✅ ส่งแล้ว', demo:'🧪 DEMO (ยังไม่ได้ตั้งค่า LINE — ไม่ได้ส่งจริง)', failed:'⚠️ ส่งไม่สำเร็จ', duplicate:'✅ ส่งแล้ว', no_group:'ยังไม่ได้เลือกกลุ่ม', nothing:'ไม่มี BL ที่ต้องส่ง' };
+function plRcDialog(){
+  if(plan.dirty){ toast('มีการแก้ไขแพลนที่ยังไม่บันทึก — กดบันทึกก่อน แล้วค่อยส่งการ์ด', 4500); return; }
+  var bg=document.createElement('div'); bg.className='modal-bg';
+  bg.innerHTML='<div class="modal" style="max-width:720px"><h3>📲 ส่งการ์ดเข้ากลุ่ม LINE ของชิปปิ้ง</h3><div id="pl-rc-body"><div class="center-load"><span class="spinner"></span> กำลังโหลด…</div></div></div>';
+  document.body.appendChild(bg);
+  var close=function(){ bg.remove(); };
+  bg.addEventListener('click', function(e){ if(e.target===bg) close(); });
+  var info=null, results=null;
+  function load(){
+    api({action:'releaseCardsInfo', token:state.token, date:plan.date}).then(function(res){
+      if(!guard(res)) return close();
+      if(!res.ok){ bg.querySelector('#pl-rc-body').innerHTML='<div class="err">'+esc(plErr(res.error))+'</div>'; return; }
+      info=res; draw();
+    }).catch(function(){ bg.querySelector('#pl-rc-body').innerHTML='<div class="err">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</div>'; });
+  }
+  function draw(){
+    var g=info.groups||[];
+    var opts=function(sel){ return '<option value="">— เลือกกลุ่ม LINE —</option>'+g.map(function(x){ return '<option value="'+esc(x.id)+'"'+(x.id===sel?' selected':'')+'>'+esc(x.name)+'</option>'; }).join(''); };
+    var rows=info.shippers.map(function(s){
+      var r=results && results.filter(function(x){ return x.username===s.username; })[0];
+      var can=s.groupId && s.ready.length;
+      return '<tr><td><input type="checkbox" class="pl-rc-pick" data-u="'+esc(s.username)+'"'+(can?' checked':' disabled')+' aria-label="ส่ง '+esc(s.name)+'" style="width:auto"></td>'+
+        '<td><b>'+esc(s.name)+'</b><div class="pl-sub">'+s.boxes+' ตู้ • '+s.bls+' BL</div></td>'+
+        '<td><select class="pl-in pl-rc-grp" data-u="'+esc(s.username)+'" aria-label="กลุ่ม LINE ของ '+esc(s.name)+'">'+opts(s.groupId)+'</select></td>'+
+        '<td style="font-size:13px">'+(s.ready.length?'<div style="color:#047857">พร้อมส่ง <b>'+s.ready.length+'</b> BL</div>':'')+
+          (s.sent.length?'<div class="muted">ส่งแล้ว '+s.sent.length+' BL</div>':'')+
+          (s.failed.length?'<div style="color:#b91c1c">ส่งไม่สำเร็จ '+s.failed.length+' BL (กดส่งอีกครั้ง)</div>':'')+
+          (s.incomplete.length?'<div style="color:#b45309" title="'+esc(s.incomplete.map(function(x){ return x.bl+' (ขาด '+x.missing+' ตู้)'; }).join('\n'))+'">ข้อมูลรถยังไม่ครบ '+s.incomplete.length+' BL</div>':'')+
+          (r?'<div><b>'+esc(RC_STATE[r.state]||r.state)+(r.count?' '+r.count+' BL':'')+'</b>'+(r.error?' — '+esc(r.error):'')+'</div>':'')+'</td></tr>';
+    }).join('');
+    bg.querySelector('#pl-rc-body').innerHTML=
+      (info.mode!=='live'?'<div class="pill pending" style="display:inline-block;margin-bottom:8px">🧪 LINE ยังไม่พร้อม (DEMO) — ระบบบันทึกการ์ดไว้แต่ไม่ส่งจริง</div>':'')+
+      '<p class="muted" style="margin:0 0 10px">ส่งเฉพาะ BL ที่ใส่ชื่อคนขับ ทะเบียน และเบอร์ครบทุกตู้ และยังไม่เคยส่ง • แก้ข้อมูลรถของ BL ที่ส่งไปแล้ว → บันทึกแพลน ระบบส่งการ์ด BL นั้นใหม่ให้เอง</p>'+
+      (g.length?'':'<div class="pl-noplan" style="margin-bottom:10px">ยังไม่มีกลุ่ม LINE ให้เลือก — เชิญ LINE OA ของ SHIPME เข้ากลุ่มของชิปปิ้ง แล้วพิมพ์ข้อความอะไรก็ได้ 1 ครั้งในกลุ่ม จากนั้นกดโหลดใหม่</div>')+
+      (info.shippers.length?'<div class="tablewrap"><table class="inv-tbl"><thead><tr><th></th><th>ชิปปิ้ง</th><th>กลุ่ม LINE</th><th>BL</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
+        :'<div class="muted">ยังไม่มีงานที่กำหนดชิปปิ้งในแพลนนี้</div>')+
+      '<label style="display:inline-flex;gap:6px;align-items:center;margin-top:10px;font-size:13px;width:auto"><input type="checkbox" id="pl-rc-resend" style="width:auto;margin:0"> ส่งการ์ดทุก BL ที่ครบอีกครั้ง (รวมที่เคยส่งแล้ว)</label>'+
+      '<div class="actions" style="margin-top:10px"><button class="btn btn-ghost btn-sm" data-x>ปิด</button><button class="btn btn-ghost btn-sm" data-reload>โหลดใหม่</button>'+
+      '<button class="btn btn-primary btn-sm" data-send>📲 ส่งการ์ด</button></div>';
+    bg.querySelector('[data-x]').onclick=close;
+    bg.querySelector('[data-reload]').onclick=function(){ results=null; load(); };
+    bg.querySelector('#pl-rc-resend').onchange=function(){
+      var on=this.checked;
+      [].forEach.call(bg.querySelectorAll('.pl-rc-pick'), function(c){
+        var s=info.shippers.filter(function(x){ return x.username===c.getAttribute('data-u'); })[0];
+        var can=s.groupId && (s.ready.length || (on && s.sent.length));
+        c.disabled=!can; c.checked=!!can;
+      });
+    };
+    [].forEach.call(bg.querySelectorAll('.pl-rc-grp'), function(sel){ sel.onchange=function(){
+      sel.disabled=true;
+      api({action:'releaseGroupSet', token:state.token, username:sel.getAttribute('data-u'), groupId:sel.value}).then(function(res){
+        if(!guard(res)) return;
+        if(!res.ok){ sel.disabled=false; toast(plErr(res.error)); return; }
+        toast('ผูกกลุ่ม LINE แล้ว'); load();
+      }).catch(function(){ sel.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
+    }; });
+    var send=bg.querySelector('[data-send]');
+    send.onclick=function(){
+      var us=[].filter.call(bg.querySelectorAll('.pl-rc-pick'), function(c){ return c.checked && !c.disabled; }).map(function(c){ return c.getAttribute('data-u'); });
+      if(!us.length){ toast('ยังไม่ได้เลือกชิปปิ้งที่จะส่ง'); return; }
+      send.disabled=true; send.textContent='กำลังส่ง…';
+      api({action:'releaseCardsSend', token:state.token, date:plan.date, usernames:us, resend:bg.querySelector('#pl-rc-resend').checked}).then(function(res){
+        if(!guard(res)) return;
+        if(!res.ok){ send.disabled=false; send.textContent='📲 ส่งการ์ด'; toast(plErr(res.error)); return; }
+        results=res.results||[];
+        var ok=results.filter(function(r){ return r.state==='sent'||r.state==='duplicate'||r.state==='demo'; }).reduce(function(n,r){ return n+r.count; },0);
+        toast((res.mode==='live'?'ส่งการ์ดแล้ว ':'บันทึกการ์ด (DEMO) ')+ok+' BL', 4000);
+        load();
+      }).catch(function(){ send.disabled=false; send.textContent='📲 ส่งการ์ด'; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
+    };
+  }
+  load();
 }
 function plEofficeSets(){
   var docs=(plan.data && plan.data.docs)||{};
@@ -722,6 +803,7 @@ function plOnClick(e){
   if(act==='notifyimg') return plNotifyImage(b);
   if(act==='eoprint') return plEofficeDialog();
   if(act==='decl') return plToggleDecl(b);
+  if(act==='rcsend') return plRcDialog();
   if(act==='addrow'){
     plan.rows.push({ id:null, bl:'', containerNo:'', port:'', destination:'', customer:'', source:'MANUAL', sheetShipping:'', sheetUser:'',
                      driverName:'', plate:'', phone:'', username:'', assignedBy:'' });
@@ -808,7 +890,8 @@ function plSave(mode, btn){
     plan.dirty=false;
     var tt=res.transportTable;
     toast(mode==='confirm' ? '✅ Confirm แพลนแล้ว — ส่งงานให้ชิปปิ้ง '+Object.keys(res.perShipper||{}).length+' คน'+
-      (tt ? ' • ลงตารางขนส่งแล้ว'+(tt.created ? ' (BL ใหม่ '+tt.created+')' : '') : '') : 'บันทึกแล้ว', 4000);
+      (tt ? ' • ลงตารางขนส่งแล้ว'+(tt.created ? ' (BL ใหม่ '+tt.created+')' : '') : '') : 'บันทึกแล้ว'+
+      (res.releaseCardsResent ? ' • ส่งการ์ดที่แก้ข้อมูลรถเข้ากลุ่ม LINE ใหม่ '+res.releaseCardsResent+' BL' : ''), 4500);
     plOpen(plan.date);
   }).catch(function(){ btn.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }

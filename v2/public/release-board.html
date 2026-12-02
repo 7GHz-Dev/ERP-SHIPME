@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#0b2a52">
+<meta name="robots" content="noindex">
+<title>อัปเดตสถานะงานปล่อย — SHIPME</title>
+<link rel="icon" href="/brand/mark.svg?v=4" type="image/svg+xml">
+<!--
+  หน้าอัปเดตสถานะงานปล่อยตู้ — เปิดจากปุ่มในการ์ดกลุ่ม LINE ของชิปปิ้ง (release-cards.ts)
+  ลิงก์ลงนาม ?t=… (วัน + ชิปปิ้ง หมดอายุ 3 วัน) ไม่ต้องล็อกอิน — API releaseBoard / releaseBoardSet
+-->
+<style>
+  @font-face{font-family:Sarabun;font-weight:400;src:url("/fonts/Sarabun-Regular.ttf") format("truetype");font-display:swap}
+  @font-face{font-family:Sarabun;font-weight:700;src:url("/fonts/Sarabun-Bold.ttf") format("truetype");font-display:swap}
+  :root{ --navy:#0b2a52; --amber:#d4a044; --green:#06c755; --greenText:#05994a; --bg:#f4f6f9; --ink:#1d1d1d; --sub:#5f6b7a; --sep:#e8ebef; }
+  html,body{ margin:0; background:var(--bg); color:var(--ink); font-family:Sarabun,-apple-system,'Segoe UI','Noto Sans Thai',sans-serif; font-size:15px; }
+  header{ position:sticky; top:0; z-index:5; background:var(--navy); color:#fff; padding:10px 14px 12px; padding-top:max(10px,env(safe-area-inset-top));
+    padding-left:max(14px,env(safe-area-inset-left)); padding-right:max(14px,env(safe-area-inset-right)); display:grid; gap:8px }
+  .t{ display:flex; justify-content:space-between; align-items:baseline; gap:8px }
+  .t b{ font-size:17px }
+  .t span{ color:var(--amber); font-weight:700; font-size:13px; white-space:nowrap }
+  .bar{ display:flex; gap:6px }
+  .bar input{ flex:1; min-width:0; border:0; border-radius:10px; padding:9px 11px; font:inherit; font-size:14px }
+  .bar input#who{ flex:0 0 34%; }
+  .chips{ display:flex; gap:6px; overflow-x:auto; padding:8px 14px; background:#fff; border-bottom:1px solid #e3e6ea; position:sticky; top:var(--hh,104px); z-index:4; scrollbar-width:none }
+  .chips button{ flex:none; border:1.5px solid #d6dbe2; background:#fff; border-radius:999px; padding:5px 11px; font:inherit; font-size:13px; font-weight:700; color:#30384a; cursor:pointer; min-height:34px }
+  .chips button.on{ border-color:var(--navy); background:var(--navy); color:#fff }
+  main{ padding:10px 12px 40px; display:grid; gap:12px; max-width:640px; margin:0 auto;
+    padding-left:max(12px,env(safe-area-inset-left)); padding-right:max(12px,env(safe-area-inset-right)) }
+  .grp{ background:#fff; border-radius:14px; overflow:hidden; border:1px solid #e3e6ea }
+  .gh{ padding:9px 12px; background:#eef2f7; display:flex; justify-content:space-between; gap:8px; font-size:13px; align-items:baseline; flex-wrap:wrap }
+  .gh b{ font-size:15px; overflow-wrap:anywhere }
+  .it{ padding:11px 12px; border-top:1px solid var(--sep); display:grid; gap:6px }
+  .r1{ display:flex; justify-content:space-between; align-items:center; gap:8px }
+  .cn{ font-weight:700; font-size:16px; letter-spacing:.02em; overflow-wrap:anywhere }
+  .pill{ font-size:12px; font-weight:700; padding:2px 9px; border-radius:999px; color:#fff; white-space:nowrap }
+  .r2{ font-size:13px; color:var(--sub) } .r2 b{ color:var(--ink) }
+  .r3{ display:grid; grid-template-columns:1fr 1.2fr auto; gap:6px }
+  .btn{ border:0; border-radius:10px; padding:9px 8px; font:inherit; font-weight:700; font-size:14px; cursor:pointer; text-align:center; min-height:44px; text-decoration:none; display:flex; align-items:center; justify-content:center }
+  .call{ background:#fff; color:var(--greenText); border:1.5px solid var(--green) }
+  .go{ background:var(--green); color:#fff }
+  .more{ background:#eef0f3; color:#30384a; padding:9px 12px }
+  .btn:disabled{ opacity:.5 }
+  .pick{ display:flex; flex-wrap:wrap; gap:6px; padding-top:2px }
+  .pick button{ border:1.5px solid #cfd5dd; background:#fff; border-radius:999px; padding:6px 10px; font:inherit; font-size:13px; font-weight:600; cursor:pointer; min-height:36px }
+  .msg{ text-align:center; color:var(--sub); padding:40px 16px }
+  .toast{ position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:rgba(20,28,40,.94); color:#fff; padding:10px 14px; border-radius:12px; font-size:14px; max-width:90%; text-align:center; z-index:9 }
+  .toast[hidden]{ display:none }
+  .upd{ font-size:11.5px; color:#8a94a3 }
+</style>
+</head>
+<body>
+<header id="hd">
+  <div class="t"><b id="title">อัปเดตสถานะงานปล่อย</b><span id="count"></span></div>
+  <div class="bar"><input id="q" type="search" placeholder="ค้นหา เลขตู้ / BL / ทะเบียน / คนขับ" aria-label="ค้นหา">
+    <input id="who" type="text" maxlength="40" placeholder="ชื่อผู้กด" aria-label="ชื่อผู้กด (บันทึกไว้ในเครื่องนี้)"></div>
+</header>
+<div class="chips" id="chips" role="group" aria-label="กรองตามสถานะ"></div>
+<main id="list"><div class="msg">กำลังโหลด…</div></main>
+<div class="toast" id="toast" role="status" hidden></div>
+<script>
+(function(){
+  var token=new URLSearchParams(location.search).get('t')||'';
+  var S={ data:null, filt:-1, open:'' };
+  var $=function(id){ return document.getElementById(id); };
+  function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+  function api(p){ return fetch('/api',{ method:'POST', headers:{'Content-Type':'application/json;charset=utf-8'}, body:JSON.stringify(p) }).then(function(r){ return r.json(); }); }
+  function fmtPhone(p){ return p && p.length===10 ? p.slice(0,3)+'-'+p.slice(3,6)+'-'+p.slice(6) : (p||''); }
+  var tt; function toast(t){ var el=$('toast'); el.textContent=t; el.hidden=false; clearTimeout(tt); tt=setTimeout(function(){ el.hidden=true; },2600); }
+  try { $('who').value=localStorage.getItem('rb_who')||''; } catch(e){}
+  $('who').addEventListener('change',function(){ try { localStorage.setItem('rb_who',this.value.trim()); } catch(e){} });
+  function fit(){ document.documentElement.style.setProperty('--hh', $('hd').offsetHeight+'px'); }
+  addEventListener('resize', fit);
+
+  function all(){ var out=[]; (S.data.jobs||[]).forEach(function(j){ j.boxes.forEach(function(b){ b.j=j; out.push(b); }); }); return out; }
+  function pill(s){ return '<span class="pill" style="background:'+S.data.colors[s]+'">'+esc(S.data.steps[s])+'</span>'; }
+  function render(){
+    var d=S.data, boxes=all(), c=[0,0,0,0,0,0];
+    boxes.forEach(function(b){ c[b.status]++; });
+    $('title').textContent='งานปล่อย '+d.dateTh+' • '+d.shipper;
+    $('count').textContent='แจก ER แล้ว '+c[5]+'/'+boxes.length;
+    $('chips').innerHTML='<button data-f="-1" class="'+(S.filt<0?'on':'')+'">ทั้งหมด '+boxes.length+'</button>'+
+      d.steps.map(function(s,k){ return '<button data-f="'+k+'" class="'+(S.filt===k?'on':'')+'">'+esc(s)+' '+c[k]+'</button>'; }).join('');
+    var q=$('q').value.trim().toLowerCase(), html='';
+    d.jobs.forEach(function(j){
+      var list=j.boxes.filter(function(b){
+        return (S.filt<0||b.status===S.filt) && (!q || [b.containerNo,j.bl,b.plate,b.driverName].join(' ').toLowerCase().indexOf(q)>=0);
+      });
+      if(!list.length) return;
+      var er=j.boxes.filter(function(b){ return b.status===5; }).length;
+      html+='<section class="grp"><div class="gh"><b>'+esc(j.bl)+'</b><span>ท่า '+esc(j.port||'-')+' • '+j.boxes.length+' ตู้ • ER '+er+'/'+j.boxes.length+'</span></div>'+
+        list.map(function(b){
+          var nx=d.next[b.status];
+          return '<div class="it"><div class="r1"><span class="cn">'+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+pill(b.status)+'</div>'+
+            '<div class="r2">🚚 <b>'+esc(b.plate||'-')+'</b> • '+esc(b.driverName||'-')+'</div>'+
+            '<div class="r3">'+(b.phone?'<a class="btn call" href="tel:'+esc(b.phone)+'">📞 '+esc(fmtPhone(b.phone))+'</a>':'<span></span>')+
+            (nx?'<button class="btn go" data-go="'+esc(b.id)+'">✔ '+esc(nx)+'</button>':'<button class="btn go" disabled>✅ ครบแล้ว</button>')+
+            '<button class="btn more" data-more="'+esc(b.id)+'" aria-expanded="'+(S.open===b.id)+'" aria-label="เลือกสถานะอื่น">⋯</button></div>'+
+            (S.open===b.id?'<div class="pick">'+d.steps.map(function(s,k){ return k===b.status?'':'<button data-set="'+esc(b.id)+'" data-k="'+k+'">'+esc(s)+'</button>'; }).join('')+'</div>':'')+
+          '</div>';
+        }).join('')+'</section>';
+    });
+    $('list').innerHTML=html||'<div class="msg">ไม่มีตู้ที่ตรงกับตัวกรอง</div>';
+    fit();
+  }
+  function setStatus(id, to, btn){
+    var b=all().filter(function(x){ return x.id===id; })[0]; if(!b) return;
+    if(btn) btn.disabled=true;
+    api({ action:'releaseBoardSet', t:token, itemId:id, from:b.status, to:to, name:$('who').value.trim() }).then(function(res){
+      if(res && res.ok){ b.status=res.status; S.open=''; render(); toast((b.containerNo||b.j.bl)+' → '+S.data.steps[res.status]); return; }
+      if(res && res.error==='stale'){ b.status=res.current; S.open=''; render(); toast('มีคนเปลี่ยนสถานะตู้นี้ไปก่อนแล้ว — ตอนนี้เป็น "'+S.data.steps[res.current]+'"'); return; }
+      if(btn) btn.disabled=false;
+      toast(res && res.error==='link_expired' ? 'ลิงก์หมดอายุ — กดปุ่มจากการ์ดในกลุ่มใหม่' : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }).catch(function(){ if(btn) btn.disabled=false; toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
+  }
+  document.addEventListener('click',function(e){
+    var t=e.target.closest('button'); if(!t) return;
+    if(t.hasAttribute('data-f')){ S.filt=+t.getAttribute('data-f'); render(); return; }
+    if(t.hasAttribute('data-more')){ var id=t.getAttribute('data-more'); S.open=S.open===id?'':id; render(); return; }
+    if(t.hasAttribute('data-go')){ var g=t.getAttribute('data-go'), b=all().filter(function(x){ return x.id===g; })[0]; if(b) setStatus(g, b.status+1, t); return; }
+    if(t.hasAttribute('data-set')) setStatus(t.getAttribute('data-set'), +t.getAttribute('data-k'), t);
+  });
+  $('q').addEventListener('input', function(){ if(S.data) render(); });
+  function load(){
+    api({ action:'releaseBoard', t:token }).then(function(res){
+      if(!res || !res.ok){ $('list').innerHTML='<div class="msg">'+(res && res.error==='link_expired' ? 'ลิงก์หมดอายุหรือไม่ถูกต้อง<br>กดปุ่ม “เปิดหน้าอัปเดตสถานะ” จากการ์ดในกลุ่ม LINE ใหม่' : 'โหลดไม่สำเร็จ ลองใหม่อีกครั้ง')+'</div>'; return; }
+      S.data=res; render();
+    }).catch(function(){ $('list').innerHTML='<div class="msg">เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</div>'; });
+  }
+  // กลับมาที่หน้านี้ (สลับแอป) = โหลดสถานะล่าสุด
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && S.data) load(); });
+  fit(); load();
+})();
+</script>
+</body>
+</html>

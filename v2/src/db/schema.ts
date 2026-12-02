@@ -723,6 +723,8 @@ export const jobSteps = pgTable('job_steps', {
   eirHandedAt: text('eir_handed_at').notNull().default(''),
   eirHandedBy: citext('eir_handed_by').notNull().default(''),
   eirReceivedAt: text('eir_received_at').notNull().default(''),
+  releasedAt: text('released_at').notNull().default(''),          // ตรวจปล่อยแล้ว (การ์ดในกลุ่ม LINE ของชิปปิ้ง — release-cards.ts)
+  releasedBy: text('released_by').notNull().default(''),
   completedAt: text('completed_at').notNull().default(''),
   problem: text('problem').notNull().default(''),
   version: integer('version').notNull().default(0),
@@ -730,6 +732,25 @@ export const jobSteps = pgTable('job_steps', {
 }, (t) => [
   index('job_steps_batch_idx').on(t.inspectDate, t.username),
   index('job_steps_driver_idx').on(t.driverId, t.inspectDate)
+]);
+
+/**
+ * การ์ดงานปล่อยตู้ที่ส่งเข้ากลุ่ม LINE ของชิปปิ้ง (release-cards.ts) — 1 แถว = 1 BL ที่ส่งแล้ว
+ * signature = ข้อมูลรถ/เบอร์/เลขตู้ตอนส่ง → บันทึกแพลนแล้วข้อมูลเปลี่ยน = ส่งการ์ด BL นั้นใหม่
+ */
+export const releaseCards = pgTable('release_cards', {
+  id: text('id').primaryKey(),
+  inspectDate: text('inspect_date').notNull(),
+  username: citext('username').notNull(),
+  blKey: text('bl_key').notNull(),
+  bl: text('bl').notNull().default(''),
+  groupId: text('group_id').notNull().default(''),
+  signature: text('signature').notNull().default(''),
+  sentAt: text('sent_at').notNull(),
+  sentBy: text('sent_by').notNull().default(''),
+  state: text('state').notNull().default('')          // sent | demo | failed (ล่าสุด)
+}, (t) => [
+  uniqueIndex('release_cards_job_idx').on(t.inspectDate, t.username, t.blKey)
 ]);
 
 /** ประวัติทุกเหตุการณ์ของงาน (ห้ามแก้/ลบ) — ใครทำ ทำอะไร เวลาเซิร์ฟเวอร์ */

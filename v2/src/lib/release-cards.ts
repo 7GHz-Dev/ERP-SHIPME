@@ -1,0 +1,449 @@
+import crypto from 'node:crypto';
+import { and, eq } from 'drizzle-orm';
+import { db } from '@/db';
+import { appOptions, jobPlanItems, jobSteps, releaseCards, users } from '@/db/schema';
+import { lineMode, pushToDriver, replyLine } from './coord-line';
+import { loadBatch, logEvents } from './coord';
+import { env } from './env';
+import { smsPhone, thShortDate } from './sms';
+import type { ApiBody, ApiResult } from './types';
+import { id, nowIso, validYmd } from './utils';
+
+/**
+ * การ์ดงานปล่อยตู้ในกลุ่ม LINE ของชิปปิ้ง (ผู้ใช้กำหนด 2 ธ.ค. 69)
+ *
+ * - แยกกลุ่มรายชิปปิ้ง: ผูกกลุ่ม LINE กับชิปปิ้งที่ แพลนงาน → "ส่งการ์ดเข้ากลุ่ม LINE" (app_options.releaseCardGroups)
+ * - ผู้จัดการกดส่ง (หลัง Confirm): ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้ และยังไม่เคยส่ง
+ *   1 ข้อความ = การ์ดสรุปทั้งวันของชิปปิ้งคนนั้น + การ์ดราย BL (ทุกตู้ของ BL: เลขตู้ · สถานะ · ทะเบียน · คนขับ · ปุ่มโทร · ปุ่มสถานะถัดไป)
+ * - สถานะ 6 ขั้นเก็บใน job_steps เดิมของระบบประสานคนขับ (หน้า /staff เห็นตรงกัน):
+ *     รอแจกการ์ด → แจกการ์ดแล้ว (card_handed_at) → Fast แล้ว (xray_status scanned) → ผล Fast ผ่านแล้ว (passed)
+ *     → ตรวจปล่อยแล้ว (released_at) → แจก ER แล้ว (eir_handed_at)
+ * - ทุกคนในกลุ่มกดเปลี่ยนสถานะได้ — บอทตอบในกลุ่ม (reply ไม่กินโควตาข้อความ) ว่าใครกด + การ์ดย่อของตู้นั้นพร้อมปุ่มขั้นต่อไป
+ *   ปุ่มในการ์ดเก่าที่สถานะเปลี่ยนไปแล้ว = ไม่ทำอะไร แจ้งสถานะปัจจุบันแทน (กันกดย้อนโดยไม่ตั้งใจ)
+ * - หน้าอัปเดตสถานะ (/release-board.html?t=…) ลิงก์ลงนามจากการ์ด — ใครมีลิงก์ในกลุ่มก็ไล่อัปเดตทีละหลายตู้ได้
+ * - บันทึกแพลนแล้วข้อมูลรถของ BL ที่ส่งไปแล้วเปลี่ยน = ส่งการ์ด BL นั้นใหม่เข้ากลุ่มเอง (releaseCardsResync)
+ * - push เข้ากลุ่มนับโควตาข้อความตามจำนวนสมาชิก — ส่งเฉพาะการ์ด (กดส่ง / ส่งใหม่เมื่อแก้ข้อมูล) ที่เหลือเป็น reply
+ */
+
+export const RELEASE_STEPS = ['รอแจกการ์ด', 'แจกการ์ดแล้ว', 'Fast แล้ว', 'ผล Fast ผ่านแล้ว', 'ตรวจปล่อยแล้ว', 'แจก ER แล้ว'];
+const NEXT_LABEL = ['แจกการ์ดแล้ว', 'Fast แล้ว', 'ผล Fast ผ่าน', 'ตรวจปล่อยแล้ว', 'แจก ER แล้ว', ''];
+const COLORS = ['#8A94A3', '#2F80ED', '#8E5BD6', '#E08A00', '#0F9D8A', '#06A64B'];
+const NAVY = '#0B2A52', AMBER = '#D4A044', GREEN = '#06C755';
+const MAP_KEY = 'releaseCardGroups', GROUPS_KEY = 'lineGroups';
+const BOARD_DAYS = 3;
+const MAX_BUBBLES = 12, MAX_JSON = 45000;
+const BOXES_PER_BUBBLE = 10;   // การ์ด 1 ใบ ≤ 30KB ของ LINE — ตู้ 8 ตู้ ≈ 11KB · BL ที่ตู้เยอะแบ่งเป็นหลายใบ (1/2, 2/2)
+
+type Step = typeof jobSteps.$inferSelect;
+type Item = typeof jobPlanItems.$inferSelect;
+type Box = { item: Item; step: Step | undefined; status: number };
+type BlJob = { bl: string; key: string; port: string; boxes: Box[]; complete: boolean; signature: string };
+
+const text = (v: unknown, max = 200) => String(v ?? '').trim().slice(0, max);
+const blKey = (bl: unknown) => String(bl ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+const hm = (iso: string) => new Date(iso).toLocaleTimeString('th-TH', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Bangkok' });
+const fmtPhone = (p: string) => (p.length === 10 ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p);
+
+// ---------------- สถานะ ----------------
+
+/** ขั้นปัจจุบันของตู้ (0–5) จาก job_steps */
+export function releaseStatus(s: Partial<Step> | undefined): number {
+  if (!s) return 0;
+  if (s.eirHandedAt) return 5;
+  if (s.releasedAt) return 4;
+  if (s.xrayStatus === 'passed') return 3;
+  if (s.xrayStatus && s.xrayStatus !== 'pending') return 2;   // scanned / waiting / hold
+  if (s.cardHandedAt || s.cardAckAt) return 1;
+  return 0;
+}
+
+/** ค่าที่ต้องเขียนลง job_steps ให้ขั้นเป็น target — ขั้นที่ผ่านมาแล้วเติมเวลาให้ ขั้นที่เกิน target ล้างออก */
+export function statusPatch(s: Partial<Step>, target: number, actor: string, at: string) {
+  const p: Partial<Step> = {};
+  if (target >= 1) { if (!s.cardHandedAt && !s.cardAckAt) { p.cardHandedAt = at; p.cardHandedBy = actor; } }
+  else { if (s.cardHandedAt) { p.cardHandedAt = ''; p.cardHandedBy = ''; } if (s.cardAckAt) p.cardAckAt = ''; }
+  if (target >= 3) { if (s.xrayStatus !== 'passed') { p.xrayStatus = 'passed'; p.xrayAt = at; p.xrayNote = ''; } }
+  else if (target === 2) { if (!s.xrayStatus || s.xrayStatus === 'pending' || s.xrayStatus === 'passed') { p.xrayStatus = 'scanned'; p.xrayAt = at; } }
+  else if (s.xrayStatus && s.xrayStatus !== 'pending') { p.xrayStatus = 'pending'; p.xrayAt = ''; p.xrayNote = ''; }
+  if (target >= 4) { if (!s.releasedAt) { p.releasedAt = at; p.releasedBy = actor; } }
+  else if (s.releasedAt) { p.releasedAt = ''; p.releasedBy = ''; }
+  if (target >= 5) { if (!s.eirHandedAt) { p.eirHandedAt = at; p.eirHandedBy = actor; } }
+  else if (s.eirHandedAt) { p.eirHandedAt = ''; p.eirHandedBy = ''; }
+  return p;
+}
+
+/** เปลี่ยนสถานะ 1 ตู้ — from ต้องตรงกับสถานะปัจจุบัน (ปุ่มจากการ์ดเก่าไม่ทำให้ถอยหลัง) */
+async function applyStatus(itemId: string, from: number, to: number, actor: { type: string; id: string; name: string }) {
+  if (!(to >= 0 && to <= 5)) return { ok: false as const, error: 'bad_status' };
+  const [s] = await db.select().from(jobSteps).where(eq(jobSteps.itemId, itemId)).limit(1);
+  if (!s) return { ok: false as const, error: 'not_found' };
+  const cur = releaseStatus(s);
+  if (cur !== from) return { ok: false as const, error: 'stale', step: s, current: cur };
+  const at = nowIso();
+  const patch = statusPatch(s, to, `${actor.type}:${actor.name}`.slice(0, 120), at);
+  if (Object.keys(patch).length) {
+    const done = await db.update(jobSteps).set({ ...patch, updatedAt: at, version: s.version + 1 })
+      .where(and(eq(jobSteps.itemId, itemId), eq(jobSteps.version, s.version))).returning({ itemId: jobSteps.itemId });
+    if (!done.length) return { ok: false as const, error: 'stale', step: s, current: cur };
+    await logEvents([{ itemId, inspectDate: s.inspectDate, username: String(s.username) }], actor.type, actor.id,
+      'RELEASE_STATUS', { from: RELEASE_STEPS[from], to: RELEASE_STEPS[to], by: actor.name });
+  }
+  return { ok: true as const, step: { ...s, ...patch } as Step, status: to, at };
+}
+
+// ---------------- กลุ่ม LINE ของชิปปิ้ง ----------------
+
+async function readOption<T>(key: string, fallback: T): Promise<T> {
+  const [row] = await db.select().from(appOptions).where(eq(appOptions.key, key)).limit(1);
+  try { return row ? JSON.parse(row.valueJson) as T : fallback; } catch { return fallback; }
+}
+async function writeOption(key: string, value: unknown) {
+  const valueJson = JSON.stringify(value), updatedAt = nowIso();
+  await db.insert(appOptions).values({ key, valueJson, updatedAt }).onConflictDoUpdate({ target: appOptions.key, set: { valueJson, updatedAt } });
+}
+type LineGroup = { id: string; type: string; name: string; active: boolean };
+const groupMap = () => readOption<Record<string, string>>(MAP_KEY, {});
+const knownGroups = () => readOption<LineGroup[]>(GROUPS_KEY, []);
+
+/** ผูก / ยกเลิกผูก กลุ่ม LINE กับชิปปิ้ง: { username, groupId ('' = ยกเลิก) } */
+export async function releaseGroupSet(body: ApiBody): Promise<ApiResult> {
+  const username = text(body.username, 60).toLowerCase(), groupId = text(body.groupId, 80);
+  if (!username) return { ok: false, error: 'bad_request' };
+  const [u] = await db.select({ username: users.username }).from(users)
+    .where(and(eq(users.username, username), eq(users.role, 'employee-shipping'))).limit(1);
+  if (!u) return { ok: false, error: 'unknown_shipper' };
+  if (groupId && !(await knownGroups()).some((g) => g.id === groupId)) return { ok: false, error: 'group_not_found' };
+  const map = await groupMap();
+  if (groupId) map[username] = groupId; else delete map[username];
+  await writeOption(MAP_KEY, map);
+  return { ok: true, username, groupId };
+}
+
+// ---------------- งานของวัน ----------------
+
+async function dayJobs(date: string, username: string) {
+  const { items, steps } = await loadBatch(date, username);
+  const byBl = new Map<string, BlJob>();
+  for (const item of items) {
+    const key = blKey(item.bl) || `#${item.id}`;
+    const job = byBl.get(key) || { bl: item.bl || '(ไม่มี BL)', key, port: item.port, boxes: [], complete: true, signature: '' };
+    const step = steps.get(item.id);
+    job.boxes.push({ item, step, status: releaseStatus(step) });
+    byBl.set(key, job);
+  }
+  const jobs = [...byBl.values()];
+  for (const j of jobs) {
+    j.complete = j.boxes.every((b) => text(b.item.driverName) && text(b.item.plate) && smsPhone(b.item.phone));
+    j.signature = crypto.createHash('sha1').update(JSON.stringify(j.boxes.map((b) =>
+      [b.item.containerNo, b.item.driverName, b.item.plate, smsPhone(b.item.phone)]))).digest('hex');
+  }
+  const cmp = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
+  jobs.sort((a, b) => cmp(a.port, b.port) || cmp(a.bl, b.bl));
+  return jobs;
+}
+
+async function shipperName(username: string) {
+  const [u] = await db.select({ name: users.name, code: users.shippingCode }).from(users).where(eq(users.username, username)).limit(1);
+  return u?.code || u?.name || username;
+}
+
+// ---------------- ลิงก์หน้าอัปเดตสถานะ (ลงนาม) ----------------
+
+const boardSecret = () => env.driverSessionSecret
+  || crypto.createHash('sha256').update('release-board:' + (process.env.DATABASE_URL || 'dev')).digest('hex');
+export function boardToken(date: string, username: string, now = Date.now()) {
+  const payload = Buffer.from(JSON.stringify({ d: date, u: username.toLowerCase(), e: now + BOARD_DAYS * 864e5 })).toString('base64url');
+  return `${payload}.${crypto.createHmac('sha256', boardSecret()).update(payload).digest('base64url')}`;
+}
+export function readBoardToken(t: unknown, now = Date.now()): { date: string; username: string } | null {
+  const [payload, sig] = String(t || '').split('.');
+  if (!payload || !sig) return null;
+  const want = crypto.createHmac('sha256', boardSecret()).update(payload).digest('base64url');
+  if (want.length !== sig.length || !crypto.timingSafeEqual(Buffer.from(want), Buffer.from(sig))) return null;
+  try {
+    const p = JSON.parse(Buffer.from(payload, 'base64url').toString()) as { d: string; u: string; e: number };
+    return validYmd(p.d) && p.u && p.e > now ? { date: p.d, username: p.u } : null;
+  } catch { return null; }
+}
+const boardUrl = (origin: string, date: string, username: string) =>
+  `${origin.replace(/\/+$/, '')}/release-board.html?t=${encodeURIComponent(boardToken(date, username))}`;
+
+// ---------------- Flex ----------------
+
+const pill = (s: number) => ({ type: 'box', layout: 'vertical', flex: 0, backgroundColor: COLORS[s], cornerRadius: '10px', paddingStart: '8px', paddingEnd: '8px', paddingTop: '2px', paddingBottom: '2px',
+  contents: [{ type: 'text', text: RELEASE_STEPS[s], color: '#FFFFFF', size: 'xxs', weight: 'bold' }] });
+
+function boxButtons(b: Box) {
+  const phone = smsPhone(b.item.phone);
+  const next = b.status < 5 ? {
+    type: 'button', style: 'primary', color: GREEN, height: 'sm', flex: 1,
+    action: { type: 'postback', label: `✔ ${NEXT_LABEL[b.status]}`.slice(0, 20), data: `rc=n&i=${b.item.id}&f=${b.status}&t=${b.status + 1}`,
+      displayText: `${b.item.containerNo || b.item.bl} → ${RELEASE_STEPS[b.status + 1]}` }
+  } : { type: 'button', style: 'secondary', height: 'sm', flex: 1, action: { type: 'postback', label: '✅ ครบแล้ว', data: `rc=x` } };
+  return {
+    type: 'box', layout: 'horizontal', spacing: 'sm', margin: 'sm',
+    contents: [
+      ...(phone ? [{ type: 'button', style: 'secondary', height: 'sm', flex: 1, action: { type: 'uri', label: `📞 ${fmtPhone(phone)}`.slice(0, 20), uri: `tel:${phone}` } }] : []),
+      next
+    ]
+  };
+}
+
+function boxRow(b: Box, first: boolean) {
+  return {
+    type: 'box', layout: 'vertical', paddingTop: 'md', paddingBottom: 'sm',
+    contents: [
+      ...(first ? [] : [{ type: 'separator', margin: 'none', color: '#EBEDF0' }]),
+      { type: 'box', layout: 'horizontal', margin: first ? 'none' : 'md', alignItems: 'center', contents: [
+        { type: 'text', text: b.item.containerNo || '(ไม่มีเลขตู้)', weight: 'bold', size: 'md', flex: 1, wrap: true }, pill(b.status)] },
+      { type: 'text', text: `🚚 ${b.item.plate || '-'} • ${b.item.driverName || '-'}`, size: 'xs', color: '#555555', wrap: true, margin: 'xs' },
+      boxButtons(b)
+    ]
+  };
+}
+
+function blBubbles(j: BlJob, ship: string, note = '') {
+  const parts: Box[][] = [];
+  for (let i = 0; i < j.boxes.length; i += BOXES_PER_BUBBLE) parts.push(j.boxes.slice(i, i + BOXES_PER_BUBBLE));
+  return parts.map((boxes, i) => blBubble(j, ship, note, boxes, parts.length > 1 ? ` (${i + 1}/${parts.length})` : ''));
+}
+
+function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: string) {
+  const er = j.boxes.filter((b) => b.status === 5).length;
+  return {
+    type: 'bubble', size: 'mega',
+    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
+      { type: 'text', text: [note, `ท่า ${j.port || '-'} • ${ship}`].filter(Boolean).join(' • '), color: AMBER, size: 'xs', weight: 'bold', wrap: true },
+      { type: 'text', text: j.bl + part, color: '#FFFFFF', weight: 'bold', size: j.bl.length > 18 ? 'md' : 'lg', wrap: true, margin: 'xs' },
+      { type: 'text', text: `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
+    ] },
+    body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => boxRow(b, i === 0)) }
+  };
+}
+
+function summaryBubble(date: string, username: string, ship: string, jobs: BlJob[], origin: string) {
+  const all = jobs.flatMap((j) => j.boxes);
+  const c = [0, 0, 0, 0, 0, 0];
+  all.forEach((b) => { c[b.status]++; });
+  const max = Math.max(1, ...c);
+  return {
+    type: 'bubble', size: 'mega',
+    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
+      { type: 'text', text: `SHIPME • งานปล่อยตู้ ${thShortDate(date)} • ${ship}`, color: AMBER, size: 'xs', weight: 'bold', wrap: true },
+      { type: 'text', text: `${all.length} ตู้ • ${jobs.length} BL`, color: '#FFFFFF', weight: 'bold', size: 'xl', margin: 'xs' },
+      { type: 'text', text: `แจก ER แล้ว ${c[5]}/${all.length} ตู้ • เลื่อนขวาดูราย BL →`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
+    ] },
+    body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: RELEASE_STEPS.map((label, k) => ({
+      type: 'box', layout: 'horizontal', alignItems: 'center', spacing: 'sm', contents: [
+        { type: 'text', text: label, size: 'xs', flex: 4, color: '#333333' },
+        { type: 'box', layout: 'vertical', flex: 5, height: '8px', backgroundColor: '#ECEFF3', cornerRadius: '4px', contents: c[k] ? [
+          { type: 'box', layout: 'vertical', width: `${Math.max(4, Math.round(c[k] / max * 100))}%`, height: '8px', backgroundColor: COLORS[k], cornerRadius: '4px', contents: [] }] : [] },
+        { type: 'text', text: String(c[k]), size: 'xs', flex: 1, align: 'end', weight: 'bold' }
+      ] })) },
+    footer: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [
+      { type: 'button', style: 'primary', color: GREEN, height: 'sm', action: { type: 'uri', label: '📋 เปิดหน้าอัปเดตสถานะ', uri: boardUrl(origin, date, username) } },
+      { type: 'button', style: 'secondary', height: 'sm', action: { type: 'postback', label: '🔄 ขอสรุปล่าสุด', data: `rc=sum&d=${date}&u=${username}`, displayText: 'ขอสรุปสถานะล่าสุด' } }
+    ] }
+  };
+}
+
+/** แบ่งการ์ดเป็นข้อความ (carousel ละ ≤ 12 ใบ และ ≤ 45KB) — ส่งได้ ≤ 5 ข้อความต่อครั้ง */
+export function carousels(bubbles: object[], altText: string) {
+  const out: object[][] = [];
+  let cur: object[] = [], size = 0;
+  for (const b of bubbles) {
+    const n = JSON.stringify(b).length;
+    if (cur.length && (cur.length >= MAX_BUBBLES || size + n > MAX_JSON)) { out.push(cur); cur = []; size = 0; }
+    cur.push(b); size += n;
+  }
+  if (cur.length) out.push(cur);
+  return out.slice(0, 5).map((list, i) => ({
+    type: 'flex', altText: (out.length > 1 ? `${altText} (${i + 1}/${out.length})` : altText).slice(0, 400),
+    contents: { type: 'carousel', contents: list }
+  }));
+}
+
+function miniBubble(b: Box, bl: string, by: string, at: string) {
+  return {
+    type: 'bubble', size: 'kilo',
+    body: { type: 'box', layout: 'vertical', spacing: 'xs', contents: [
+      { type: 'box', layout: 'horizontal', contents: [pill(b.status)] },
+      { type: 'text', text: b.item.containerNo || bl, weight: 'bold', size: 'md', wrap: true, margin: 'sm' },
+      { type: 'text', text: `🚚 ${b.item.plate || '-'} • ${b.item.driverName || '-'}`, size: 'xs', color: '#555555', wrap: true },
+      { type: 'text', text: `BL ${bl} • กดโดย ${by} ${hm(at)}`, size: 'xxs', color: '#888888', wrap: true },
+      boxButtons(b)
+    ] }
+  };
+}
+
+// ---------------- ส่งการ์ด (ผู้จัดการกดที่แพลนงาน) ----------------
+
+/** หน้าต่างส่งการ์ด: ชิปปิ้งในแพลนของวัน + กลุ่มที่ผูก + BL ครบ/ไม่ครบ/ส่งแล้ว */
+export async function releaseCardsInfo(body: ApiBody): Promise<ApiResult> {
+  const date = text(body.date, 10);
+  if (!validYmd(date)) return { ok: false, error: 'bad_date' };
+  const owners = await db.selectDistinct({ username: jobPlanItems.username }).from(jobPlanItems).where(eq(jobPlanItems.inspectDate, date));
+  const [map, groups, sent] = await Promise.all([groupMap(), knownGroups(),
+    db.select().from(releaseCards).where(eq(releaseCards.inspectDate, date))]);
+  const shippers = [];
+  for (const o of owners.filter((x) => x.username)) {
+    const username = String(o.username).toLowerCase();
+    const jobs = await dayJobs(date, username);
+    const mine = sent.filter((r) => String(r.username).toLowerCase() === username);
+    shippers.push({
+      username, name: await shipperName(username), groupId: map[username] || '',
+      boxes: jobs.reduce((n, j) => n + j.boxes.length, 0), bls: jobs.length,
+      ready: jobs.filter((j) => j.complete && !mine.some((r) => r.blKey === j.key)).map((j) => j.bl),
+      incomplete: jobs.filter((j) => !j.complete).map((j) => ({ bl: j.bl, missing: j.boxes.filter((b) => !(text(b.item.driverName) && text(b.item.plate) && smsPhone(b.item.phone))).length })),
+      sent: mine.filter((r) => r.state !== 'failed').map((r) => r.bl), failed: mine.filter((r) => r.state === 'failed').map((r) => r.bl)
+    });
+  }
+  return { ok: true, date, mode: lineMode(), shippers, groups: groups.filter((g) => g.active).map((g) => ({ id: g.id, name: g.name || `กลุ่ม ${g.id.slice(-6)}` })) };
+}
+
+async function pushJobs(date: string, username: string, jobs: BlJob[], allJobs: BlJob[], origin: string, actor: string, note = '') {
+  const groupId = (await groupMap())[username];
+  if (!groupId) return { state: 'no_group' as const };
+  const ship = await shipperName(username);
+  const bubbles = [...(note ? [] : [summaryBubble(date, username, ship, allJobs, origin)]), ...jobs.flatMap((j) => blBubbles(j, ship, note))];
+  const alt = `${note || 'งานปล่อยตู้'} ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`;
+  const res = await pushToDriver({ lineUserId: groupId, driverId: '', kind: 'RELEASE_CARD', ref: `rc:${date}:${username}:${jobs.map((j) => j.signature).join(',')}:${nowIso()}`,
+    messages: carousels(bubbles, alt) });
+  const at = nowIso();
+  for (const j of jobs) {
+    const row = { bl: j.bl, groupId, signature: j.signature, sentAt: at, sentBy: actor, state: res.state === 'duplicate' ? 'sent' : res.state };
+    await db.insert(releaseCards).values({ id: id('rc_'), inspectDate: date, username, blKey: j.key, ...row })
+      .onConflictDoUpdate({ target: [releaseCards.inspectDate, releaseCards.username, releaseCards.blKey], set: row });
+  }
+  return res;
+}
+
+/** ส่งการ์ดเข้ากลุ่ม: { date, usernames?: [] } — ส่งเฉพาะ BL ข้อมูลครบที่ยังไม่เคยส่ง (resend: true = ส่ง BL ที่ครบทั้งหมดอีกครั้ง) */
+export async function releaseCardsSend(body: ApiBody, user: { username: string }): Promise<ApiResult> {
+  const date = text(body.date, 10);
+  if (!validYmd(date)) return { ok: false, error: 'bad_date' };
+  const origin = String(body._origin || '');
+  const want = Array.isArray(body.usernames) ? body.usernames.map((u: unknown) => text(u, 60).toLowerCase()).filter(Boolean) : [];
+  const info = await releaseCardsInfo({ date });
+  if (!info.ok) return info;
+  const results = [];
+  for (const s of (info.shippers as any[]).filter((x) => !want.length || want.includes(x.username))) {
+    if (!s.groupId) { results.push({ username: s.username, name: s.name, state: 'no_group', count: 0 }); continue; }
+    const jobs = await dayJobs(date, s.username);
+    const sentKeys = new Set((await db.select({ k: releaseCards.blKey, st: releaseCards.state }).from(releaseCards)
+      .where(and(eq(releaseCards.inspectDate, date), eq(releaseCards.username, s.username)))).filter((r) => r.st !== 'failed').map((r) => r.k));
+    const pick = jobs.filter((j) => j.complete && (body.resend === true || !sentKeys.has(j.key)));
+    if (!pick.length) { results.push({ username: s.username, name: s.name, state: 'nothing', count: 0 }); continue; }
+    const res = await pushJobs(date, s.username, pick, jobs, origin, user.username);
+    results.push({ username: s.username, name: s.name, state: res.state, error: (res as any).error || '', count: pick.length });
+  }
+  return { ok: true, date, mode: lineMode(), results };
+}
+
+/** บันทึกแพลนแล้ว: BL ที่ส่งการ์ดไปแล้วแต่ข้อมูลรถ/เบอร์/เลขตู้เปลี่ยน → ส่งการ์ด BL นั้นใหม่ (ป้าย "แก้ไขข้อมูลรถ") */
+export async function releaseCardsResync(date: string, origin: string, actor: string) {
+  const sent = await db.select().from(releaseCards).where(eq(releaseCards.inspectDate, date));
+  const byUser = new Map<string, typeof sent>();
+  for (const r of sent) if (r.state !== 'failed') byUser.set(String(r.username).toLowerCase(), [...(byUser.get(String(r.username).toLowerCase()) || []), r]);
+  let count = 0;
+  for (const [username, rows] of byUser) {
+    const jobs = await dayJobs(date, username);
+    const changed = jobs.filter((j) => j.complete && rows.some((r) => r.blKey === j.key && r.signature !== j.signature));
+    if (!changed.length) continue;
+    const res = await pushJobs(date, username, changed, jobs, origin, actor, '✏️ แก้ไขข้อมูลรถ');
+    if (res.state !== 'no_group') count += changed.length;
+  }
+  return { resent: count };
+}
+
+// ---------------- ปุ่มในกลุ่ม (webhook postback) ----------------
+
+async function actorName(ev: any) {
+  const uid = String(ev?.source?.userId || '');
+  if (!uid) return 'สมาชิกกลุ่ม';
+  const [u] = await db.select({ name: users.name }).from(users).where(eq(users.lineUserId, uid)).limit(1);
+  if (u?.name) return u.name;
+  const gid = String(ev?.source?.groupId || '');
+  if (gid && lineMode() === 'live') {
+    const res = await fetch(`https://api.line.me/v2/bot/group/${encodeURIComponent(gid)}/member/${encodeURIComponent(uid)}`, {
+      headers: { authorization: `Bearer ${env.lineAccessToken}` }, signal: AbortSignal.timeout(5000)
+    }).catch(() => null);
+    const p = res?.ok ? await res.json().catch(() => null) as { displayName?: string } | null : null;
+    if (p?.displayName) return p.displayName.slice(0, 60);
+  }
+  return 'สมาชิกกลุ่ม';
+}
+
+/** กดจากกลุ่มที่ผูกกับชิปปิ้งเจ้าของงาน หรือแชท 1:1 ของชิปปิ้งเจ้าของงาน / ผู้จัดการ / ADMIN ที่ผูก LINE แล้ว */
+async function allowed(ev: any, username: string) {
+  const src = ev?.source || {};
+  const gid = String(src.groupId || src.roomId || '');
+  if (gid) return (await groupMap())[username.toLowerCase()] === gid;
+  const [u] = await db.select({ username: users.username, role: users.role }).from(users)
+    .where(and(eq(users.lineUserId, String(src.userId || '')), eq(users.active, true))).limit(1);
+  return !!u && (String(u.username).toLowerCase() === username.toLowerCase() || u.role === 'admin' || u.role === 'manager');
+}
+
+export async function handleReleasePostback(ev: any, origin: string) {
+  const p = new URLSearchParams(String(ev?.postback?.data || ''));
+  const rc = p.get('rc');
+  if (!rc) return false;
+  const replyToken = String(ev?.replyToken || '');
+  const say = (msg: string) => replyLine(replyToken, [{ type: 'text', text: msg }]);
+  if (rc === 'x') return true;
+  if (rc === 'sum') {
+    const date = text(p.get('d'), 10), username = text(p.get('u'), 60).toLowerCase();
+    if (!validYmd(date) || !(await allowed(ev, username))) { await say('การ์ดนี้ไม่ใช่ของกลุ่มนี้'); return true; }
+    const jobs = await dayJobs(date, username);
+    const ship = await shipperName(username);
+    await replyLine(replyToken, carousels([summaryBubble(date, username, ship, jobs, origin), ...jobs.flatMap((j) => blBubbles(j, ship))],
+      `สรุปล่าสุด ${thShortDate(date)} • ${ship}`));
+    return true;
+  }
+  if (rc !== 'n') return true;
+  const itemId = text(p.get('i'), 60), from = Number(p.get('f')), to = Number(p.get('t'));
+  const [item] = await db.select().from(jobPlanItems).where(eq(jobPlanItems.id, itemId)).limit(1);
+  const [step] = item ? await db.select().from(jobSteps).where(eq(jobSteps.itemId, itemId)).limit(1) : [];
+  if (!item || !step || !(await allowed(ev, String(step.username)))) { await say('ไม่พบตู้นี้ในงานของกลุ่มนี้ (อาจถูกเอาออกจากแพลนแล้ว)'); return true; }
+  const name = await actorName(ev);
+  const res = await applyStatus(itemId, from, to, { type: 'line', id: String(ev?.source?.userId || ''), name });
+  const cn = item.containerNo || item.bl;
+  if (!res.ok) {
+    if (res.error === 'stale') {
+      const box = { item, step: res.step, status: res.current! };
+      await replyLine(replyToken, [{ type: 'text', text: `${cn} เป็น "${RELEASE_STEPS[res.current!]}" อยู่แล้ว — ปุ่มนี้มาจากการ์ดเก่า ใช้ปุ่มด้านล่างแทน` },
+        { type: 'flex', altText: `${cn} • ${RELEASE_STEPS[res.current!]}`, contents: miniBubble(box, item.bl, '-', res.step!.updatedAt) }]);
+    } else await say('เปลี่ยนสถานะไม่สำเร็จ ลองใหม่อีกครั้ง');
+    return true;
+  }
+  const box = { item, step: res.step, status: res.status };
+  await replyLine(replyToken, [{ type: 'flex', altText: `${cn} → ${RELEASE_STEPS[res.status]} (${name})`, contents: miniBubble(box, item.bl, name, res.at) }]);
+  return true;
+}
+
+// ---------------- หน้าอัปเดตสถานะ (ลิงก์ลงนาม — ไม่ต้องล็อกอิน) ----------------
+
+export async function releaseBoard(body: ApiBody): Promise<ApiResult> {
+  const t = readBoardToken(body.t);
+  if (!t) return { ok: false, error: 'link_expired' };
+  const jobs = await dayJobs(t.date, t.username);
+  return {
+    ok: true, date: t.date, dateTh: thShortDate(t.date), shipper: await shipperName(t.username), steps: RELEASE_STEPS, colors: COLORS, next: NEXT_LABEL,
+    jobs: jobs.map((j) => ({ bl: j.bl, port: j.port, boxes: j.boxes.map((b) => ({
+      id: b.item.id, containerNo: b.item.containerNo, driverName: b.item.driverName, plate: b.item.plate,
+      phone: smsPhone(b.item.phone), status: b.status, updatedAt: b.step?.updatedAt || ''
+    })) }))
+  };
+}
+
+export async function releaseBoardSet(body: ApiBody): Promise<ApiResult> {
+  const t = readBoardToken(body.t);
+  if (!t) return { ok: false, error: 'link_expired' };
+  const itemId = text(body.itemId, 60);
+  const [step] = await db.select({ username: jobSteps.username, inspectDate: jobSteps.inspectDate }).from(jobSteps).where(eq(jobSteps.itemId, itemId)).limit(1);
+  if (!step || step.inspectDate !== t.date || String(step.username).toLowerCase() !== t.username) return { ok: false, error: 'forbidden' };
+  const name = text(body.name, 60) || 'หน้าอัปเดตสถานะ';
+  const res = await applyStatus(itemId, Number(body.from), Number(body.to), { type: 'board', id: '', name });
+  if (!res.ok) return res.error === 'stale' ? { ok: false, error: 'stale', current: res.current } : { ok: false, error: res.error };
+  return { ok: true, status: res.status, updatedAt: res.at };
+}
