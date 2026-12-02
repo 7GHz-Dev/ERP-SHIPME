@@ -14,12 +14,14 @@ import { id, nowIso, validYmd } from './utils';
  *
  * - แยกกลุ่มรายชิปปิ้ง: ผูกกลุ่ม LINE กับชิปปิ้งที่ แพลนงาน → "ส่งการ์ดเข้ากลุ่ม LINE" (app_options.releaseCardGroups)
  * - ผู้จัดการกดส่ง (หลัง Confirm): ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้ และยังไม่เคยส่ง — BL ละครั้งเดียว
- *   1 ข้อความ = การ์ดงานของวัน (แยกตามท่า) + การ์ดราย BL (ทุกตู้: เลขตู้ · ทะเบียน · คนขับ · ปุ่มโทร · ปุ่มเปลี่ยนสถานะ)
+ *   1 ข้อความ = การ์ดสรุปสถานะงานของวัน + การ์ดราย BL (ทุกตู้: เลขตู้ · ทะเบียน · คนขับ · ปุ่มโทร · ปุ่มสถานะ ▾)
  * - สถานะ 6 ขั้นเก็บใน job_steps เดิมของระบบประสานคนขับ (หน้า /staff เห็นตรงกัน):
  *     รอแจกการ์ด → แจกการ์ดแล้ว (card_handed_at) → Fast แล้ว (xray_status scanned) → ผล Fast ผ่านแล้ว (passed)
  *     → ตรวจปล่อยแล้ว (released_at) → แจก ER แล้ว (eir_handed_at)
- * - เปลี่ยนสถานะ: ปุ่มในการ์ดเปิดหน้าอัปเดตสถานะ (/release-board.html?t=…&i=…) ที่ตู้นั้น เลือกจาก dropdown — ไม่มีข้อความเพิ่มในกลุ่ม
- *   การ์ดไม่แสดงสถานะ (ส่งครั้งเดียว จะเก่า) · ข้อมูลรถที่แก้ภายหลังเห็นล่าสุดในหน้าอัปเดตสถานะ · ลิงก์ลงนาม ทุกคนในกลุ่มใช้ได้
+ * - เปลี่ยนสถานะที่การ์ดได้เลย (ผู้ใช้กำหนด 2 ธ.ค. 69): กด "📝 สถานะ ▾" ของตู้ → บอทตอบข้อความสั้น 1 บรรทัด + ปุ่มเลือกสถานะ 6 ปุ่ม
+ *   ด้านล่างแชท (quick reply ≈ dropdown) → เลือกแล้วบันทึกทันที ขึ้นในกลุ่มว่า "<ตู้> → <สถานะ>" (บอทไม่ตอบซ้ำ)
+ *   แถวตู้ในการ์ดไม่แสดงสถานะ (ส่งครั้งเดียว จะเก่า) · ดูสถานะล่าสุดได้จากปุ่ม "ขอสรุปล่าสุด" ในการ์ดแรก
+ * - หน้าอัปเดตสถานะ (/release-board.html?t=…) ลิงก์ลงนามจากการ์ดแรก — ไล่อัปเดตทีละหลายตู้ / ค้นหา / กรองสถานะ
  * - การ์ดรุ่นแรก (ปุ่ม postback ในแชท) ยังกดได้ — handleReleasePostback ตอบในกลุ่มแบบเดิม
  * - push เข้ากลุ่มนับโควตาข้อความตามจำนวนสมาชิก — ส่งการ์ดครั้งเดียวต่อ BL
  */
@@ -190,7 +192,7 @@ function boxButtons(b: Box) {
   };
 }
 
-/** แถวตู้ในการ์ดที่ส่งเข้ากลุ่ม — ไม่มีป้ายสถานะ (ส่งครั้งเดียว) · ปุ่มโทร + ปุ่มเปลี่ยนสถานะ (เปิดหน้าอัปเดตที่ตู้นั้น) */
+/** แถวตู้ในการ์ดที่ส่งเข้ากลุ่ม — ไม่มีป้ายสถานะ (ส่งครั้งเดียว) · ปุ่มโทร + ปุ่มสถานะ ▾ (เลือกสถานะในแชท) */
 function cardRow(b: Box, first: boolean, link: Link) {
   const phone = smsPhone(b.item.phone);
   return {
@@ -201,7 +203,7 @@ function cardRow(b: Box, first: boolean, link: Link) {
       { type: 'text', text: `🚚 ${b.item.plate || '-'} • ${b.item.driverName || '-'}`, size: 'xs', color: '#555555', wrap: true, margin: 'xs' },
       { type: 'box', layout: 'horizontal', spacing: 'sm', margin: 'sm', contents: [
         ...(phone ? [{ type: 'button', style: 'secondary', height: 'sm', flex: 1, action: { type: 'uri', label: `📞 ${fmtPhone(phone)}`.slice(0, 20), uri: `tel:${phone}` } }] : []),
-        { type: 'button', style: 'primary', color: NAVY, height: 'sm', flex: 1, action: { type: 'uri', label: '📝 เปลี่ยนสถานะ', uri: link(b.item.id) } }
+        { type: 'button', style: 'primary', color: NAVY, height: 'sm', flex: 1, action: { type: 'postback', label: '📝 สถานะ ▾', data: `rc=p&i=${b.item.id}` } }
       ] }
     ]
   };
@@ -237,31 +239,6 @@ function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: stri
       { type: 'text', text: link ? `${j.boxes.length} ตู้` : `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
     ] },
     body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => (link ? cardRow(b, i === 0, link) : boxRow(b, i === 0))) }
-  };
-}
-
-/** การ์ดใบแรกที่ส่งเข้ากลุ่ม — งานของวันแยกตามท่า + ปุ่มเปิดหน้าอัปเดตสถานะ (ไม่มีตัวเลขสถานะ เพราะส่งครั้งเดียว) */
-function introBubble(date: string, ship: string, jobs: BlJob[], link: Link) {
-  const all = jobs.flatMap((j) => j.boxes);
-  const ports = new Map<string, { bl: number; box: number }>();
-  for (const j of jobs) { const p = ports.get(j.port || '-') || { bl: 0, box: 0 }; p.bl++; p.box += j.boxes.length; ports.set(j.port || '-', p); }
-  return {
-    type: 'bubble', size: 'mega',
-    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
-      { type: 'text', text: `SHIPME • งานปล่อยตู้ ${thShortDate(date)} • ${ship}`, color: AMBER, size: 'xs', weight: 'bold', wrap: true },
-      { type: 'text', text: `${all.length} ตู้ • ${jobs.length} BL`, color: '#FFFFFF', weight: 'bold', size: 'xl', margin: 'xs' },
-      { type: 'text', text: 'เลื่อนขวาดูราย BL →', color: '#FFFFFF', size: 'xs', margin: 'xs' }
-    ] },
-    body: { type: 'box', layout: 'vertical', spacing: 'sm', contents: [
-      ...[...ports].map(([port, p]) => ({ type: 'box', layout: 'horizontal', contents: [
-        { type: 'text', text: `ท่า ${port}`, size: 'sm', weight: 'bold', flex: 3 },
-        { type: 'text', text: `${p.box} ตู้ • ${p.bl} BL`, size: 'sm', color: '#555555', flex: 4, align: 'end' }] })),
-      { type: 'separator', margin: 'md' },
-      { type: 'text', text: 'กด 📝 เปลี่ยนสถานะ ที่ตู้ แล้วเลือกสถานะ — ไม่มีข้อความเพิ่มในกลุ่ม • ข้อมูลรถล่าสุดดูได้ในหน้าอัปเดตสถานะ', size: 'xs', color: '#666666', wrap: true, margin: 'md' }
-    ] },
-    footer: { type: 'box', layout: 'vertical', contents: [
-      { type: 'button', style: 'primary', color: GREEN, height: 'sm', action: { type: 'uri', label: '📋 อัปเดตสถานะทุกตู้', uri: link() } }
-    ] }
   };
 }
 
@@ -350,7 +327,7 @@ async function pushJobs(date: string, username: string, jobs: BlJob[], allJobs: 
   if (!groupId) return { state: 'no_group' as const };
   const ship = await shipperName(username);
   const link: Link = (itemId) => boardUrl(origin, date, username, itemId);
-  const bubbles = [...(note ? [] : [introBubble(date, ship, allJobs, link)]), ...jobs.flatMap((j) => blBubbles(j, ship, note, link))];
+  const bubbles = [...(note ? [] : [summaryBubble(date, username, ship, allJobs, origin)]), ...jobs.flatMap((j) => blBubbles(j, ship, note, link))];
   const alt = `${note || 'งานปล่อยตู้'} ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`;
   const res = await pushToDriver({ lineUserId: groupId, driverId: '', kind: 'RELEASE_CARD', ref: `rc:${date}:${username}:${jobs.map((j) => j.signature).join(',')}:${nowIso()}`,
     messages: carousels(bubbles, alt) });
@@ -413,6 +390,39 @@ async function allowed(ev: any, username: string) {
   return !!u && (String(u.username).toLowerCase() === username.toLowerCase() || u.role === 'admin' || u.role === 'manager');
 }
 
+/**
+ * เปลี่ยนสถานะในแชท: rc=p (กด "📝 สถานะ ▾") → ตอบ 1 บรรทัด + quick reply 6 สถานะ
+ * rc=s (เลือกสถานะ) → บันทึกเงียบ ๆ — ข้อความ "<ตู้> → <สถานะ>" ของคนกดขึ้นในกลุ่มแทนการยืนยัน
+ *   สถานะเปลี่ยนไปก่อนแล้ว (มีคนกดก่อน) = ตอบสถานะปัจจุบัน + ให้เลือกใหม่
+ */
+async function statusPick(ev: any, p: URLSearchParams, rc: string, replyToken: string) {
+  const itemId = text(p.get('i'), 60);
+  const [item] = await db.select().from(jobPlanItems).where(eq(jobPlanItems.id, itemId)).limit(1);
+  const [step] = item ? await db.select().from(jobSteps).where(eq(jobSteps.itemId, itemId)).limit(1) : [];
+  if (!item || !step || !(await allowed(ev, String(step.username)))) {
+    await replyLine(replyToken, [{ type: 'text', text: 'ไม่พบตู้นี้ในงานของกลุ่มนี้ (อาจถูกเอาออกจากแพลนแล้ว)' }]);
+    return true;
+  }
+  const cn = item.containerNo || item.bl;
+  const picker = (cur: number, head: string) => ({
+    type: 'text', text: `${head}${cn} • ${item.plate || '-'}\nสถานะตอนนี้: ${RELEASE_STEPS[cur]}\nเลือกสถานะใหม่ด้านล่าง ⬇`,
+    quickReply: { items: RELEASE_STEPS.map((label, k) => ({ type: 'action', action: {
+      type: 'postback', label: (k === cur ? `✓ ${label}` : label).slice(0, 20), data: `rc=s&i=${itemId}&f=${cur}&t=${k}`, displayText: `${cn} → ${label}`
+    } })) }
+  });
+  const cur = releaseStatus(step);
+  if (rc === 'p') { await replyLine(replyToken, [picker(cur, '📝 ')]); return true; }
+  const from = Number(p.get('f')), to = Number(p.get('t'));
+  if (to === cur) return true;                               // เลือกสถานะเดิม = ไม่ต้องทำอะไร
+  const name = await actorName(ev);
+  const res = await applyStatus(itemId, from, to, { type: 'line', id: String(ev?.source?.userId || ''), name });
+  if (!res.ok) {
+    if (res.error === 'stale') await replyLine(replyToken, [picker(res.current!, '⚠️ มีคนเปลี่ยนสถานะไปก่อนแล้ว\n')]);
+    else await replyLine(replyToken, [{ type: 'text', text: 'เปลี่ยนสถานะไม่สำเร็จ ลองใหม่อีกครั้ง' }]);
+  }
+  return true;
+}
+
 export async function handleReleasePostback(ev: any, origin: string) {
   const p = new URLSearchParams(String(ev?.postback?.data || ''));
   const rc = p.get('rc');
@@ -425,10 +435,11 @@ export async function handleReleasePostback(ev: any, origin: string) {
     if (!validYmd(date) || !(await allowed(ev, username))) { await say('การ์ดนี้ไม่ใช่ของกลุ่มนี้'); return true; }
     const jobs = await dayJobs(date, username);
     const ship = await shipperName(username);
-    await replyLine(replyToken, carousels([summaryBubble(date, username, ship, jobs, origin), ...jobs.flatMap((j) => blBubbles(j, ship))],
-      `สรุปล่าสุด ${thShortDate(date)} • ${ship}`));
+    // ตอบเฉพาะการ์ดสรุป (ไม่ส่งการ์ดราย BL ซ้ำ — ไม่ให้กลุ่มรก)
+    await replyLine(replyToken, [{ type: 'flex', altText: `สรุปล่าสุด ${thShortDate(date)} • ${ship}`, contents: summaryBubble(date, username, ship, jobs, origin) }]);
     return true;
   }
+  if (rc === 'p' || rc === 's') return statusPick(ev, p, rc, replyToken);
   if (rc !== 'n') return true;
   const itemId = text(p.get('i'), 60), from = Number(p.get('f')), to = Number(p.get('t'));
   const [item] = await db.select().from(jobPlanItems).where(eq(jobPlanItems.id, itemId)).limit(1);
