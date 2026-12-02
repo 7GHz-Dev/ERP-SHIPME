@@ -283,6 +283,21 @@ function plReschedHtml(){
     }).join('')+'</ul></details>';
 }
 
+/**
+ * วันที่ยังไม่มีแพลน (ยังไม่เคยบันทึก หรือกดลบแพลนแล้ว) — รายการในตารางคืองานที่ส่งมารอจัดแพลน ไม่ใช่แพลน
+ * ลบแพลนไม่ได้ลบงานที่ ERP KOLA ส่งมา งานจึงยังขึ้นให้จัดใหม่ได้
+ */
+function plNoPlanHtml(){
+  if(!plan.data || plan.data.plan || !plan.rows.length) return '';
+  var kola=plan.date>='2026-12-01';
+  return '<div class="pl-noplan"><b>ยังไม่มีแพลนของวันที่ '+esc(plDmy(plan.date))+'</b> — รายการด้านล่างคือ'+
+    (kola ? 'งานที่ <b>ERP KOLA</b> ส่งมา' : 'งานจากตาราง MAESOT FREEZONE / TRANSIT')+
+    ' (<b>'+plGroups().length+'</b> BL · <b>'+plan.rows.length+'</b> ตู้) รอจัดแพลน ชิปปิ้งยังไม่เห็นงาน'+
+    '<div class="pl-noplan-how">จัดแล้วกด <b>บันทึกร่าง</b> หรือ <b>Confirm Plan</b> • ไม่ได้ทำวันนี้: กด 📅 ที่แถว BL เพื่อเลื่อนวัน'+
+    (kola ? ' • ไม่ทำแล้ว: ลบงานที่ <a href="#" data-act="gotr">📥 รับ Transport Request</a>' : '')+
+    ' • ลบแพลนไม่ได้ลบงานที่ส่งมา งานจึงยังขึ้นอยู่ที่นี่</div></div>';
+}
+
 function plAddDays(ymd, n){
   var d=new Date(ymd+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10);
 }
@@ -369,7 +384,7 @@ function plSummaryHtml(){
 
 function plStatusHtml(){
   var p=plan.data && plan.data.plan;
-  if(!p) return '<span class="pill pending">ยังไม่มีแพลน</span> <span class="muted">งานจากตาราง '+((plan.data&&plan.data.jobs)||[]).length+' ตู้</span>';
+  if(!p) return '<span class="pill pending">ยังไม่มีแพลน</span> <span class="muted">งานรอจัดแพลน '+((plan.data&&plan.data.jobs)||[]).length+' ตู้ — ชิปปิ้งยังไม่เห็นงาน</span>';
   if(p.status==='confirmed'){
     return '<span class="pill approved">Confirm แล้ว</span> <span class="muted">ครั้งที่ '+p.confirmCount+' • '+esc(plDT(p.confirmedAt))+' โดย '+esc(p.confirmedBy)+' — ชิปปิ้งเห็นงานแล้ว</span>';
   }
@@ -405,6 +420,7 @@ function plRender(){
   }
 
   html+=plReschedHtml();
+  html+=plNoPlanHtml();
   html+='<div id="pl-summary-wrap">'+plSummaryHtml()+'</div>';
   if(plGroups().some(function(g){ return g.key.charAt(0)!=='#'; })){
     html+='<div class="pl-grp-acts"><span class="muted">BL ละแถว กด ▸ เพื่อดูรายตู้ (เลขตู้ · คนขับ · ทะเบียน · เบอร์)</span>'+
@@ -527,6 +543,13 @@ function plOnClick(e){
     plRender(); return;
   }
   if(act==='resched') return plReschedDialog(b.getAttribute('data-g'));
+  if(act==='gotr'){
+    e.preventDefault();
+    if(typeof planSub!=='function') return;
+    planSub('tr');   // เปิดงานที่นำเข้าแล้วของวันเดียวกับแพลน ให้ลบได้เลย
+    var day=$('tr-day'); if(day){ day.value=plan.date; if(typeof trLoadDay==='function') trLoadDay(); }
+    return;
+  }
   if(act==='delgrp'){
     var gk=b.getAttribute('data-g'), grp=plGroups().filter(function(g){ return g.key===gk; })[0];
     if(!grp || !confirm('ลบ BL '+plan.rows[grp.idx[0]].bl+' ('+grp.idx.length+' ตู้) ออกจากแพลน?')) return;
