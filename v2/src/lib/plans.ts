@@ -167,7 +167,7 @@ export async function planLoad(body: ApiBody): Promise<ApiResult> {
     : [];
   // แพลนช่วงใกล้ ๆ — แถบลัดด้านบนให้กดสลับวันได้เร็ว
   const recent = await db.select({
-    date: jobPlans.inspectDate, status: jobPlans.status,
+    date: jobPlans.inspectDate, status: jobPlans.status, confirmCount: jobPlans.confirmCount, confirmedAt: jobPlans.confirmedAt,
     items: sql<number>`(select count(*)::int from ${jobPlanItems} where ${jobPlanItems.inspectDate} = ${jobPlans.inspectDate})`
   }).from(jobPlans)
     .where(and(gte(jobPlans.inspectDate, shiftDate(date, -10)), lte(jobPlans.inspectDate, shiftDate(date, 20))))

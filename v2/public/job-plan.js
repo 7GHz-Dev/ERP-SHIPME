@@ -382,22 +382,39 @@ function plSummaryHtml(){
   return '<div class="pl-summary"><span class="muted">ทั้งหมด <b>'+plGroups().length+'</b> BL · <b>'+plan.rows.length+'</b> ตู้ •</span> '+chips.join(' ')+'</div>';
 }
 
+/**
+ * สถานะแพลนของวัน — confirmed · cancelled (เคย Confirm แล้วกดยกเลิก = ร่างที่ confirmCount > 0) · draft · none (ไม่มีแพลน/ลบแล้ว)
+ */
+function plState(p){
+  if(!p) return 'none';
+  if(p.status==='confirmed') return 'confirmed';
+  return Number(p.confirmCount)>0 || p.confirmedAt ? 'cancelled' : 'draft';
+}
+var PL_STATE = {
+  confirmed:{ icon:'✅', label:'Confirm แล้ว', short:'Confirm' },
+  cancelled:{ icon:'⛔', label:'ยกเลิก Confirm แล้ว', short:'ยกเลิก' },
+  draft:{ icon:'📝', label:'ร่าง (ยังไม่ Confirm)', short:'ร่าง' },
+  none:{ icon:'○', label:'ยังไม่มีแพลน', short:'' }
+};
 function plStatusHtml(){
-  var p=plan.data && plan.data.plan;
-  if(!p) return '<span class="pill pending">ยังไม่มีแพลน</span> <span class="muted">งานรอจัดแพลน '+((plan.data&&plan.data.jobs)||[]).length+' ตู้ — ชิปปิ้งยังไม่เห็นงาน</span>';
-  if(p.status==='confirmed'){
-    return '<span class="pill approved">Confirm แล้ว</span> <span class="muted">ครั้งที่ '+p.confirmCount+' • '+esc(plDT(p.confirmedAt))+' โดย '+esc(p.confirmedBy)+' — ชิปปิ้งเห็นงานแล้ว</span>';
-  }
-  return '<span class="pill pending">ร่าง</span> <span class="muted">บันทึกล่าสุด '+esc(plDT(p.updatedAt))+' — ชิปปิ้งยังไม่เห็นงาน</span>';
+  var p=plan.data && plan.data.plan, st=plState(p), s=PL_STATE[st], sub='';
+  if(st==='confirmed') sub='ชิปปิ้งเห็นงานแล้ว'+(p.confirmCount?' • ครั้งที่ '+p.confirmCount:'')+(p.confirmedAt?' • '+esc(plDT(p.confirmedAt))+' โดย '+esc(p.confirmedBy):'');
+  else if(st==='cancelled') sub='ชิปปิ้งไม่เห็นงานของวันนี้ • เปลี่ยนเป็นร่าง/บันทึกล่าสุด '+esc(plDT(p.updatedAt))+' โดย '+esc(p.updatedBy)+
+    (p.confirmedAt?' • Confirm ล่าสุด '+esc(plDT(p.confirmedAt))+' โดย '+esc(p.confirmedBy):'')+' — กด Confirm อีกครั้งเพื่อส่งให้ชิปปิ้ง';
+  else if(st==='draft') sub='ชิปปิ้งยังไม่เห็นงาน • บันทึกล่าสุด '+esc(plDT(p.updatedAt))+(p.updatedBy?' โดย '+esc(p.updatedBy):'');
+  else sub='งานรอจัดแพลน '+((plan.data&&plan.data.jobs)||[]).length+' ตู้ — ชิปปิ้งยังไม่เห็นงาน';
+  return '<div class="pl-state '+st+'" role="status"><span class="pl-state-ic" aria-hidden="true">'+s.icon+'</span>'+
+    '<div><div class="pl-state-t">'+esc(s.label)+' <span class="pl-state-d">แพลนวันที่ '+esc(plDmy(plan.date))+'</span></div><div class="pl-state-s">'+sub+'</div></div></div>';
 }
 
 function plRender(){
   var d=plan.data; if(!d) return;
   // แถบวันที่ที่มีแพลนช่วงใกล้ ๆ
   $('pl-recent').innerHTML=(d.recent||[]).map(function(r){
-    return '<button class="pl-day'+(r.date===plan.date?' on':'')+'" data-date="'+r.date+'">'+plDmy(r.date).slice(0,5)+
-      ' <span>'+(r.status==='confirmed'?'✅':'📝')+' '+r.items+'</span></button>';
-  }).join('');
+    var st=plState(r), s=PL_STATE[st];
+    return '<button class="pl-day '+st+(r.date===plan.date?' on':'')+'" data-date="'+r.date+'" title="'+esc(s.label)+' • '+r.items+' ตู้">'+plDmy(r.date).slice(0,5)+
+      ' <span>'+s.icon+' '+esc(s.short)+' · '+r.items+'</span></button>';
+  }).join('')+((d.recent||[]).length?'<span class="pl-legend">✅ Confirm แล้ว · ⛔ ยกเลิก Confirm · 📝 ร่าง</span>':'');
 
   var confirmed = d.plan && d.plan.status==='confirmed';
   var html='<div class="pl-head">'+plStatusHtml()+(plan.dirty?' <span class="pill rejected">มีการแก้ไขที่ยังไม่บันทึก</span>':'')+'</div>';

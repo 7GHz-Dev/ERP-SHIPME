@@ -278,6 +278,20 @@
 .pl-day span{color:var(--muted);font-weight:600}
 .pl-day.on{border-color:var(--blue2);background:#eff6ff;color:var(--blue2)}
 .pl-head{margin:0 0 12px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.pl-state{flex:1 1 100%;display:flex;gap:12px;align-items:center;border-radius:12px;padding:12px 16px;border:2px solid}
+.pl-state-ic{font-size:26px;line-height:1}
+.pl-state-t{font-size:17px;font-weight:800}
+.pl-state-d{font-size:13px;font-weight:600;opacity:.75;margin-left:6px}
+.pl-state-s{font-size:13px;margin-top:2px}
+.pl-state.confirmed{background:#dcfce7;border-color:#16a34a;color:#14532d}
+.pl-state.cancelled{background:#fee2e2;border-color:#dc2626;color:#7f1d1d}
+.pl-state.draft{background:#fef9c3;border-color:#ca8a04;color:#713f12}
+.pl-state.none{background:#f1f5f9;border-color:#94a3b8;color:#334155}
+.pl-day.confirmed{border-color:#86efac;background:#f0fdf4}.pl-day.confirmed span{color:#15803d}
+.pl-day.cancelled{border-color:#fca5a5;background:#fef2f2}.pl-day.cancelled span{color:#b91c1c}
+.pl-day.draft{border-color:#fde047;background:#fefce8}.pl-day.draft span{color:#a16207}
+.pl-day.on{box-shadow:0 0 0 2px var(--blue2)}
+.pl-legend{font-size:12px;color:var(--muted);margin-left:6px}
 .pl-drv{background:#fff;border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-bottom:12px}
 .pl-drv-acts{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
 .pl-ok{margin-top:10px;background:#f0fdf4;color:#166534;border-radius:9px;padding:9px 12px;font-size:13px}
