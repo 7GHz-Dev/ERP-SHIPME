@@ -223,21 +223,31 @@ async function loadTransportTable(body: ApiBody): Promise<ApiResult> {
   return { ok: true, tabs, source, sheet, rows: groupByBl(raw) };
 }
 
+/** แถวที่ส่งให้ ERP-KOLA — คอลัมน์เดียวกับมุมมอง "บัญชี" ของตารางขนส่ง (ผู้ใช้กำหนด 3 ธ.ค. 69) · หมายเหตุแสดงเฉพาะ * เหมือนหน้าบัญชี */
+export function kolaRow(r: Record<string, any>, doc: { do?: string; eoffice?: unknown; declMark?: unknown } | undefined) {
+  const costs: Record<string, number> = { doFee: Number(r.doFee) || 0 };
+  for (const k of ACCOUNT_COST_COLUMNS) costs[k] = Number(r[k]) || 0;
+  return {
+    id: String(r.id), eta: r.eta || '', transportDate: r.transportDate || '', customer: r.customer || '', vessel: r.vessel || '',
+    bl: r.bl || '', containerNo: r.containerNo || '', quantity: Number(r.quantity) || 0, port: r.port || '', importPort: r.importPort || '',
+    shipping: r.shipping || '', costs, note: (String(r.note || '').match(/\*/g) || []).join(''), invoiceNo: r.invoiceNo || '', settled: !!r.settled,
+    docs: { do: doc?.do || 'unknown', eoffice: !!doc?.eoffice, decl: !!doc?.declMark }
+  };
+}
+
 /**
  * ERP-KOLA เปิดดูตารางขนส่ง (เมนู Head Officer / Senior Officer — ผู้ใช้กำหนด 3 ธ.ค. 69) — อ่านอย่างเดียว
- * ยืนยันตัวด้วย KOLA_SYNC_TOKEN · ส่งเฉพาะคอลัมน์งาน ไม่มีค่าใช้จ่าย / หมายเหตุ / เลขใบแจ้งหนี้ / ลิงก์ไฟล์
+ * ยืนยันตัวด้วย KOLA_SYNC_TOKEN · เห็นเหมือนฝ่ายบัญชี SHIPME (แถวเดียวกัน + ค่าใช้จ่ายทุกคอลัมน์ · หมายเหตุเป็น * · เลขที่ใบแจ้งหนี้ · ปิดบัญชีแล้ว)
  * body เหมือน transportTable: { source, sheet } = แท็บ · { q } = ค้นทุกแท็บ
  */
 export async function kolaTransportTable(body: ApiBody): Promise<ApiResult> {
   const no = kolaDenied(body);
   if (no) return no;
-  const res = await transportTable({ source: body.source, sheet: body.sheet, q: body.q }, 'kola');
+  const res = await transportTable({ source: body.source, sheet: body.sheet, q: body.q }, 'manager-account');
   if (!res.ok) return res;
   const tabs = (res.tabs as any[]).map((t) => ({ source: t.source, sheet: t.sheet, bls: t.bls, from: t.from || '', to: t.to || '', system: !!t.system }));
-  const rows = (res.rows as any[]).map((r) => ({
-    id: String(r.id), eta: r.eta || '', transportDate: r.transportDate || '', customer: r.customer || '', vessel: r.vessel || '',
-    bl: r.bl || '', containerNo: r.containerNo || '', quantity: Number(r.quantity) || 0, port: r.port || '', importPort: r.importPort || '',
-    shipping: r.shipping || '', docs: { do: r.docs?.do || 'unknown', eoffice: !!r.docs?.eoffice, decl: !!r.docs?.declMark }
-  }));
+  const list = res.rows as any[];
+  const docs = await docStatusFor(list.map((r) => r.bl));
+  const rows = list.map((r) => kolaRow(r, docSummary(docs[docKey(r.bl)])));
   return { ok: true, tabs, source: res.source || '', sheet: res.sheet || '', q: res.q || '', truncated: !!res.truncated, rows };
 }
