@@ -43,6 +43,7 @@ function entryView(row: typeof ledgerEntries.$inferSelect) {
     id: row.id, entryDate: row.entryDate, direction: row.direction, description: row.description, qty: row.qty,
     amount: row.amount, vat: row.vat, whtType: row.whtType, whtRate: row.whtRate, wht: row.wht, net: row.net,
     payMethod: row.payMethod, payRef: row.payRef, party: row.party, note: row.note, voucherNo: row.voucherNo,
+    taxInvoiceNo: row.taxInvoiceNo, partyTaxId: row.partyTaxId, partyBranch: row.partyBranch,
     createdBy: row.createdBy, createdAt: row.createdAt, updatedBy: row.updatedBy, updatedAt: row.updatedAt
   };
 }
@@ -58,12 +59,16 @@ export async function ledgerList(body: ApiBody): Promise<ApiResult> {
   const rows = await db.select().from(ledgerEntries)
     .where(and(gte(ledgerEntries.entryDate, from), lte(ledgerEntries.entryDate, to)))
     .orderBy(asc(ledgerEntries.entryDate), asc(ledgerEntries.createdAt)).limit(3000);
-  const recent = await db.select({ description: ledgerEntries.description, party: ledgerEntries.party })
+  const recent = await db.select({ description: ledgerEntries.description, party: ledgerEntries.party,
+    partyTaxId: ledgerEntries.partyTaxId, partyBranch: ledgerEntries.partyBranch })
     .from(ledgerEntries).orderBy(desc(ledgerEntries.createdAt)).limit(1000);
   const uniq = (list: string[]) => [...new Set(list.filter(Boolean))].slice(0, 300);
+  // ผู้รับ/ผู้จ่ายที่เคยกรอกเลขผู้เสียภาษี — ฟอร์มเติมเลขผู้เสียภาษี + สาขาให้เอง (ล่าสุดก่อน)
+  const partyTax: Record<string, { taxId: string; branch: string }> = {};
+  for (const r of recent) if (r.party && r.partyTaxId && !partyTax[r.party]) partyTax[r.party] = { taxId: r.partyTaxId, branch: r.partyBranch };
   return {
     ok: true, from, to, today: ymd(), company: COMPANY, rows: rows.map(entryView), presets: await readPresets(),
-    suggest: { descriptions: uniq(recent.map((r) => r.description)), parties: uniq(recent.map((r) => r.party)) }
+    suggest: { descriptions: uniq(recent.map((r) => r.description)), parties: uniq(recent.map((r) => r.party)), partyTax }
   };
 }
 
@@ -92,9 +97,37 @@ function cleanEntry(input: any) {
     value: {
       entryDate, direction, description, qty: round2(qty), amount, vat, whtType, whtRate, wht, net, payMethod,
       payRef: payMethod === 'cheque' || payMethod === 'transfer' ? text(input?.payRef, 120) : '',
-      party: text(input?.party, 200), note: text(input?.note, 300)
+      party: text(input?.party, 200), note: text(input?.note, 300), ...taxFields(input)
     }
   };
+}
+
+/** ข้อมูลใบกำกับภาษี: เลขที่ใบกำกับ · เลขผู้เสียภาษี (เหลือแค่ตัวเลข) · สาขา (ว่าง = สำนักงานใหญ่ตอนออกรายงาน) */
+function taxFields(input: any) {
+  return {
+    taxInvoiceNo: text(input?.taxInvoiceNo, 60),
+    partyTaxId: String(input?.partyTaxId ?? '').replace(/\D/g, '').slice(0, 13),
+    partyBranch: text(input?.partyBranch, 40)
+  };
+}
+
+/**
+ * แก้เฉพาะข้อมูลใบกำกับภาษีของหลายรายการ (หน้าต่างรายงานภาษีซื้อ / ภาษีขาย) — { items: [{ id, taxInvoiceNo, partyTaxId, partyBranch }] }
+ * แก้ได้แม้รายการออกใบสำคัญแล้ว (ไม่กระทบยอดเงินในใบสำคัญ)
+ */
+export async function ledgerTaxFields(body: ApiBody, actor: { username: string }): Promise<ApiResult> {
+  const items = (Array.isArray(body.items) ? body.items : []).slice(0, 1000);
+  if (!items.length) return { ok: false, error: 'no_rows' };
+  const now = nowIso();
+  let count = 0;
+  for (const it of items) {
+    const entryId = text(it?.id, 40);
+    if (!entryId) continue;
+    const done = await db.update(ledgerEntries).set({ ...taxFields(it), updatedBy: actor.username, updatedAt: now })
+      .where(eq(ledgerEntries.id, entryId)).returning({ id: ledgerEntries.id });
+    count += done.length;
+  }
+  return { ok: true, count };
 }
 
 /** เพิ่ม / แก้รายการ (มี id = แก้) — รายการที่ออกใบสำคัญแล้วแก้ไม่ได้ */

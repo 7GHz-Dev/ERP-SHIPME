@@ -25,7 +25,7 @@ import {
   saveServiceInvoices, serviceInvoiceNext, settleServiceReceivables, unsettleServiceReceivables
 } from './service-ar';
 import {
-  ledgerDelete, ledgerList, ledgerPresetsSave, ledgerSave, voucherCancel, voucherGet, voucherIssue, voucherNext
+  ledgerDelete, ledgerList, ledgerPresetsSave, ledgerSave, ledgerTaxFields, voucherCancel, voucherGet, voucherIssue, voucherNext
 } from './ledger';
 import {
   myReleaseJobs, planDelete, planLoad, planSave, planTransportSave, portAssignmentData, savePortAssignments, smsTracking
@@ -773,6 +773,11 @@ const handlers: Record<string, Handler> = {
   ledgerDelete: async (body) => {
     const session = await guard(body, ACCOUNT_ROLES);
     return session.error || ledgerDelete(body);
+  },
+  // ข้อมูลใบกำกับภาษี (รายงานภาษีซื้อ / ภาษีขาย) — แก้ได้แม้ออกใบสำคัญแล้ว
+  ledgerTaxFields: async (body) => {
+    const session = await guard(body, ACCOUNT_ROLES);
+    return session.error || ledgerTaxFields(body, session.user);
   },
   voucherNext: async (body) => {
     const session = await guard(body, ACCOUNT_ROLES);

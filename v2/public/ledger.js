@@ -4,6 +4,8 @@
  *      แล้วผู้รับเงิน / ยอด / VAT / หัก ณ ที่จ่ายเติมให้เอง • สิ้นเดือนเลือกหลายรายการหรือทั้งหมด → ออกใบสำคัญจ่าย (PV) / รับ (RV)
  *      ทีเดียว (1 รายการ = 1 ใบ) ได้ PDF ไฟล์เดียวพร้อมพิมพ์ • พิมพ์สมุด / Excel
  *   ⚙️ ตั้งค่ารายการ: รายการที่ใช้บ่อย ผูกผู้รับเงิน + ยอด + VAT + หัก ณ ที่จ่าย (พนักงานบัญชีตั้งเอง)
+ *   🧾 รายงานภาษีซื้อ / ภาษีขาย (ผู้ใช้กำหนด 3 ธ.ค. 69): เลือกรายการที่มี VAT ของเดือน (รายจ่าย = ซื้อ · รายรับ = ขาย)
+ *      แก้เลขที่ใบกำกับ / เลขผู้เสียภาษี / สาขา ได้ในหน้าต่าง (บันทึกได้แม้ออกใบสำคัญแล้ว) → PDF (พิมพ์) + Excel ตามแบบรายงานของสรรพากร
  *
  * ยอดสุทธิ = ก่อนหักภาษี + VAT − หัก ณ ที่จ่าย (ภงด.3 หรือ ภงด.53) — เซิร์ฟเวอร์คิดซ้ำเองตอนบันทึก (src/lib/ledger.ts)
  * รายการที่ออกใบสำคัญแล้วถูกล็อก แก้/ลบได้หลังยกเลิกใบสำคัญ — ยอดในใบที่พิมพ์ไปแล้วจึงตรงกับสมุดเสมอ
@@ -121,6 +123,12 @@ function lgRowFormHtml(){
       '<div class="lg-rowbtns"><button type="button" class="btn btn-primary btn-sm" data-x="save" title="Enter">✔ บันทึก</button>'+
         '<button type="button" class="btn btn-ghost btn-sm" data-x="cancel" title="Esc">✖</button></div>'+
     '</div>'+
+    '<div class="lg-rowline">'+
+      f('เลขที่ใบกำกับภาษี <small class="muted">(รายงานภาษี)</small>', '<input type="text" data-f="taxInvoiceNo" maxlength="60">', '1 1 160px')+
+      f('เลขผู้เสียภาษีของคู่ค้า', '<input type="text" data-f="partyTaxId" inputmode="numeric" maxlength="17" placeholder="13 หลัก">', '1 1 160px')+
+      f('สาขา', '<input type="text" data-f="partyBranch" maxlength="40" placeholder="สำนักงานใหญ่ / 00001">', '1 1 140px')+
+      '<div style="flex:3 1 200px"></div>'+
+    '</div>'+
     '<div class="lg-msg" data-l="msg"></div>'+
   '</div>';
 }
@@ -171,6 +179,11 @@ function lgForm(root){
   f('whtRate').addEventListener('change', function(){ autoWht(); recalc(); });
   f('wht').addEventListener('input', recalc);
   f('payMethod').addEventListener('change', recalc);
+  // ผู้รับ/ผู้จ่ายที่เคยกรอกเลขผู้เสียภาษี — เติมเลข + สาขาให้ (เฉพาะช่องที่ยังว่าง)
+  f('party').addEventListener('change', function(){
+    var t=((lg.suggest||{}).partyTax||{})[f('party').value.trim()];
+    if(t && !f('partyTaxId').value){ f('partyTaxId').value=t.taxId; if(!f('partyBranch').value) f('partyBranch').value=t.branch||''; }
+  });
   Array.prototype.forEach.call(root.querySelectorAll('[data-f="direction"]'), function(r){ r.addEventListener('change', recalc); });
 
   function fill(e){
@@ -181,13 +194,15 @@ function lgForm(root){
     f('hasVat').checked=Number(e.vat)>0; set('vat', e.vat);
     f('whtType').value=e.whtType||''; f('whtRate').value=String(e.whtRate||3); set('wht', e.wht);
     f('payMethod').value=e.payMethod||'transfer'; f('payRef').value=e.payRef||''; f('note').value=e.note||'';
+    f('taxInvoiceNo').value=e.taxInvoiceNo||''; f('partyTaxId').value=e.partyTaxId||''; f('partyBranch').value=e.partyBranch||'';
     recalc();
   }
   function read(){
     var t=f('whtType').value;
     return { direction:dir(), entryDate:f('entryDate').value, description:f('description').value.trim(), party:f('party').value.trim(),
       qty:Number(f('qty').value)||1, amount:num('amount'), vat:num('vat'), whtType:t, whtRate:t ? Number(f('whtRate').value) : 0,
-      wht:t ? num('wht') : 0, payMethod:f('payMethod').value, payRef:f('payMethod').value==='cash' ? '' : f('payRef').value.trim(), note:f('note').value.trim() };
+      wht:t ? num('wht') : 0, payMethod:f('payMethod').value, payRef:f('payMethod').value==='cash' ? '' : f('payRef').value.trim(), note:f('note').value.trim(),
+      taxInvoiceNo:f('taxInvoiceNo').value.trim(), partyTaxId:f('partyTaxId').value.replace(/\D/g,''), partyBranch:f('partyBranch').value.trim() };
   }
   function check(e){
     if(!e.entryDate) return 'เลือกวันที่';
@@ -209,6 +224,8 @@ function lgBookHtml(){
       '<button id="lg-b-reload" class="btn btn-ghost btn-sm">โหลดใหม่</button>'+
       '<button id="lg-b-print" class="btn btn-ghost btn-sm">🖨 พิมพ์สมุด</button>'+
       '<button id="lg-b-excel" class="btn btn-ghost btn-sm">⬇ Excel</button>'+
+      '<button id="lg-b-taxbuy" class="btn btn-primary btn-sm" title="เลือกรายจ่ายที่มี VAT ของเดือนนี้ → รายงานภาษีซื้อ">🧾 รายงานภาษีซื้อ</button>'+
+      '<button id="lg-b-taxsell" class="btn btn-primary btn-sm" title="เลือกรายรับที่มี VAT ของเดือนนี้ → รายงานภาษีขาย">🧾 รายงานภาษีขาย</button>'+
     '</div>'+
     '<div id="lg-b-stats" class="stats"></div>'+
     '<div class="lg-selbar">'+
@@ -236,6 +253,8 @@ function lgBookBind(){
   $('lg-b-search').addEventListener('input', lgBookRender);
   $('lg-b-print').addEventListener('click', lgBookPrint);
   $('lg-b-excel').addEventListener('click', lgBookExcel);
+  $('lg-b-taxbuy').addEventListener('click', function(){ lgTaxDialog('purchase'); });
+  $('lg-b-taxsell').addEventListener('click', function(){ lgTaxDialog('sales'); });
   $('lg-b-add').addEventListener('click', function(){ lgEditRow('new'); });
   $('lg-b-all').addEventListener('change', function(){
     var on=this.checked;
@@ -654,4 +673,172 @@ function lgBookExcel(){
   var wb=XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'บัญชีรับจ่าย '+ym);
   XLSX.writeFile(wb, 'บัญชีรับจ่าย-'+ym+'.xlsx');
+}
+
+
+// ---------------- 🧾 รายงานภาษีซื้อ / ภาษีขาย ----------------
+var LG_TAX = {
+  purchase:{ title:'รายงานภาษีซื้อ', dir:'out', side:'รายจ่าย', party:'ชื่อผู้ขายสินค้า / ผู้ให้บริการ', taxId:'เลขประจำตัวผู้เสียภาษีอากรของผู้ขายสินค้า / ผู้ให้บริการ', file:'รายงานภาษีซื้อ' },
+  sales:{ title:'รายงานภาษีขาย', dir:'in', side:'รายรับ', party:'ชื่อผู้ซื้อสินค้า / ผู้รับบริการ', taxId:'เลขประจำตัวผู้เสียภาษีอากรของผู้ซื้อสินค้า / ผู้รับบริการ', file:'รายงานภาษีขาย' }
+};
+/** สาขาที่พิมพ์ในรายงาน — ว่าง / "สำนักงานใหญ่" / 00000 = สำนักงานใหญ่ · ตัวเลข = สาขาที่ 00001 */
+function lgBranchText(b){
+  var v=String(b||'').trim();
+  if(!v || /ใหญ่/.test(v) || /^0+$/.test(v) || /^head/i.test(v)) return 'สำนักงานใหญ่';
+  return /^\d+$/.test(v) ? 'สาขาที่ '+v.padStart(5,'0') : v;
+}
+function lgTaxIdText(t){ var d=String(t||'').replace(/\D/g,''); return d.length===13 ? d.replace(/^(\d)(\d{4})(\d{5})(\d{2})(\d)$/,'$1-$2-$3-$4-$5') : d; }
+function lgYear543(ym){ return Number(ym.slice(0,4))+543; }
+/** วันที่ในรายงานภาษี เป็น พ.ศ. — 2026-12-02 → 02/12/2569 */
+function lgDmyBE(ymd){ var p=String(ymd||'').split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+(Number(p[0])+543) : ''; }
+
+/** หน้าต่างเลือกรายการของเดือน (มี VAT) + แก้ข้อมูลใบกำกับ → PDF / Excel */
+function lgTaxDialog(kind){
+  var K=LG_TAX[kind], ym=lgYm($('lg-b-month'));
+  var rows=(lg.book||[]).filter(function(r){ return r.direction===K.dir && Number(r.vat)>0 && String(r.entryDate).slice(0,7)===ym; })
+    .sort(function(a,b){ return a.entryDate.localeCompare(b.entryDate) || String(a.taxInvoiceNo).localeCompare(String(b.taxInvoiceNo)); });
+  var bg=document.createElement('div'); bg.className='modal-bg';
+  bg.innerHTML='<div class="modal" style="max-width:1100px;width:96vw"><h3>🧾 '+esc(K.title)+' — เดือน '+esc(lgMonthLabel(ym))+'</h3>'+
+    '<p class="muted" style="margin:-6px 0 10px">'+esc(K.side)+'ที่มี VAT ของเดือนนี้ '+rows.length+' รายการ (ติ๊กไว้ให้ทั้งหมด เอาติ๊กออกได้) • แก้เลขที่ใบกำกับ / เลขผู้เสียภาษี / สาขา ได้ในตาราง — บันทึกได้แม้ออกใบสำคัญแล้ว • สาขาว่าง = สำนักงานใหญ่</p>'+
+    '<div class="tablewrap" style="max-height:58vh"><table class="inv-tbl" id="lg-tax-tbl"><thead><tr>'+
+      '<th style="width:30px"><input type="checkbox" id="lg-tax-all" checked style="width:auto" title="เลือกทั้งหมด"></th><th>วันที่</th><th>เลขที่ใบกำกับภาษี</th><th>'+(kind==='purchase'?'ผู้ขาย / ผู้ให้บริการ':'ผู้ซื้อ / ผู้รับบริการ')+'</th>'+
+      '<th>เลขผู้เสียภาษี</th><th>สาขา</th><th class="num">มูลค่า</th><th class="num">VAT</th></tr></thead><tbody>'+
+    (rows.length ? rows.map(function(r){
+      return '<tr data-id="'+esc(r.id)+'"><td><input type="checkbox" class="lg-tax-pick" checked style="width:auto"></td><td style="white-space:nowrap">'+lgDmy(r.entryDate)+'</td>'+
+        '<td><input type="text" data-t="taxInvoiceNo" value="'+esc(r.taxInvoiceNo||'')+'" maxlength="60" style="min-width:120px"></td>'+
+        '<td><div style="font-weight:600">'+esc(r.party||'-')+'</div><div class="muted" style="font-size:12px">'+esc(r.description)+'</div></td>'+
+        '<td><input type="text" data-t="partyTaxId" value="'+esc(r.partyTaxId||'')+'" inputmode="numeric" maxlength="17" style="min-width:130px" placeholder="13 หลัก"></td>'+
+        '<td><input type="text" data-t="partyBranch" value="'+esc(r.partyBranch||'')+'" maxlength="40" style="min-width:110px" placeholder="สำนักงานใหญ่"></td>'+
+        '<td class="num">'+baht(r.amount)+'</td><td class="num">'+baht(r.vat)+'</td></tr>';
+    }).join('') : '<tr><td colspan="8" class="muted">ไม่มี'+esc(K.side)+'ที่มี VAT ในเดือนนี้</td></tr>')+
+    '</tbody><tfoot><tr><td colspan="6" style="text-align:right;font-weight:700" id="lg-tax-count"></td><td class="num" style="font-weight:700" id="lg-tax-amt"></td><td class="num" style="font-weight:700" id="lg-tax-vat"></td></tr></tfoot></table></div>'+
+    '<div id="lg-tax-msg" class="muted" style="margin-top:8px;min-height:20px"></div>'+
+    '<div class="actions" style="margin-top:6px"><button class="btn btn-ghost btn-sm" data-x>ปิด</button>'+
+      '<button class="btn btn-ghost btn-sm" data-save>💾 บันทึกข้อมูลใบกำกับ</button>'+
+      '<button class="btn btn-ghost btn-sm" data-excel>⬇ Excel</button>'+
+      '<button class="btn btn-primary btn-sm" data-pdf>🖨 PDF</button></div></div>';
+  document.body.appendChild(bg);
+  var tbl=bg.querySelector('#lg-tax-tbl'), msg=bg.querySelector('#lg-tax-msg');
+  var close=function(){ bg.remove(); };
+  bg.querySelector('[data-x]').onclick=close;
+  bg.addEventListener('click', function(e){ if(e.target===bg) close(); });
+  function current(){
+    return rows.map(function(r){
+      var tr=tbl.querySelector('tr[data-id="'+r.id+'"]'), g=function(k){ return tr.querySelector('[data-t="'+k+'"]').value.trim(); };
+      return Object.assign({}, r, { taxInvoiceNo:g('taxInvoiceNo'), partyTaxId:g('partyTaxId').replace(/\D/g,''), partyBranch:g('partyBranch'), _picked:tr.querySelector('.lg-tax-pick').checked });
+    });
+  }
+  function sum(){
+    var list=current().filter(function(r){ return r._picked; });
+    bg.querySelector('#lg-tax-count').textContent='เลือก '+list.length+' รายการ • รวม';
+    bg.querySelector('#lg-tax-amt').textContent=baht(lgRound(list.reduce(function(a,r){ return a+Number(r.amount); },0)));
+    bg.querySelector('#lg-tax-vat').textContent=baht(lgRound(list.reduce(function(a,r){ return a+Number(r.vat); },0)));
+    var miss=list.filter(function(r){ return !r.taxInvoiceNo || r.partyTaxId.length!==13; }).length;
+    msg.style.color=miss?'#b45309':''; msg.textContent=miss ? '⚠ '+miss+' รายการยังไม่มีเลขที่ใบกำกับ หรือเลขผู้เสียภาษีไม่ครบ 13 หลัก (ออกรายงานได้ แต่ควรกรอกให้ครบ)' : '';
+    Array.prototype.forEach.call(tbl.querySelectorAll('tbody tr[data-id]'), function(tr){
+      var no=tr.querySelector('[data-t="taxInvoiceNo"]'), id=tr.querySelector('[data-t="partyTaxId"]');
+      no.style.borderColor=no.value.trim()?'':'#f59e0b'; id.style.borderColor=id.value.replace(/\D/g,'').length===13?'':'#f59e0b';
+    });
+  }
+  bg.querySelector('#lg-tax-all').addEventListener('change', function(){ var on=this.checked; Array.prototype.forEach.call(tbl.querySelectorAll('.lg-tax-pick'), function(c){ c.checked=on; }); sum(); });
+  tbl.addEventListener('input', sum); tbl.addEventListener('change', sum);
+  sum();
+  /** บันทึกเฉพาะแถวที่แก้ (คืน Promise) */
+  function save(){
+    var changed=current().filter(function(r){
+      var o=rows.filter(function(x){ return x.id===r.id; })[0];
+      return !!o && ((o.taxInvoiceNo||'')!==r.taxInvoiceNo || (o.partyTaxId||'')!==r.partyTaxId || (o.partyBranch||'')!==r.partyBranch);
+    });
+    if(!changed.length) return Promise.resolve(true);
+    return api({ action:'ledgerTaxFields', token:state.token, items:changed.map(function(r){ return { id:r.id, taxInvoiceNo:r.taxInvoiceNo, partyTaxId:r.partyTaxId, partyBranch:r.partyBranch }; }) })
+      .then(function(res){
+        if(!lgOk(res)) return false;
+        if(!res.ok){ msg.style.color='#b91c1c'; msg.textContent='บันทึกไม่สำเร็จ: '+lgErr(res); return false; }
+        changed.forEach(function(r){
+          [rows, lg.book].forEach(function(list){ list.forEach(function(x){ if(x.id===r.id){ x.taxInvoiceNo=r.taxInvoiceNo; x.partyTaxId=r.partyTaxId; x.partyBranch=r.partyBranch; } }); });
+        });
+        toast('บันทึกข้อมูลใบกำกับแล้ว '+changed.length+' รายการ');
+        return true;
+      }).catch(function(){ msg.style.color='#b91c1c'; msg.textContent='เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'; return false; });
+  }
+  function picked(){ var list=current().filter(function(r){ return r._picked; }); if(!list.length) toast('ยังไม่ได้เลือกรายการ'); return list; }
+  bg.querySelector('[data-save]').onclick=function(){ save(); };
+  bg.querySelector('[data-pdf]').onclick=function(){
+    var list=picked(); if(!list.length) return;
+    var w=window.open('', '_blank');            // เปิดก่อน (กันเบราว์เซอร์บล็อก) แล้วค่อยเขียนหลังบันทึก
+    if(!w){ alert('เบราว์เซอร์บล็อกหน้าต่างใหม่ — อนุญาต popup ก่อน'); return; }
+    w.document.body.textContent='กำลังเตรียมรายงาน…';
+    save().then(function(){ lgTaxPrint(w, kind, ym, list); });
+  };
+  bg.querySelector('[data-excel]').onclick=function(){
+    var list=picked(); if(!list.length) return;
+    save().then(function(){ lgTaxExcel(kind, ym, list); });
+  };
+}
+
+/** รายงานภาษีซื้อ / ขาย — A4 แนวนอน ตามแบบรายงานภาษีของกรมสรรพากร (พิมพ์ / บันทึก PDF จากหน้าต่างนี้) */
+function lgTaxPrint(w, kind, ym, list){
+  var K=LG_TAX[kind], co=lg.company||{};
+  var m=function(n){ return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); };
+  var amt=lgRound(list.reduce(function(a,r){ return a+Number(r.amount); },0)), vat=lgRound(list.reduce(function(a,r){ return a+Number(r.vat); },0));
+  var title=K.title+' เดือน'+LG_MONTHS[+ym.slice(5,7)-1]+' '+lgYear543(ym);
+  var html='<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>'+esc(title)+'</title><style>'+
+    '@font-face{font-family:Sarabun;src:url("/fonts/Sarabun-Regular.ttf");font-weight:400}'+
+    '@font-face{font-family:Sarabun;src:url("/fonts/Sarabun-Bold.ttf");font-weight:700}'+
+    '@page{size:A4 landscape;margin:10mm 8mm 10mm}'+
+    '*{box-sizing:border-box}body{margin:0;font-family:Sarabun,sans-serif;color:#000;font-size:11px;background:#eef1f5}'+
+    '.page{background:#fff;max-width:297mm;margin:16px auto;padding:10mm 8mm;box-shadow:0 2px 12px rgba(0,0,0,.12)}'+
+    'h1{text-align:center;font-size:18px;margin:0 0 4px}.sub{text-align:center;font-size:13px;margin-bottom:8px}'+
+    '.hd{display:grid;grid-template-columns:1fr auto;gap:2px 20px;font-size:12px;margin-bottom:8px}.hd b{font-weight:700}'+
+    'table{width:100%;border-collapse:collapse}th,td{border:1px solid #000;padding:3px 5px;vertical-align:middle}'+
+    'thead th{background:#e8eef7;font-weight:700;text-align:center;font-size:11px}'+
+    '.r{text-align:right;white-space:nowrap}.c{text-align:center;white-space:nowrap}'+
+    'tfoot td{font-weight:700;background:#f4f6f9}thead{display:table-header-group}tr{page-break-inside:avoid}'+
+    '.sign{margin-top:26px;display:flex;justify-content:flex-end;font-size:12px}.sign div{text-align:center;min-width:240px}'+
+    '.bar{position:sticky;top:0;background:#0B2A52;color:#fff;padding:10px 16px;display:flex;gap:10px;align-items:center;z-index:2;font-size:14px}'+
+    '.bar button{border:0;border-radius:8px;padding:8px 14px;font:600 14px Sarabun,sans-serif;cursor:pointer}'+
+    '@media print{body{background:#fff}.page{box-shadow:none;margin:0;max-width:none;padding:0}.bar{display:none}}'+
+    '</style></head><body>'+
+    '<div class="bar"><b style="flex:1">'+esc(title)+'</b><button onclick="window.print()">🖨 พิมพ์ / บันทึก PDF</button></div>'+
+    '<div class="page"><h1>'+esc(K.title)+'</h1>'+
+    '<div class="sub">เดือนภาษี '+esc(LG_MONTHS[+ym.slice(5,7)-1])+' ปี '+lgYear543(ym)+'</div>'+
+    '<div class="hd"><div><b>ชื่อผู้ประกอบการ</b> '+esc(co.name||'')+'</div><div><b>เลขประจำตัวผู้เสียภาษีอากร</b> '+esc(lgTaxIdText(co.taxId))+'</div>'+
+      '<div><b>ชื่อสถานประกอบการ</b> '+esc(co.name||'')+'</div><div>☑ สำนักงานใหญ่ &nbsp; ☐ สาขาที่ ..........</div>'+
+      '<div style="grid-column:1/-1"><b>ที่อยู่</b> '+esc(String(co.address||'').replace(/^ที่อยู่\s*/,''))+'</div></div>'+
+    '<table><thead><tr><th rowspan="2" style="width:40px">ลำดับที่</th><th colspan="2">ใบกำกับภาษี</th><th rowspan="2">'+esc(K.party)+'</th>'+
+      '<th rowspan="2" style="width:150px">'+esc(K.taxId)+'</th><th colspan="2">สถานประกอบการ</th><th rowspan="2" style="width:110px">มูลค่าสินค้า<br>หรือบริการ</th><th rowspan="2" style="width:100px">จำนวนเงิน<br>ภาษีมูลค่าเพิ่ม</th></tr>'+
+      '<tr><th style="width:72px">วัน เดือน ปี</th><th style="width:110px">เลขที่</th><th style="width:70px">สำนักงานใหญ่</th><th style="width:70px">สาขาที่</th></tr></thead><tbody>'+
+    list.map(function(r,i){
+      var br=lgBranchText(r.partyBranch), head=br==='สำนักงานใหญ่';
+      return '<tr><td class="c">'+(i+1)+'</td><td class="c">'+lgDmyBE(r.entryDate)+'</td><td>'+esc(r.taxInvoiceNo||'')+'</td><td>'+esc(r.party||r.description)+'</td>'+
+        '<td class="c">'+esc(lgTaxIdText(r.partyTaxId))+'</td><td class="c">'+(head?'✓':'')+'</td><td class="c">'+(head?'':esc(br.replace(/^สาขาที่\s*/,'')))+'</td>'+
+        '<td class="r">'+m(r.amount)+'</td><td class="r">'+m(r.vat)+'</td></tr>';
+    }).join('')+
+    '</tbody><tfoot><tr><td colspan="7" class="r">รวม '+list.length+' รายการ</td><td class="r">'+m(amt)+'</td><td class="r">'+m(vat)+'</td></tr></tfoot></table>'+
+    '<div class="sign"><div>ลงชื่อ ........................................................ ผู้ประกอบการ<br><br>วันที่ ............................................</div></div>'+
+    '</div></body></html>';
+  w.document.open(); w.document.write(html); w.document.close();
+}
+
+/** Excel — คอลัมน์เดียวกับรายงานที่พิมพ์ */
+function lgTaxExcel(kind, ym, list){
+  if(!window.XLSX){ alert('ตัวสร้างไฟล์ Excel ยังไม่โหลด (ต้องใช้อินเทอร์เน็ต)'); return; }
+  var K=LG_TAX[kind], co=lg.company||{};
+  var aoa=[[K.title], ['เดือนภาษี '+LG_MONTHS[+ym.slice(5,7)-1]+' ปี '+lgYear543(ym)],
+    ['ชื่อผู้ประกอบการ', co.name||'', '', '', 'เลขประจำตัวผู้เสียภาษีอากร', lgTaxIdText(co.taxId)],
+    ['ชื่อสถานประกอบการ', co.name||'', '', '', 'สำนักงานใหญ่'],
+    ['ที่อยู่', String(co.address||'').replace(/^ที่อยู่\s*/,'')], [],
+    ['ลำดับที่', 'วัน เดือน ปี', 'เลขที่ใบกำกับภาษี', K.party, K.taxId, 'สำนักงานใหญ่', 'สาขาที่', 'มูลค่าสินค้าหรือบริการ', 'จำนวนเงินภาษีมูลค่าเพิ่ม', 'รายการในบัญชี', 'เลขที่ใบสำคัญ']];
+  var head=aoa.length-1;
+  list.forEach(function(r,i){
+    var br=lgBranchText(r.partyBranch), hq=br==='สำนักงานใหญ่';
+    aoa.push([i+1, lgDmyBE(r.entryDate), r.taxInvoiceNo||'', r.party||'', lgTaxIdText(r.partyTaxId), hq?'✓':'', hq?'':br.replace(/^สาขาที่\s*/,''), Number(r.amount), Number(r.vat), r.description, r.voucherNo||'']);
+  });
+  aoa.push(['', '', '', '', '', '', 'รวม', lgRound(list.reduce(function(a,r){ return a+Number(r.amount); },0)), lgRound(list.reduce(function(a,r){ return a+Number(r.vat); },0))]);
+  var ws=XLSX.utils.aoa_to_sheet(aoa);
+  for(var r=head+1; r<aoa.length; r++) for(var c=7; c<9; c++){ var cell=ws[XLSX.utils.encode_cell({ r:r, c:c })]; if(cell && cell.t==='n') cell.z='#,##0.00'; }
+  ws['!cols']=[8, 12, 18, 36, 22, 12, 10, 18, 16, 36, 14].map(function(w){ return { wch:w }; });
+  var wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, ws, K.file+' '+ym);
+  XLSX.writeFile(wb, K.file+'-'+ym+'.xlsx');
 }

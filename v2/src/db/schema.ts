@@ -949,6 +949,10 @@ export const ledgerEntries = pgTable('ledger_entries', {
   party: text('party').notNull().default(''),           // จ่ายให้แก่ / รับจาก
   note: text('note').notNull().default(''),
   voucherNo: text('voucher_no').notNull().default(''),
+  // ใบกำกับภาษี (รายงานภาษีซื้อ / ภาษีขาย) — แก้ได้แม้ออกใบสำคัญแล้ว เพราะไม่กระทบยอดเงิน
+  taxInvoiceNo: text('tax_invoice_no').notNull().default(''),
+  partyTaxId: text('party_tax_id').notNull().default(''),     // เลขประจำตัวผู้เสียภาษีของผู้ขาย/ผู้ซื้อ (13 หลัก)
+  partyBranch: text('party_branch').notNull().default(''),    // สำนักงานใหญ่ / สาขาที่ 00001
   createdBy: citext('created_by').notNull().default(''),
   createdAt: text('created_at').notNull(),
   updatedBy: citext('updated_by').notNull().default(''),

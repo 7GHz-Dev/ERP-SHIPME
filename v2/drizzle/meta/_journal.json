@@ -218,6 +218,13 @@
       "when": 1796272908610,
       "tag": "0030_transport_table_saved",
       "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1796276619095,
+      "tag": "0031_ledger_tax_invoice",
+      "breakpoints": true
     }
   ]
 }
