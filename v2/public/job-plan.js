@@ -60,14 +60,10 @@ var PL_WHY = { port:'ตามท่า', sheet:'ตามชีต', manual:'�
 function initPlanTab(){
   if(plan.ready) return;
   plan.ready = true;
-  var tomorrow = new Date(); tomorrow.setDate(tomorrow.getDate()+1);
   $('tab-plan').innerHTML =
     '<h3 class="sec">แพลนงานตรวจปล่อย</h3>'+
-    '<p class="muted" style="margin:0 0 14px">เลือกวันที่ตรวจปล่อย → ระบบดึงงานที่ <b>ERP KOLA</b> ส่งมา (Transport Request) → อัปไฟล์ข้อมูลคนขับรถ → '+
-    'ตรวจชิปปิ้งที่ระบบเลือกให้ (ตาม <a href="#" id="pl-go-assign">ชิปปิ้งประจำท่า</a> ของเดือนนั้น) → กด <b>Confirm Plan</b> งานจะไปขึ้นที่เมนู “งานปล่อย” ของชิปปิ้งแต่ละคน '+
-    'และลง <b>ตารางขนส่ง</b> ของระบบ<br><span style="font-size:12px">ตั้งแต่ ธ.ค. 69 ไม่ดึงจากชีต MAESOT FREEZONE / TRANSIT แล้ว (งานก่อนหน้านั้นยังดึงจากชีตเหมือนเดิม)</span></p>'+
     '<div class="toolbar">'+
-      '<label class="muted" style="display:flex;align-items:center;gap:8px;font-weight:600">วันที่ตรวจปล่อย <input type="date" id="pl-date" value="'+plYmd(tomorrow)+'"></label>'+
+      '<label class="muted" style="display:flex;align-items:center;gap:8px;font-weight:600">วันที่ตรวจปล่อย <input type="date" id="pl-date" value="'+plYmd(new Date())+'"></label>'+
       '<button id="pl-load" class="btn btn-primary">ดึงงาน</button>'+
       '<button id="pl-today" class="btn btn-ghost btn-sm">วันนี้</button>'+
       '<button id="pl-tomorrow" class="btn btn-ghost btn-sm">พรุ่งนี้</button>'+
@@ -79,7 +75,6 @@ function initPlanTab(){
   $('pl-load').addEventListener('click', function(){ plOpen($('pl-date').value); });
   $('pl-today').addEventListener('click', function(){ $('pl-date').value=plYmd(new Date()); plOpen($('pl-date').value); });
   $('pl-tomorrow').addEventListener('click', function(){ var d=new Date(); d.setDate(d.getDate()+1); $('pl-date').value=plYmd(d); plOpen($('pl-date').value); });
-  $('pl-go-assign').addEventListener('click', function(e){ e.preventDefault(); switchTab('settings'); switchSub('portassign'); });
   $('pl-file').addEventListener('change', function(){
     var f=this.files && this.files[0]; this.value='';
     if(f) plReadDriverFile(f);
@@ -253,8 +248,7 @@ function plGroupHeadHtml(g, no){
       (common?'':'<option value="" selected>'+(users.length>1?'— หลายคน —':'— เลือกชิปปิ้ง —')+'</option>')+
       plShipperOptions(common).replace('<option value="">— เลือกชิปปิ้ง —</option>', common?'<option value="">— เลือกชิปปิ้ง —</option>':'')+'</select>'+
       (!users.length?'<div class="pl-sub bad">ยังไม่กำหนด</div>':(users.length>1?'<div class="pl-sub">แยกตามตู้ (กด ▸)</div>':''))+'</td>'+
-    '<td class="pl-acts"><button class="btn btn-ghost btn-sm" data-act="resched" data-g="'+esc(g.key)+'" title="เลื่อนวัน TRANSPORT ของทั้ง BL (ใส่เหตุผล)">📅</button>'+
-      '<button class="btn btn-ghost btn-sm" data-act="delgrp" data-g="'+esc(g.key)+'" title="ลบทั้ง BL ออกจากแพลน">✕</button></td>'+
+    '<td class="pl-acts"></td>'+
   '</tr>';
 }
 
@@ -296,7 +290,7 @@ function plNoPlanHtml(){
   return '<div class="pl-noplan"><b>ยังไม่มีแพลนของวันที่ '+esc(plDmy(plan.date))+'</b> — รายการด้านล่างคือ'+
     (kola ? 'งานที่ <b>ERP KOLA</b> ส่งมา' : 'งานจากตาราง MAESOT FREEZONE / TRANSIT')+
     ' (<b>'+plGroups().length+'</b> BL · <b>'+plan.rows.length+'</b> ตู้) รอจัดแพลน ชิปปิ้งยังไม่เห็นงาน'+
-    '<div class="pl-noplan-how">จัดแล้วกด <b>บันทึกร่าง</b> หรือ <b>Confirm Plan</b> • ไม่ได้ทำวันนี้: กด 📅 ที่แถว BL เพื่อเลื่อนวัน'+
+    '<div class="pl-noplan-how">จัดแล้วกด <b>💾 บันทึกแพลนงาน</b> หรือ <b>✅ Confirm ส่งให้ชิปปิ้ง</b> • ไม่ได้ทำวันนี้: ย้ายวัน TRANSPORT ที่ ERP KOLA'+
     (kola ? ' • ไม่ทำแล้ว: ลบงานที่ <a href="#" data-act="gotr">📥 รับ Transport Request</a>' : '')+
     ' • ลบแพลนไม่ได้ลบงานที่ส่งมา งานจึงยังขึ้นอยู่ที่นี่</div></div>';
 }
@@ -413,11 +407,14 @@ function plStatusHtml(){
 function plRender(){
   var d=plan.data; if(!d) return;
   // แถบวันที่ที่มีแพลนช่วงใกล้ ๆ
-  $('pl-recent').innerHTML=(d.recent||[]).map(function(r){
+  // สถานะงาน 4 วัน: 2 วันก่อน · เมื่อวาน · วันนี้ · พรุ่งนี้ (ผู้ใช้กำหนด 3 ธ.ค. 69)
+  var today=plYmd(new Date());
+  $('pl-recent').innerHTML=[[-2,'2 วันก่อน'],[-1,'เมื่อวาน'],[0,'วันนี้'],[1,'พรุ่งนี้']].map(function(x){
+    var date=plAddDays(today, x[0]), r=(d.recent||[]).filter(function(y){ return y.date===date; })[0];
     var st=plState(r), s=PL_STATE[st];
-    return '<button class="pl-day '+st+(r.date===plan.date?' on':'')+'" data-date="'+r.date+'" title="'+esc(s.label)+' • '+r.items+' ตู้">'+plDmy(r.date).slice(0,5)+
-      ' <span>'+s.icon+' '+esc(s.short)+' · '+r.items+'</span></button>';
-  }).join('')+((d.recent||[]).length?'<span class="pl-legend">✅ Confirm แล้ว · ⛔ ยกเลิก Confirm · 📝 ร่าง</span>':'');
+    return '<button class="pl-day '+st+(date===plan.date?' on':'')+'" data-date="'+date+'" title="'+esc(s.label)+(r?' • '+r.items+' ตู้':'')+'"><b>'+x[1]+'</b> '+plDmy(date).slice(0,5)+
+      ' <span>'+s.icon+' '+esc(s.short||'ยังไม่มีแพลน')+(r?' · '+r.items:'')+'</span></button>';
+  }).join('')+'<span class="pl-legend">✅ Confirm แล้ว · ⛔ ยกเลิก Confirm · 📝 ร่าง · ○ ยังไม่มีแพลน</span>';
 
   var confirmed = d.plan && d.plan.status==='confirmed';
   var html='<div class="pl-head">'+plStatusHtml()+(plan.dirty?' <span class="pill rejected">มีการแก้ไขที่ยังไม่บันทึก</span>':'')+'</div>';
@@ -445,12 +442,16 @@ function plRender(){
   if(plGroups().some(function(g){ return g.key.charAt(0)!=='#'; })){
     html+='<div class="pl-grp-acts"><span class="muted">BL ละแถว กด ▸ เพื่อดูรายตู้ (เลขตู้ · คนขับ · ทะเบียน · เบอร์)</span>'+
       '<button class="btn btn-ghost btn-sm" data-act="expandall">ขยายทั้งหมด</button>'+
-      '<button class="btn btn-ghost btn-sm" data-act="collapseall">หุบทั้งหมด</button></div>';
+      '<button class="btn btn-ghost btn-sm" data-act="collapseall">หุบทั้งหมด</button>'+
+      // 📋 บันทึกตารางขนส่ง — ขวาบนของตาราง เด่น ๆ (ผู้ใช้กำหนด 3 ธ.ค. 69)
+      (plan.date>='2026-12-01' && d.plan ? '<span style="margin-left:auto;display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap">'+plTableStateHtml()+
+        '<button class="btn btn-ok" data-act="tsave" style="font-size:15px;padding:10px 18px" title="เอาแพลนที่บันทึกไว้ไปลงตารางขนส่ง">📋 บันทึกตารางขนส่ง</button></span>' : '')+
+      '</div>';
   }
 
   if(!plan.rows.length){
     html+='<div class="center-load muted">ไม่มีงาน'+(plan.date>='2026-12-01' ? 'ที่ ERP KOLA ส่งมา' : 'ในตาราง MAESOT FREEZONE / TRANSIT')+' ของวันที่ '+plDmy(plan.date)+
-      ' — อัปไฟล์คนขับรถเพื่อเพิ่มงานจากไฟล์ หรือกด “＋ เพิ่มแถว”</div>';
+      ' — อัปไฟล์คนขับรถเพื่อเพิ่มงานจากไฟล์</div>';
   } else {
     html+='<div class="tablewrap pl-wrap"><table class="inv-tbl pl-tbl"><thead><tr>'+
       '<th>#</th><th>ที่มา</th><th>ETA</th><th>BL</th><th>สถานะ</th><th>เลขตู้</th><th>PORT</th><th>ปลายทาง</th><th>ชื่อ พขร</th><th>ทะเบียน</th><th>โทรศัพท์</th><th>ชิปปิ้ง</th>'+
@@ -459,20 +460,17 @@ function plRender(){
   }
 
   html+='<div class="pl-actions">'+
-    '<button class="btn btn-ghost btn-sm" data-act="addrow">＋ เพิ่มแถว</button>'+
     (plan.rows.length?'<button class="btn btn-primary btn-sm" data-act="notifyimg" title="สร้างรูปสรุปงานของวันนี้ ไว้ส่งไลน์ให้ชิปปิ้ง">📣 แจ้งชิปปิ้ง</button>'+
       '<button class="btn btn-ghost btn-sm" data-act="eoprint" title="รวมไฟล์ E-Office หลาย BL แล้วปริ้นทีเดียว">🖨 ปริ้น E-Office</button>':'')+
     (confirmed?'<button class="btn btn-ghost btn-sm" data-act="rcsend" title="ส่งการ์ดงานปล่อยตู้ (ทะเบียน · เบอร์ · ปุ่มสถานะ) เข้ากลุ่ม LINE ของชิปปิ้งแต่ละคน">📲 ส่งการ์ดเข้ากลุ่ม LINE</button>':'')+
     '<button class="btn btn-ghost btn-sm" data-act="reauto" title="เลือกชิปปิ้งใหม่ตามท่า/ชีต (ยกเว้นแถวที่แก้เอง)">↺ เลือกชิปปิ้งตามท่าอีกครั้ง</button>'+
     '<span class="grow"></span>'+
-    (d.plan?'<button class="btn btn-ghost btn-sm" data-act="delete" style="color:#b91c1c">ลบแพลน</button>':'')+
     // ปุ่ม 3 อย่างแยกกัน (ผู้ใช้กำหนด 3 ธ.ค. 69): บันทึกแพลน · Confirm ส่งให้ชิปปิ้ง · ลงตารางขนส่ง
     '<button class="btn btn-primary" data-act="save" title="บันทึกข้อมูลในหน้านี้ สถานะแพลนไม่เปลี่ยน ยังไม่ลงตารางขนส่ง">💾 บันทึกแพลนงาน</button>'+
     (confirmed
       ? '<button class="btn btn-ghost" data-act="unconfirm">ยกเลิก Confirm (ซ่อนจากชิปปิ้ง)</button>'
       : '<button class="btn btn-ok" data-act="confirm" title="บันทึก + ชิปปิ้งเห็นงาน (ยังไม่ลงตารางขนส่ง)">✅ Confirm ส่งให้ชิปปิ้ง</button>')+
-    (plan.date>='2026-12-01' && d.plan ? '<button class="btn btn-ok" data-act="tsave" title="เอาแพลนที่บันทึกไว้ไปลงตารางขนส่ง">📋 บันทึกตารางขนส่ง</button>' : '')+
-    (plan.date>='2026-12-01' && d.plan ? plTableStateHtml() : '')+
+
   '</div>';
   $('pl-body').innerHTML=html;
 }

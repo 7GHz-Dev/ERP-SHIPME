@@ -170,7 +170,8 @@ export async function planLoad(body: ApiBody): Promise<ApiResult> {
     date: jobPlans.inspectDate, status: jobPlans.status, confirmCount: jobPlans.confirmCount, confirmedAt: jobPlans.confirmedAt,
     items: sql<number>`(select count(*)::int from ${jobPlanItems} where ${jobPlanItems.inspectDate} = ${jobPlans.inspectDate})`
   }).from(jobPlans)
-    .where(and(gte(jobPlans.inspectDate, shiftDate(date, -10)), lte(jobPlans.inspectDate, shiftDate(date, 20))))
+    // ครอบทั้งวันที่เปิดดูและวันนี้ — แถบสถานะ 4 วัน (2 วันก่อน · เมื่อวาน · วันนี้ · พรุ่งนี้) อิงวันนี้เสมอ
+    .where(and(gte(jobPlans.inspectDate, shiftDate(date < ymd() ? date : ymd(), -10)), lte(jobPlans.inspectDate, shiftDate(date > ymd() ? date : ymd(), 20))))
     .orderBy(asc(jobPlans.inspectDate));
   const options = await readAppOptions();
   return {
