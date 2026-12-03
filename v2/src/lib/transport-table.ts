@@ -4,6 +4,7 @@ import { transportJobs, transportRecords } from '@/db/schema';
 import { docStatusFor, docSummary } from './doc-status';
 import { noteExtras } from './service-invoices';
 import { docKey } from './transport-docs-rules';
+import { kolaDenied } from './kola-transport';
 import { monthTabName, systemRows, systemTabs } from './transport-records';
 import { prbAmount } from './shipping-reconcile';
 import type { ApiBody, ApiResult } from './types';
@@ -220,4 +221,23 @@ async function loadTransportTable(body: ApiBody): Promise<ApiResult> {
   const raw = source ? await selectRows(and(eq(transportJobs.sourceName, source), eq(transportJobs.sourceSheet, sheet)))
     .orderBy(asc(transportJobs.id)).limit(MAX_TAB_ROWS) : [];
   return { ok: true, tabs, source, sheet, rows: groupByBl(raw) };
+}
+
+/**
+ * ERP-KOLA เปิดดูตารางขนส่ง (เมนู Head Officer / Senior Officer — ผู้ใช้กำหนด 3 ธ.ค. 69) — อ่านอย่างเดียว
+ * ยืนยันตัวด้วย KOLA_SYNC_TOKEN · ส่งเฉพาะคอลัมน์งาน ไม่มีค่าใช้จ่าย / หมายเหตุ / เลขใบแจ้งหนี้ / ลิงก์ไฟล์
+ * body เหมือน transportTable: { source, sheet } = แท็บ · { q } = ค้นทุกแท็บ
+ */
+export async function kolaTransportTable(body: ApiBody): Promise<ApiResult> {
+  const no = kolaDenied(body);
+  if (no) return no;
+  const res = await transportTable({ source: body.source, sheet: body.sheet, q: body.q }, 'kola');
+  if (!res.ok) return res;
+  const tabs = (res.tabs as any[]).map((t) => ({ source: t.source, sheet: t.sheet, bls: t.bls, from: t.from || '', to: t.to || '', system: !!t.system }));
+  const rows = (res.rows as any[]).map((r) => ({
+    id: String(r.id), eta: r.eta || '', transportDate: r.transportDate || '', customer: r.customer || '', vessel: r.vessel || '',
+    bl: r.bl || '', containerNo: r.containerNo || '', quantity: Number(r.quantity) || 0, port: r.port || '', importPort: r.importPort || '',
+    shipping: r.shipping || '', docs: { do: r.docs?.do || 'unknown', eoffice: !!r.docs?.eoffice, decl: !!r.docs?.declMark }
+  }));
+  return { ok: true, tabs, source: res.source || '', sheet: res.sheet || '', q: res.q || '', truncated: !!res.truncated, rows };
 }

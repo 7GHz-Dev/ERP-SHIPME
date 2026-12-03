@@ -65,7 +65,7 @@ import { ocrDiagnostics, signSlipUpload, verifySlip } from './slip';
 import { saveDataImage } from './storage';
 import { lookupTransport, transportDiagnostics } from './transport';
 import { pruneTransportSheets, syncTransportSheet, transportSyncStatus } from './transport-sync';
-import { TRANSPORT_VIEW_ROLES, transportTable } from './transport-table';
+import { TRANSPORT_VIEW_ROLES, kolaTransportTable, transportTable } from './transport-table';
 import { setDeclFlag } from './doc-status';
 import { releaseBoard, releaseBoardSet, releaseCardsInfo, releaseCardsSend, releaseGroupSet } from './release-cards';
 import {
@@ -472,6 +472,8 @@ const handlers: Record<string, Handler> = {
   kolaDocRegister,
   kolaDocList,
   kolaDocDelete,
+  // ERP-KOLA (Head Officer / Senior Officer) เปิดดูตารางขนส่ง — อ่านอย่างเดียว ไม่มีค่าใช้จ่าย · KOLA_SYNC_TOKEN
+  kolaTransportTable,
   transportSyncStatus: async (body) => {
     const session = await guard(body, ['admin', 'manager']);
     return session.error || transportSyncStatus();
