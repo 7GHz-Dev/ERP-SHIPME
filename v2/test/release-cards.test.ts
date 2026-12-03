@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardToken, carousels, readBoardToken, releaseStatus, statusPatch } from '../src/lib/release-cards';
+import { boardToken, carousels, readBoardToken, releaseStatus, roundPlan, statusPatch } from '../src/lib/release-cards';
 
 const base = { cardHandedAt: '', cardHandedBy: '', cardAckAt: '', xrayStatus: 'pending', xrayAt: '', xrayNote: '', releasedAt: '', releasedBy: '', eirHandedAt: '', eirHandedBy: '' };
 
@@ -51,4 +51,28 @@ test('board link: signed, scoped to date + shipper, expires', () => {
   assert.equal(readBoardToken(`${forged}.${sig}`, now), null);
   assert.equal(readBoardToken(`${p}.x${sig.slice(1)}`, now), null);
   assert.equal(readBoardToken('', now), null);
+});
+
+test('roundPlan: normal round = only changes · full = every complete BL again (send many times)', () => {
+  const job = (key: string, signature: string, complete = true) => ({ key, bl: key, signature, complete, boxes: [], port: '' }) as any;
+  const card = (blKey: string, signature: string, state = 'sent', sentAt = 't1') => ({ id: blKey, blKey, bl: blKey, signature, state, sentAt }) as any;
+  const jobs = [job('A', 's1'), job('B', 's2'), job('C', 's3', false)];
+  const rows = [card('A', 's1'), card('B', 'old'), card('Z', 'sz')];
+
+  const normal = roundPlan(jobs, rows, false);
+  assert.deepEqual(normal.added.map((j) => j.key), []);
+  assert.deepEqual(normal.changed.map((j) => j.key), ['B']);
+  assert.deepEqual(normal.removed.map((r) => r.blKey), ['Z']);
+  assert.equal(normal.full, false);
+
+  const full = roundPlan(jobs, rows, true);
+  assert.deepEqual(full.added.map((j) => j.key), ['A', 'B'], 'full = every BL with complete driver data, changed or not');
+  assert.deepEqual(full.changed, []);
+  assert.deepEqual(full.removed.map((r) => r.blKey), ['Z'], 'removed BLs still announced');
+  assert.equal(full.full, true);
+  assert.equal(full.rounds, 1);
+
+  const same = roundPlan([job('A', 's1')], [card('A', 's1')], false);
+  assert.equal(same.added.length + same.changed.length + same.removed.length, 0, 'nothing changed = nothing in a normal round');
+  assert.equal(roundPlan([job('A', 's1')], [card('A', 's1')], true).added.length, 1, 'nothing changed + full = resend');
 });

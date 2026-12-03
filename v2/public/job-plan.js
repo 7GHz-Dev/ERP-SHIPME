@@ -566,7 +566,7 @@ function plToggleDecl(b){
  * ส่งการ์ดงานปล่อยตู้เข้ากลุ่ม LINE ของชิปปิ้ง (release-cards.ts) — แยกกลุ่มรายชิปปิ้ง
  * ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้และยังไม่เคยส่ง (BL ละครั้งเดียว) · ผูกกลุ่มกับชิปปิ้งในหน้าต่างนี้
  */
-var RC_STATE={ sent:'✅ ส่งแล้ว', nothing:'ไม่มีอะไรเปลี่ยน — ไม่ได้ส่ง', demo:'🧪 DEMO (ยังไม่ได้ตั้งค่า LINE — ไม่ได้ส่งจริง)', failed:'⚠️ ส่งไม่สำเร็จ', duplicate:'✅ ส่งแล้ว', no_group:'ยังไม่ได้เลือกกลุ่ม' };
+var RC_STATE={ sent:'✅ ส่งแล้ว', nothing:'ไม่มีอะไรเปลี่ยน — ไม่ได้ส่ง (กด 🔁 ส่งซ้ำทั้งชุด ถ้าต้องการส่งอีกครั้ง)', demo:'🧪 DEMO (ยังไม่ได้ตั้งค่า LINE — ไม่ได้ส่งจริง)', failed:'⚠️ ส่งไม่สำเร็จ', duplicate:'✅ ส่งแล้ว', no_group:'ยังไม่ได้เลือกกลุ่ม' };
 function plRcDialog(){
   if(plan.dirty){ toast('มีการแก้ไขแพลนที่ยังไม่บันทึก — กดบันทึกก่อน แล้วค่อยส่งการ์ด', 4500); return; }
   var bg=document.createElement('div'); bg.className='modal-bg';
@@ -587,9 +587,9 @@ function plRcDialog(){
     var opts=function(sel){ return '<option value="">— เลือกกลุ่ม LINE —</option>'+g.map(function(x){ return '<option value="'+esc(x.id)+'"'+(x.id===sel?' selected':'')+'>'+esc(x.name)+'</option>'; }).join(''); };
     var rows=info.shippers.map(function(s){
       var r=results && results.filter(function(x){ return x.username===s.username; })[0];
-      var todo=(s.added||[]).length+(s.changed||[]).length+(s.removed||[]).length, can=s.groupId && todo;
+      var todo=(s.added||[]).length+(s.changed||[]).length+(s.removed||[]).length, can=s.groupId && (todo || s.sendable);
       var list=function(a){ return esc((a||[]).join('\n')); };
-      return '<tr><td><input type="checkbox" class="pl-rc-pick" data-u="'+esc(s.username)+'"'+(can?' checked':' disabled')+' aria-label="ส่ง '+esc(s.name)+'" style="width:auto"></td>'+
+      return '<tr><td><input type="checkbox" class="pl-rc-pick" data-u="'+esc(s.username)+'"'+(!can?' disabled':todo?' checked':'')+' aria-label="ส่ง '+esc(s.name)+'" style="width:auto"></td>'+
         '<td><b>'+esc(s.name)+'</b><div class="pl-sub">'+s.boxes+' ตู้ • '+s.bls+' BL</div></td>'+
         '<td><select class="pl-in pl-rc-grp" data-u="'+esc(s.username)+'" aria-label="กลุ่ม LINE ของ '+esc(s.name)+'">'+opts(s.groupId)+'</select></td>'+
         '<td style="font-size:13px">'+(s.rounds?'<div class="muted">ส่งแล้ว <b>'+s.rounds+'</b> รอบ</div>':'<div class="muted">ยังไม่เคยส่ง</div>')+
@@ -603,12 +603,12 @@ function plRcDialog(){
     }).join('');
     bg.querySelector('#pl-rc-body').innerHTML=
       (info.mode!=='live'?'<div class="pill pending" style="display:inline-block;margin-bottom:8px">🧪 LINE ยังไม่พร้อม (DEMO) — ระบบบันทึกการ์ดไว้แต่ไม่ส่งจริง</div>':'')+
-      '<p class="muted" style="margin:0 0 10px">ส่งเป็นรอบ ให้กลุ่มไม่รก (แนะนำวันละ 1–2 รอบ) — <b>รอบแรก</b> ส่งการ์ดทุก BL • <b>รอบต่อไป</b> ส่งเฉพาะที่เปลี่ยนจากรอบก่อน (BL ใหม่ · เปลี่ยนรถ/คนขับ/ตู้ · เอาออก) ในข้อความเดียว • ส่งเฉพาะ BL ที่ใส่ชื่อคนขับ ทะเบียน และเบอร์ครบทุกตู้ • แก้แพลนหลายครั้งแล้วค่อยกดส่งทีเดียวได้ — ชิปปิ้งเห็นข้อมูลล่าสุดในหน้าสถานะเสมอ</p>'+
+      '<p class="muted" style="margin:0 0 10px">ส่งเป็นรอบ ให้กลุ่มไม่รก (แนะนำวันละ 1–2 รอบ) — <b>รอบแรก</b> ส่งการ์ดทุก BL • <b>รอบต่อไป</b> ส่งเฉพาะที่เปลี่ยนจากรอบก่อน (BL ใหม่ · เปลี่ยนรถ/คนขับ/ตู้ · เอาออก) ในข้อความเดียว • ส่งเฉพาะ BL ที่ใส่ชื่อคนขับ ทะเบียน และเบอร์ครบทุกตู้ • แก้แพลนหลายครั้งแล้วค่อยกดส่งทีเดียวได้ — ชิปปิ้งเห็นข้อมูลล่าสุดในหน้าสถานะเสมอ • ต้องการส่งอีกครั้งแม้ไม่มีอะไรเปลี่ยน ติ๊กชิปปิ้งแล้วกด <b>🔁 ส่งซ้ำทั้งชุด</b> (ส่งการ์ดทุก BL ใหม่ ส่งได้หลายครั้ง)</p>'+
       (g.length?'':'<div class="pl-noplan" style="margin-bottom:10px">ยังไม่มีกลุ่ม LINE ให้เลือก — เชิญ LINE OA ของ SHIPME เข้ากลุ่มของชิปปิ้ง แล้วพิมพ์ข้อความอะไรก็ได้ 1 ครั้งในกลุ่ม จากนั้นกดโหลดใหม่</div>')+
       (info.shippers.length?'<div class="tablewrap"><table class="inv-tbl"><thead><tr><th></th><th>ชิปปิ้ง</th><th>กลุ่ม LINE</th><th>BL</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
         :'<div class="muted">ยังไม่มีงานที่กำหนดชิปปิ้งในแพลนนี้</div>')+
       '<div class="actions" style="margin-top:10px"><button class="btn btn-ghost btn-sm" data-x>ปิด</button><button class="btn btn-ghost btn-sm" data-reload>โหลดใหม่</button>'+
-      '<button class="btn btn-primary btn-sm" data-send>📲 ส่งการ์ด</button></div>';
+      '<button class="btn btn-ghost btn-sm" data-full>🔁 ส่งซ้ำทั้งชุด</button><button class="btn btn-primary btn-sm" data-send>📲 ส่งการ์ด</button></div>';
     bg.querySelector('[data-x]').onclick=close;
     bg.querySelector('[data-reload]').onclick=function(){ results=null; load(); };
     [].forEach.call(bg.querySelectorAll('.pl-rc-grp'), function(sel){ sel.onchange=function(){
@@ -619,20 +619,26 @@ function plRcDialog(){
         toast('ผูกกลุ่ม LINE แล้ว'); load();
       }).catch(function(){ sel.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
     }; });
-    var send=bg.querySelector('[data-send]');
-    send.onclick=function(){
+    var send=bg.querySelector('[data-send]'), full=bg.querySelector('[data-full]');
+    /** full = ส่งซ้ำทั้งชุด (ทุก BL ที่ข้อมูลรถครบ แม้ไม่ได้เปลี่ยน) */
+    var doSend=function(isFull){
       var us=[].filter.call(bg.querySelectorAll('.pl-rc-pick'), function(c){ return c.checked && !c.disabled; }).map(function(c){ return c.getAttribute('data-u'); });
-      if(!us.length){ toast('ยังไม่ได้เลือกชิปปิ้งที่จะส่ง'); return; }
-      send.disabled=true; send.textContent='กำลังส่ง…';
-      api({action:'releaseCardsSend', token:state.token, date:plan.date, usernames:us}).then(function(res){
+      if(!us.length){ toast(isFull?'ติ๊กเลือกชิปปิ้งที่จะส่งซ้ำก่อน':'ยังไม่ได้เลือกชิปปิ้งที่จะส่ง'); return; }
+      if(isFull && !confirm('ส่งการ์ดทุก BL ซ้ำทั้งชุดเข้ากลุ่มของชิปปิ้ง '+us.length+' คน?\n(รวม BL ที่ไม่ได้เปลี่ยนจากรอบก่อน)')) return;
+      var btn=isFull?full:send, label=btn.textContent;
+      send.disabled=true; full.disabled=true; btn.textContent='กำลังส่ง…';
+      var reset=function(){ send.disabled=false; full.disabled=false; btn.textContent=label; };
+      api({action:'releaseCardsSend', token:state.token, date:plan.date, usernames:us, full:isFull}).then(function(res){
         if(!guard(res)) return;
-        if(!res.ok){ send.disabled=false; send.textContent='📲 ส่งการ์ด'; toast(plErr(res.error)); return; }
+        if(!res.ok){ reset(); toast(plErr(res.error)); return; }
         results=res.results||[];
         var ok=results.filter(function(r){ return r.state==='sent'||r.state==='duplicate'||r.state==='demo'; }).reduce(function(n,r){ return n+r.count; },0);
-        toast((res.mode==='live'?'ส่งการ์ดแล้ว ':'บันทึกการ์ด (DEMO) ')+ok+' BL', 4000);
+        toast((res.mode==='live'?(isFull?'ส่งซ้ำทั้งชุดแล้ว ':'ส่งการ์ดแล้ว '):'บันทึกการ์ด (DEMO) ')+ok+' BL', 4000);
         load();
-      }).catch(function(){ send.disabled=false; send.textContent='📲 ส่งการ์ด'; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
+      }).catch(function(){ reset(); toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
     };
+    send.onclick=function(){ doSend(false); };
+    full.onclick=function(){ doSend(true); };
   }
   load();
 }

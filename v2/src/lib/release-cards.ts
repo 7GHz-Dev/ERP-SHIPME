@@ -359,13 +359,25 @@ const LIVE = (r: CardRow) => r.state === 'sent' || r.state === 'demo';
 const missingOf = (j: BlJob) => j.boxes.filter((b) => !(text(b.item.driverName) && text(b.item.plate) && smsPhone(b.item.phone))).length;
 
 function diffRound(jobs: BlJob[], rows: CardRow[]) {
+  return roundPlan(jobs, rows, false);
+}
+
+/**
+ * สิ่งที่จะส่งในรอบถัดไป
+ *   full = false → เฉพาะที่เปลี่ยนตั้งแต่รอบก่อน (ไม่มีอะไรเปลี่ยน = ไม่ส่ง)
+ *   full = true  → ส่งซ้ำทั้งชุด: การ์ดแรก + ทุก BL ที่ข้อมูลรถครบ แม้ไม่ได้เปลี่ยน (ผู้ใช้ขอ 3 ธ.ค. 69 — ส่งได้หลายครั้ง) · BL ที่เอาออกยังแจ้งด้วย
+ */
+export function roundPlan(jobs: BlJob[], rows: CardRow[], full: boolean) {
   const live = new Map(rows.filter(LIVE).map((r) => [r.blKey, r]));
   const keys = new Set(jobs.map((j) => j.key));
+  const removed = [...live.values()].filter((r) => !keys.has(r.blKey));
+  const rounds = new Set(rows.filter((r) => r.state !== 'failed').map((r) => r.sentAt)).size;
+  if (full) return { full, rounds, added: jobs.filter((j) => j.complete), changed: [] as BlJob[], removed, waiting: jobs.filter((j) => !j.complete) };
   return {
-    rounds: new Set(rows.filter((r) => r.state !== 'failed').map((r) => r.sentAt)).size,
+    full, rounds,
     added: jobs.filter((j) => j.complete && !live.has(j.key)),
     changed: jobs.filter((j) => j.complete && live.has(j.key) && live.get(j.key)!.signature !== j.signature),
-    removed: [...live.values()].filter((r) => !keys.has(r.blKey)),
+    removed,
     waiting: jobs.filter((j) => !j.complete && (!live.has(j.key) || live.get(j.key)!.signature !== j.signature))
   };
 }
@@ -384,7 +396,7 @@ export async function releaseCardsInfo(body: ApiBody): Promise<ApiResult> {
     const d = diffRound(jobs, sent.filter((r) => String(r.username).toLowerCase() === username));
     shippers.push({
       username, name: await shipperName(username), groupId: map[username] || '', rounds: d.rounds,
-      boxes: jobs.reduce((n, j) => n + j.boxes.length, 0), bls: jobs.length,
+      boxes: jobs.reduce((n, j) => n + j.boxes.length, 0), bls: jobs.length, sendable: jobs.filter((j) => j.complete).length,
       added: d.added.map((j) => j.bl), changed: d.changed.map((j) => j.bl), removed: d.removed.map((r) => r.bl),
       incomplete: d.waiting.map((j) => ({ bl: j.bl, missing: missingOf(j) })),
       ready: d.added.map((j) => j.bl)          // ชื่อเดิม (หน้าต่างรุ่นก่อน)
@@ -431,18 +443,21 @@ async function pushRound(date: string, username: string, jobs: BlJob[], d: Retur
   const ship = await shipperName(username);
   const link: Link = (itemId) => boardUrl(origin, date, username, itemId);
   const round = d.rounds + 1;
-  const first = d.rounds === 0;
+  const first = d.rounds === 0 || d.full;
   const bubbles = first
-    ? [introBubble(date, ship, jobs, link), ...d.added.flatMap((j) => blBubbles(j, ship, '', link))]
+    ? [introBubble(date, ship, jobs, link), ...d.added.flatMap((j) => blBubbles(j, ship, '', link)),
+      ...(d.removed.length ? [changeBubble(date, ship, round, { added: [], changed: [], removed: d.removed }, link)] : [])]
     : [changeBubble(date, ship, round, d, link),
       ...d.added.flatMap((j) => blBubbles(j, ship, '➕ ใหม่', link)), ...d.changed.flatMap((j) => blBubbles(j, ship, '✏️ เปลี่ยนแล้ว', link))];
-  const alt = first ? `งานปล่อยตู้ ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`
+  const alt = d.full && d.rounds ? `ส่งซ้ำทั้งชุด รอบที่ ${round} • งานปล่อยตู้ ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`
+    : first ? `งานปล่อยตู้ ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`
     : `อัปเดตงาน รอบที่ ${round} ${thShortDate(date)} • ${ship}: ใหม่ ${d.added.length} · เปลี่ยน ${d.changed.length} · เอาออก ${d.removed.length} BL`;
   const at = nowIso();
   const res = await pushToDriver({ lineUserId: groupId, driverId: '', kind: 'RELEASE_CARD', ref: `rc:${date}:${username}:r${round}:${at}`, messages: carousels(bubbles, alt) });
   const ok = res.state !== 'failed';
   const state = res.state === 'duplicate' ? 'sent' : res.state;
-  for (const j of [...d.added, ...(ok ? d.changed : [])]) {
+  // ส่งซ้ำทั้งชุดไม่สำเร็จ = ไม่ทับสถานะเดิมของ BL ที่กลุ่มรู้อยู่แล้ว
+  for (const j of [...(ok || !d.full ? d.added : []), ...(ok ? d.changed : [])]) {
     const row = { bl: j.bl, groupId, signature: j.signature, sentAt: at, sentBy: actor, state };
     await db.insert(releaseCards).values({ id: id('rc_'), inspectDate: date, username, blKey: j.key, ...row })
       .onConflictDoUpdate({ target: [releaseCards.inspectDate, releaseCards.username, releaseCards.blKey], set: row });
@@ -451,7 +466,10 @@ async function pushRound(date: string, username: string, jobs: BlJob[], d: Retur
   return { ...res, round };
 }
 
-/** ส่งการ์ดเข้ากลุ่ม: { date, usernames?: [] } — รอบแรกส่งทั้งชุด รอบต่อไปส่งเฉพาะที่เปลี่ยน · ไม่มีอะไรเปลี่ยน = ไม่ส่ง */
+/**
+ * ส่งการ์ดเข้ากลุ่ม: { date, usernames?: [], full?: true } — รอบแรกส่งทั้งชุด รอบต่อไปส่งเฉพาะที่เปลี่ยน · ไม่มีอะไรเปลี่ยน = ไม่ส่ง
+ * full = ส่งซ้ำทั้งชุด (ทุก BL ที่ข้อมูลรถครบ) — ส่งได้กี่ครั้งก็ได้
+ */
 export async function releaseCardsSend(body: ApiBody, user: { username: string }): Promise<ApiResult> {
   const date = text(body.date, 10);
   if (!validYmd(date)) return { ok: false, error: 'bad_date' };
@@ -464,7 +482,7 @@ export async function releaseCardsSend(body: ApiBody, user: { username: string }
     if (!s.groupId) { results.push({ username: s.username, name: s.name, state: 'no_group', count: 0 }); continue; }
     const jobs = await dayJobs(date, s.username);
     const rows = await db.select().from(releaseCards).where(and(eq(releaseCards.inspectDate, date), eq(releaseCards.username, s.username)));
-    const d = diffRound(jobs, rows);
+    const d = roundPlan(jobs, rows, body.full === true);
     const count = d.added.length + d.changed.length + d.removed.length;
     if (!count) { results.push({ username: s.username, name: s.name, state: 'nothing', count: 0 }); continue; }
     const res = await pushRound(date, s.username, jobs, d, origin, user.username);
