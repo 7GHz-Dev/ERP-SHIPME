@@ -171,6 +171,8 @@
     if(col.t==='star') return String(v||'').indexOf('*')<0;
     return !String(v==null?'':v).trim();
   }
+  /** แลก DO จาก KOLA มีค่าแลก DO ล่าช้ารวมอยู่ไหม (แยกรายการใน row.kola.lines) */
+  function doLate(r){ return ((r.kola && r.kola.lines) || []).some(function(l){ return l.col==='doFee' && /ล่าช้า/.test(l.label||''); }); }
   function cell(col, row){
     var v=row[col.k];
     if(col.k==='_where') return '<td class="tt-where">'+esc(row.source)+'<br>'+esc(row.sheet)+'</td>';
@@ -390,7 +392,11 @@
           if(c.t==='docs') return docsCell(r, at);
           var h=cell(c,r);
           // ยอดจาก ERP KOLA — กดดูแยกรายการ (ไม่ใช่ช่องแก้)
-          if(kc.indexOf(c.k)>=0) return h.replace('<td class="', '<td data-i="'+at+'" data-bd="'+c.k+'" title="ยอดจาก ERP KOLA — กดดูแยกรายการ" class="kv ');
+          if(kc.indexOf(c.k)>=0){
+            // แลก DO จาก KOLA ที่มีแค่ค่า DO (ไม่มีค่าแลก DO ล่าช้า) ไม่ต้องเน้นสีแดง (ผู้ใช้กำหนด 3 ธ.ค. 69)
+            if(c.k==='doFee' && !doLate(r)) h=h.replace(' red"','"');
+            return h.replace('<td class="', '<td data-i="'+at+'" data-bd="'+c.k+'" title="ยอดจาก ERP KOLA — กดดูแยกรายการ" class="kv ');
+          }
           if(!ed || !EDIT[c.k]) return h;
           var attr=' data-i="'+at+'" data-k="'+c.k+'" title="คลิกเพื่อแก้"';
           return /^<td class="/.test(h) ? h.replace('<td class="', '<td'+attr+' class="ed ') : h.replace('<td', '<td'+attr+' class="ed"');
