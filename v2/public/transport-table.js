@@ -434,7 +434,7 @@
           var i=st.rows.indexOf(row);
           if(res.hidden){
             if(i>=0) st.rows.splice(i,1);
-            render(); msg('บันทึกแล้ว — แถวนี้ย้ายออกจากตารางนี้ (จะแสดงเมื่อ BL อยู่ในแพลนที่ Confirm ของวันนั้น)', true);
+            render(); msg('บันทึกแล้ว — แถวนี้ย้ายไปวัน/เดือนอื่นแล้ว', true);
             return;
           }
           if(i>=0) st.rows[i]=Object.assign({}, row, res.row);

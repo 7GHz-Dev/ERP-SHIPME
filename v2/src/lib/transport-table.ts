@@ -11,15 +11,16 @@ import { round2 } from './utils';
 
 /**
  * ตารางขนส่ง (อ่านอย่างเดียว) — ข้อมูลชุดเดียวกับชีตงานขนส่งที่ Apps Script sync เข้ามา (transport_jobs)
- * ทุกคนที่ล็อกอินเห็นทุกงานทุกคอลัมน์ ยกเว้นบัญชีพาร์ทเนอร์คนขับ (ttn-admin-driver)
+ * เห็นได้: TRANSPORT_VIEW_ROLES (ไม่รวมพนักงานชิปปิ้ง / พาร์ทเนอร์คนขับ) · ค่าใช้จ่ายเห็นเฉพาะฝ่ายบัญชี + ADMIN
  * หน้า admin แท็บ "ตารางขนส่ง" และหน้า /transport (ลิงก์จากหน้าพนักงาน) ใช้ตัวนี้
  *
  * รูปแบบตามแท็บ "สำเนาของ พฤศจิกายน69" ในชีต: 1 แถว = 1 BL (เลขตู้เรียงในช่องเดียว จำนวนตู้ = จำนวนเลขตู้)
  * คอลัมน์ พรบ. / ค่าบริการ พรบ. / ค่าแลก ER / น็อคตู้ / ยางเกิน / สำแดงเท็จ อ่านจากหมายเหตุ
  * (ตัวอ่านเดียวกับใบแจ้งหนี้ค่าบริการและรายได้ชิปปิ้ง) แล้วหักออกจาก คชจ. อื่นๆ ที่เป็นยอดรวมของรายการพวกนี้
  */
+// พนักงานชิปปิ้งไม่เห็นตารางขนส่ง (ผู้ใช้กำหนด 3 ธ.ค. 69) — ซ่อนเมนูในหน้าพนักงาน + API ไม่ให้
 export const TRANSPORT_VIEW_ROLES = [
-  'admin', 'manager', 'manager-account', 'employee-account', 'employee-shipping', 'employee-office'
+  'admin', 'manager', 'manager-account', 'employee-account', 'employee-office'
 ];
 const SOURCE_ORDER = ['MAESOT FREEZONE', 'TRANSIT'];
 const MAX_TAB_ROWS = 5000;

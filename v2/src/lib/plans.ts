@@ -184,6 +184,8 @@ export async function planLoad(body: ApiBody): Promise<ApiResult> {
     docs: await docStatusFor([...items, ...jobs].map((row) => row.bl)),
     // เลื่อนวัน TRANSPORT (เข้า/ออกจากวันนี้) พร้อมเหตุผล — plan-reschedule.ts
     reschedules: await reschedulesFor(date),
+    // กดบันทึกตารางขนส่งล่าสุดเมื่อไร (เทียบกับบันทึกแพลนล่าสุด = แพลนเปลี่ยนหลังลงตารางหรือยัง)
+    tableSavedAt: await tableSavedAt(date),
     recent
   };
 }
@@ -194,6 +196,9 @@ export async function planSave(body: ApiBody, user: { username: string }): Promi
   const date = cleanDate(body.date);
   if (!date) return { ok: false, error: 'bad_date' };
   const confirm = body.mode === 'confirm';
+  // 💾 บันทึกแพลนงาน (mode=save): บันทึกเฉย ๆ สถานะเดิมไม่เปลี่ยน (Confirm แล้วก็ยัง Confirm) — ผู้ใช้กำหนด 3 ธ.ค. 69
+  // ไม่ลงตารางขนส่ง — ลงตารางที่ปุ่ม "📋 บันทึกตารางขนส่ง" (planTransportSave)
+  const keep = body.mode === 'save';
   const list = Array.isArray(body.items) ? body.items : [];
   if (list.length > MAX_ITEMS) return { ok: false, error: 'too_many_items' };
   if (confirm && !list.length) return { ok: false, error: 'plan_empty' };
@@ -226,7 +231,9 @@ export async function planSave(body: ApiBody, user: { username: string }): Promi
       createdAt: at, updatedAt: at
     });
   }
-  if (confirm && unassigned) return { ok: false, error: 'plan_unassigned', detail: String(unassigned) };
+  const status = confirm ? 'confirmed' : (keep && plan ? plan.status : 'draft');
+  // แพลนที่ชิปปิ้งเห็นอยู่ (Confirm) ห้ามมีแถวที่ไม่ได้เลือกชิปปิ้ง
+  if (status === 'confirmed' && unassigned) return { ok: false, error: 'plan_unassigned', detail: String(unassigned) };
 
   const driverFile = text(body.driverFile, 160);
   await db.transaction(async (tx) => {
@@ -239,7 +246,7 @@ export async function planSave(body: ApiBody, user: { username: string }): Promi
       });
     } else {
       await tx.update(jobPlans).set({
-        status: confirm ? 'confirmed' : 'draft',
+        status,
         driverFile: driverFile || plan.driverFile,
         confirmCount: confirm ? plan.confirmCount + 1 : plan.confirmCount,
         updatedBy: user.username, updatedAt: at,
@@ -252,9 +259,30 @@ export async function planSave(body: ApiBody, user: { username: string }): Promi
 
   const perShipper: Record<string, number> = {};
   for (const row of values) perShipper[row.username || ''] = (perShipper[row.username || ''] || 0) + 1;
-  // Confirm (งานตั้งแต่ ธ.ค. 69) → กรอกลงตารางขนส่งของระบบ
-  const transportTable = confirm ? await planToTransportTable(date, values, user.username) : null;
-  return { ok: true, date, status: confirm ? 'confirmed' : 'draft', items: values.length, perShipper, transportTable };
+  return { ok: true, date, status, items: values.length, perShipper };
+}
+
+/**
+ * 📋 บันทึกตารางขนส่ง — เอาแพลนที่บันทึกไว้ (ไม่ใช่ที่ค้างบนหน้าจอ) ไปกรอกตารางขนส่งของระบบ (plan-to-transport.ts)
+ * ตารางขนส่งแสดงตามที่กดครั้งล่าสุด · งานก่อน ธ.ค. 69 ใช้ชีต (คืน transportTable = null)
+ */
+export async function planTransportSave(body: ApiBody, user: { username: string }): Promise<ApiResult> {
+  const date = cleanDate(body.date);
+  if (!date) return { ok: false, error: 'bad_date' };
+  const [plan] = await db.select().from(jobPlans).where(eq(jobPlans.inspectDate, date)).limit(1);
+  if (!plan) return { ok: false, error: 'plan_not_saved' };
+  const items = await db.select().from(jobPlanItems).where(eq(jobPlanItems.inspectDate, date)).orderBy(asc(jobPlanItems.seq));
+  if (!items.length) return { ok: false, error: 'plan_empty' };
+  const transportTable = await planToTransportTable(date, items, user.username);
+  if (!transportTable) return { ok: false, error: 'sheet_month' };
+  return { ok: true, date, transportTable };
+}
+
+/** เวลาที่กดบันทึกตารางขนส่งล่าสุดของวัน ('' = ยังไม่เคย) — แสดงในหน้าแพลนงาน */
+async function tableSavedAt(date: string) {
+  const [r] = await db.select({ at: sql<string>`coalesce(max(${transportRecords.tableSavedAt}), '')` }).from(transportRecords)
+    .where(eq(transportRecords.transportDate, date));
+  return r?.at || '';
 }
 
 export async function planDelete(body: ApiBody): Promise<ApiResult> {

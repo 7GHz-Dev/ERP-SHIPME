@@ -404,6 +404,7 @@ export const transportRecords = pgTable('transport_records', {
   note: text('note').notNull().default(''),
   docSentDate: text('doc_sent_date').notNull().default(''),
   importedFrom: text('imported_from').notNull().default(''),  // import | kola
+  tableSavedAt: text('table_saved_at').notNull().default(''),  // กด "บันทึกตารางขนส่ง" ที่แพลนงานแล้ว = แสดงในตารางขนส่ง ('' = ยังไม่ลง / เอาออกจากแพลนแล้ว)
   createdBy: citext('created_by').notNull().default(''),
   createdAt: text('created_at').notNull(),
   updatedBy: citext('updated_by').notNull().default(''),

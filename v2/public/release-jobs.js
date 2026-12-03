@@ -312,5 +312,6 @@ function rlStopTimer(){ if(rl.timer){ clearInterval(rl.timer); rl.timer=null; } 
 // สคริปต์หลักเข้าแอปให้ก่อนไฟล์นี้โหลด (กรณีจำ session ไว้) — ตั้งป้ายจำนวนงานตามมาทีหลัง
 if(state.user && state.user.role==='employee-shipping'){
   releaseBadge();
-  if(location.hash==='#release') openRelease('');
+  // เมนูงานปล่อยปิดอยู่ (index.html RELEASE_MENU_ON) — ลิงก์ #release ไม่เปิดหน้านี้
+  if(location.hash==='#release' && typeof RELEASE_MENU_ON!=='undefined' && RELEASE_MENU_ON) openRelease('');
 }

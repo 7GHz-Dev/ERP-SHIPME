@@ -346,48 +346,112 @@ function miniBubble(b: Box, bl: string, by: string, at: string) {
 
 // ---------------- ส่งการ์ด (ผู้จัดการกดที่แพลนงาน) ----------------
 
-/** หน้าต่างส่งการ์ด: ชิปปิ้งในแพลนของวัน + กลุ่มที่ผูก + BL ครบ/ไม่ครบ/ส่งแล้ว */
+/**
+ * การส่งเป็นรอบ (ผู้ใช้กำหนด 3 ธ.ค. 69 — แพลนเปลี่ยนได้หลายครั้งในวัน แต่ส่งเข้ากลุ่มแค่ 1-2 รอบ):
+ *   รอบแรก  = การ์ดแรก + การ์ดทุก BL ที่ข้อมูลรถครบ
+ *   รอบต่อไป = ส่งเฉพาะที่เปลี่ยนตั้งแต่รอบก่อน ในข้อความเดียว: การ์ดสรุปการเปลี่ยนแปลง (➕ BL ใหม่ · ✏️ เปลี่ยนรถ/คนขับ/ตู้ · ➖ เอาออก)
+ *             + การ์ดของ BL ที่เพิ่ม/เปลี่ยน
+ *   release_cards = สถานะล่าสุดที่กลุ่มรู้ต่อ BL (signature ตอนส่ง) · state removed = แจ้งเอาออกแล้ว · failed = ส่งไม่สำเร็จ (ส่งใหม่ได้)
+ *   จำนวนรอบ = จำนวนครั้งที่ส่งสำเร็จ (sent_at ไม่ซ้ำ)
+ */
+type CardRow = typeof releaseCards.$inferSelect;
+const LIVE = (r: CardRow) => r.state === 'sent' || r.state === 'demo';
+const missingOf = (j: BlJob) => j.boxes.filter((b) => !(text(b.item.driverName) && text(b.item.plate) && smsPhone(b.item.phone))).length;
+
+function diffRound(jobs: BlJob[], rows: CardRow[]) {
+  const live = new Map(rows.filter(LIVE).map((r) => [r.blKey, r]));
+  const keys = new Set(jobs.map((j) => j.key));
+  return {
+    rounds: new Set(rows.filter((r) => r.state !== 'failed').map((r) => r.sentAt)).size,
+    added: jobs.filter((j) => j.complete && !live.has(j.key)),
+    changed: jobs.filter((j) => j.complete && live.has(j.key) && live.get(j.key)!.signature !== j.signature),
+    removed: [...live.values()].filter((r) => !keys.has(r.blKey)),
+    waiting: jobs.filter((j) => !j.complete && (!live.has(j.key) || live.get(j.key)!.signature !== j.signature))
+  };
+}
+
+/** หน้าต่างส่งการ์ด: ชิปปิ้งในแพลนของวัน (+ คนที่เคยได้การ์ดวันนั้น) · กลุ่มที่ผูก · รอบที่ส่งแล้ว · อะไรเปลี่ยนตั้งแต่รอบก่อน */
 export async function releaseCardsInfo(body: ApiBody): Promise<ApiResult> {
   const date = text(body.date, 10);
   if (!validYmd(date)) return { ok: false, error: 'bad_date' };
   const owners = await db.selectDistinct({ username: jobPlanItems.username }).from(jobPlanItems).where(eq(jobPlanItems.inspectDate, date));
   const [map, groups, sent] = await Promise.all([groupMap(), knownGroups(),
     db.select().from(releaseCards).where(eq(releaseCards.inspectDate, date))]);
+  const names = [...new Set([...owners.map((o) => String(o.username || '').toLowerCase()), ...sent.map((r) => String(r.username).toLowerCase())])].filter(Boolean);
   const shippers = [];
-  for (const o of owners.filter((x) => x.username)) {
-    const username = String(o.username).toLowerCase();
+  for (const username of names) {
     const jobs = await dayJobs(date, username);
-    const mine = sent.filter((r) => String(r.username).toLowerCase() === username);
+    const d = diffRound(jobs, sent.filter((r) => String(r.username).toLowerCase() === username));
     shippers.push({
-      username, name: await shipperName(username), groupId: map[username] || '',
+      username, name: await shipperName(username), groupId: map[username] || '', rounds: d.rounds,
       boxes: jobs.reduce((n, j) => n + j.boxes.length, 0), bls: jobs.length,
-      ready: jobs.filter((j) => j.complete && !mine.some((r) => r.blKey === j.key)).map((j) => j.bl),
-      incomplete: jobs.filter((j) => !j.complete).map((j) => ({ bl: j.bl, missing: j.boxes.filter((b) => !(text(b.item.driverName) && text(b.item.plate) && smsPhone(b.item.phone))).length })),
-      sent: mine.filter((r) => r.state !== 'failed').map((r) => r.bl), failed: mine.filter((r) => r.state === 'failed').map((r) => r.bl)
+      added: d.added.map((j) => j.bl), changed: d.changed.map((j) => j.bl), removed: d.removed.map((r) => r.bl),
+      incomplete: d.waiting.map((j) => ({ bl: j.bl, missing: missingOf(j) })),
+      ready: d.added.map((j) => j.bl)          // ชื่อเดิม (หน้าต่างรุ่นก่อน)
     });
   }
   return { ok: true, date, mode: lineMode(), shippers, groups: groups.filter((g) => g.active).map((g) => ({ id: g.id, name: g.name || `กลุ่ม ${g.id.slice(-6)}` })) };
 }
 
-async function pushJobs(date: string, username: string, jobs: BlJob[], allJobs: BlJob[], origin: string, actor: string, note = '') {
+/** การ์ดสรุปการเปลี่ยนแปลงของรอบที่ 2 ขึ้นไป — ➕ BL ใหม่ · ✏️ เปลี่ยนรถ/คนขับ/ตู้ · ➖ เอาออกจากแพลน */
+function changeBubble(date: string, ship: string, round: number, d: { added: BlJob[]; changed: BlJob[]; removed: CardRow[] }, link: Link) {
+  const cell = (t: string, flex: number, align: string, extra: object = {}) => ({ type: 'text', text: t, size: 'xs', flex, align, wrap: true, ...extra });
+  const section = (title: string, color: { bg: string; fg: string }, rows: { bl: string; n: string; port: string }[], strike = false) => rows.length ? [{
+    type: 'box', layout: 'vertical', backgroundColor: color.bg, cornerRadius: '10px', paddingAll: '10px', spacing: 'xs',
+    contents: [
+      { type: 'text', text: `${title} (${rows.length} BL)`, weight: 'bold', size: 'sm', color: color.fg, wrap: true },
+      ...rows.map((r) => ({ type: 'box', layout: 'horizontal', paddingTop: 'xs', contents: [
+        cell(r.bl, 6, 'start', { weight: 'bold', color: '#111111', ...(strike ? { decoration: 'line-through' } : {}) }),
+        cell(r.n, 2, 'center', { color: '#111111' }), cell(r.port, 3, 'end', { color: '#333333' })] }))
+    ]
+  }] : [];
+  const row = (j: BlJob) => ({ bl: j.bl, n: `${j.boxes.length} ตู้`, port: j.port || '-' });
+  return {
+    type: 'bubble', size: 'mega',
+    header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '16px', contents: [
+      { type: 'text', text: `📣 อัปเดตงาน รอบที่ ${round} • ชิปปิ้ง ${ship}`, color: '#C7D2E3', size: 'xs', weight: 'bold', wrap: true },
+      { type: 'text', text: `📅 ${thJobDate(date)}`, color: AMBER, weight: 'bold', size: 'xxl', margin: 'sm', wrap: true },
+      { type: 'text', text: 'เฉพาะที่เปลี่ยนจากรอบก่อน • เลื่อนขวาดูการ์ด BL →', color: '#C7D2E3', size: 'xs', margin: 'sm', wrap: true }
+    ] },
+    body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [
+      ...section('➕ BL ใหม่', { bg: '#E7F8EE', fg: '#05794A' }, d.added.map(row)),
+      ...section('✏️ เปลี่ยนรถ / คนขับ / ตู้', { bg: '#FFF6E0', fg: '#7C4A03' }, d.changed.map(row)),
+      ...section('➖ เอาออกจากแพลน', { bg: '#FDECEC', fg: '#B91C1C' }, d.removed.map((r) => ({ bl: r.bl, n: '-', port: '-' })), true)
+    ] },
+    footer: { type: 'box', layout: 'vertical', contents: [
+      { type: 'button', style: 'primary', color: GREEN, height: 'md', action: { type: 'uri', label: '📋 อัปเดตสถานะ', uri: link() } }
+    ] }
+  };
+}
+
+/** ส่ง 1 รอบของชิปปิ้ง 1 คน (ข้อความเดียว) แล้วจำสิ่งที่กลุ่มรู้ล่าสุด */
+async function pushRound(date: string, username: string, jobs: BlJob[], d: ReturnType<typeof diffRound>, origin: string, actor: string) {
   const groupId = (await groupMap())[username];
   if (!groupId) return { state: 'no_group' as const };
   const ship = await shipperName(username);
   const link: Link = (itemId) => boardUrl(origin, date, username, itemId);
-  const bubbles = [...(note ? [] : [introBubble(date, ship, allJobs, link)]), ...jobs.flatMap((j) => blBubbles(j, ship, note, link))];
-  const alt = `${note || 'งานปล่อยตู้'} ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`;
-  const res = await pushToDriver({ lineUserId: groupId, driverId: '', kind: 'RELEASE_CARD', ref: `rc:${date}:${username}:${jobs.map((j) => j.signature).join(',')}:${nowIso()}`,
-    messages: carousels(bubbles, alt) });
+  const round = d.rounds + 1;
+  const first = d.rounds === 0;
+  const bubbles = first
+    ? [introBubble(date, ship, jobs, link), ...d.added.flatMap((j) => blBubbles(j, ship, '', link))]
+    : [changeBubble(date, ship, round, d, link),
+      ...d.added.flatMap((j) => blBubbles(j, ship, '➕ ใหม่', link)), ...d.changed.flatMap((j) => blBubbles(j, ship, '✏️ เปลี่ยนแล้ว', link))];
+  const alt = first ? `งานปล่อยตู้ ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`
+    : `อัปเดตงาน รอบที่ ${round} ${thShortDate(date)} • ${ship}: ใหม่ ${d.added.length} · เปลี่ยน ${d.changed.length} · เอาออก ${d.removed.length} BL`;
   const at = nowIso();
-  for (const j of jobs) {
-    const row = { bl: j.bl, groupId, signature: j.signature, sentAt: at, sentBy: actor, state: res.state === 'duplicate' ? 'sent' : res.state };
+  const res = await pushToDriver({ lineUserId: groupId, driverId: '', kind: 'RELEASE_CARD', ref: `rc:${date}:${username}:r${round}:${at}`, messages: carousels(bubbles, alt) });
+  const ok = res.state !== 'failed';
+  const state = res.state === 'duplicate' ? 'sent' : res.state;
+  for (const j of [...d.added, ...(ok ? d.changed : [])]) {
+    const row = { bl: j.bl, groupId, signature: j.signature, sentAt: at, sentBy: actor, state };
     await db.insert(releaseCards).values({ id: id('rc_'), inspectDate: date, username, blKey: j.key, ...row })
       .onConflictDoUpdate({ target: [releaseCards.inspectDate, releaseCards.username, releaseCards.blKey], set: row });
   }
-  return res;
+  if (ok) for (const r of d.removed) await db.update(releaseCards).set({ state: 'removed', sentAt: at, sentBy: actor }).where(eq(releaseCards.id, r.id));
+  return { ...res, round };
 }
 
-/** ส่งการ์ดเข้ากลุ่ม: { date, usernames?: [] } — ส่งเฉพาะ BL ข้อมูลครบที่ยังไม่เคยส่ง (BL ละครั้งเดียว · ที่ส่งไม่สำเร็จส่งใหม่ได้) */
+/** ส่งการ์ดเข้ากลุ่ม: { date, usernames?: [] } — รอบแรกส่งทั้งชุด รอบต่อไปส่งเฉพาะที่เปลี่ยน · ไม่มีอะไรเปลี่ยน = ไม่ส่ง */
 export async function releaseCardsSend(body: ApiBody, user: { username: string }): Promise<ApiResult> {
   const date = text(body.date, 10);
   if (!validYmd(date)) return { ok: false, error: 'bad_date' };
@@ -399,12 +463,13 @@ export async function releaseCardsSend(body: ApiBody, user: { username: string }
   for (const s of (info.shippers as any[]).filter((x) => !want.length || want.includes(x.username))) {
     if (!s.groupId) { results.push({ username: s.username, name: s.name, state: 'no_group', count: 0 }); continue; }
     const jobs = await dayJobs(date, s.username);
-    const sentKeys = new Set((await db.select({ k: releaseCards.blKey, st: releaseCards.state }).from(releaseCards)
-      .where(and(eq(releaseCards.inspectDate, date), eq(releaseCards.username, s.username)))).filter((r) => r.st !== 'failed').map((r) => r.k));
-    const pick = jobs.filter((j) => j.complete && !sentKeys.has(j.key));
-    if (!pick.length) { results.push({ username: s.username, name: s.name, state: 'nothing', count: 0 }); continue; }
-    const res = await pushJobs(date, s.username, pick, jobs, origin, user.username);
-    results.push({ username: s.username, name: s.name, state: res.state, error: (res as any).error || '', count: pick.length });
+    const rows = await db.select().from(releaseCards).where(and(eq(releaseCards.inspectDate, date), eq(releaseCards.username, s.username)));
+    const d = diffRound(jobs, rows);
+    const count = d.added.length + d.changed.length + d.removed.length;
+    if (!count) { results.push({ username: s.username, name: s.name, state: 'nothing', count: 0 }); continue; }
+    const res = await pushRound(date, s.username, jobs, d, origin, user.username);
+    results.push({ username: s.username, name: s.name, state: res.state, error: (res as any).error || '', count, round: (res as any).round || 0,
+      added: d.added.length, changed: d.changed.length, removed: d.removed.length });
   }
   return { ok: true, date, mode: lineMode(), results };
 }

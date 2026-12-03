@@ -211,6 +211,13 @@
       "when": 1796203784514,
       "tag": "0029_release_cards",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1796272908610,
+      "tag": "0030_transport_table_saved",
+      "breakpoints": true
     }
   ]
 }

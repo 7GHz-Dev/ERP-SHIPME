@@ -28,7 +28,7 @@ import {
   ledgerDelete, ledgerList, ledgerPresetsSave, ledgerSave, voucherCancel, voucherGet, voucherIssue, voucherNext
 } from './ledger';
 import {
-  myReleaseJobs, planDelete, planLoad, planSave, portAssignmentData, savePortAssignments, smsTracking
+  myReleaseJobs, planDelete, planLoad, planSave, planTransportSave, portAssignmentData, savePortAssignments, smsTracking
 } from './plans';
 import {
   linkLocation, linkOpened, meetingMapsList, saveMeetingMap, sendDriverSms, signMapUpload, smsConfig
@@ -485,9 +485,9 @@ const handlers: Record<string, Handler> = {
     if (res.ok && session.user.role === 'admin') Object.assign(res, { canEdit: true, shippers: await editableShippers() });
     return res;
   },
-  // ติ๊ก "มีใบขน" เอง — แพลนงาน (ADMIN/ผู้จัดการ) + ตารางขนส่งของแผนกที่ไม่ใช่บัญชี (doc-status.ts)
+  // ติ๊ก "มีใบขน" เอง — แพลนงาน (ADMIN/ผู้จัดการ) + ตารางขนส่งของแผนกที่ไม่ใช่บัญชี (doc-status.ts) — ชิปปิ้งไม่เห็นตารางขนส่งแล้ว
   setDeclFlag: async (body) => {
-    const session = await guard(body, ['admin', 'manager', 'employee-shipping', 'employee-office']);
+    const session = await guard(body, ['admin', 'manager', 'employee-office']);
     return session.error || setDeclFlag(body, session.user);
   },
   updateTransportRecord: async (body) => {
@@ -524,6 +524,11 @@ const handlers: Record<string, Handler> = {
   planSave: async (body) => {
     const session = await guard(body, PLAN_ROLES);
     return session.error || planSave(body, session.user);
+  },
+  // 📋 บันทึกตารางขนส่ง — เอาแพลนที่บันทึกไว้ไปลงตารางขนส่ง (แยกจากบันทึก/Confirm แพลน)
+  planTransportSave: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || planTransportSave(body, session.user);
   },
   // การ์ดงานปล่อยตู้ในกลุ่ม LINE ของชิปปิ้ง — ผู้จัดการกดส่งที่แพลนงาน
   releaseCardsInfo: async (body) => {

@@ -18,7 +18,7 @@ var PL_ERR = {
   same_date:'วันใหม่ต้องไม่ใช่วันเดิม', reason_required:'กรุณาใส่เหตุผลที่เลื่อนวัน', bl_required:'ต้องมีเลข BL',
   not_found:'ไม่พบ BL นี้ในแพลน/ตารางขนส่งของวันนี้ — กดโหลดใหม่',
   bad_date:'วันที่ไม่ถูกต้อง', plan_empty:'ยังไม่มีงานในแพลน', too_many_items:'งานในแพลนเกิน 400 แถว',
-  plan_unassigned:'ยังมีแถวที่ไม่ได้เลือกชิปปิ้ง', unknown_shipper:'ชิปปิ้งที่เลือกไม่มีในระบบหรือถูกปิดบัญชี',
+  plan_unassigned:'ยังมีแถวที่ไม่ได้เลือกชิปปิ้ง', plan_not_saved:'ยังไม่ได้บันทึกแพลน — กด 💾 บันทึกแพลนงาน ก่อน', sheet_month:'งานก่อน ธ.ค. 69 ใช้ชีตงานขนส่ง ไม่ต้องลงตาราง', unknown_shipper:'ชิปปิ้งที่เลือกไม่มีในระบบหรือถูกปิดบัญชี',
   group_not_found:'ไม่พบกลุ่ม LINE นี้ (OA อาจออกจากกลุ่มแล้ว) — กดโหลดใหม่',
   bad_period:'เดือนไม่ถูกต้อง', missing_name:'กรุณาตั้งชื่อรูป', bad_key:'ไฟล์ไม่ถูกต้อง', upload_missing:'อัปโหลดรูปไม่สำเร็จ ลองใหม่อีกครั้ง',
   not_found:'ไม่พบข้อมูล'
@@ -466,11 +466,13 @@ function plRender(){
     '<button class="btn btn-ghost btn-sm" data-act="reauto" title="เลือกชิปปิ้งใหม่ตามท่า/ชีต (ยกเว้นแถวที่แก้เอง)">↺ เลือกชิปปิ้งตามท่าอีกครั้ง</button>'+
     '<span class="grow"></span>'+
     (d.plan?'<button class="btn btn-ghost btn-sm" data-act="delete" style="color:#b91c1c">ลบแพลน</button>':'')+
+    // ปุ่ม 3 อย่างแยกกัน (ผู้ใช้กำหนด 3 ธ.ค. 69): บันทึกแพลน · Confirm ส่งให้ชิปปิ้ง · ลงตารางขนส่ง
+    '<button class="btn btn-primary" data-act="save" title="บันทึกข้อมูลในหน้านี้ สถานะแพลนไม่เปลี่ยน ยังไม่ลงตารางขนส่ง">💾 บันทึกแพลนงาน</button>'+
     (confirmed
-      ? '<button class="btn btn-ghost" data-act="unconfirm">ยกเลิก Confirm (ซ่อนจากชิปปิ้ง)</button>'+
-        '<button class="btn btn-ok" data-act="confirm">✅ บันทึก + Confirm อีกครั้ง</button>'
-      : '<button class="btn btn-ghost" data-act="draft">บันทึกร่าง</button>'+
-        '<button class="btn btn-ok" data-act="confirm">✅ Confirm Plan → ส่งให้ชิปปิ้ง</button>')+
+      ? '<button class="btn btn-ghost" data-act="unconfirm">ยกเลิก Confirm (ซ่อนจากชิปปิ้ง)</button>'
+      : '<button class="btn btn-ok" data-act="confirm" title="บันทึก + ชิปปิ้งเห็นงาน (ยังไม่ลงตารางขนส่ง)">✅ Confirm ส่งให้ชิปปิ้ง</button>')+
+    (plan.date>='2026-12-01' && d.plan ? '<button class="btn btn-ok" data-act="tsave" title="เอาแพลนที่บันทึกไว้ไปลงตารางขนส่ง">📋 บันทึกตารางขนส่ง</button>' : '')+
+    (plan.date>='2026-12-01' && d.plan ? plTableStateHtml() : '')+
   '</div>';
   $('pl-body').innerHTML=html;
 }
@@ -566,7 +568,7 @@ function plToggleDecl(b){
  * ส่งการ์ดงานปล่อยตู้เข้ากลุ่ม LINE ของชิปปิ้ง (release-cards.ts) — แยกกลุ่มรายชิปปิ้ง
  * ส่งเฉพาะ BL ที่ข้อมูลรถ (คนขับ · ทะเบียน · เบอร์) ครบทุกตู้และยังไม่เคยส่ง (BL ละครั้งเดียว) · ผูกกลุ่มกับชิปปิ้งในหน้าต่างนี้
  */
-var RC_STATE={ sent:'✅ ส่งแล้ว', demo:'🧪 DEMO (ยังไม่ได้ตั้งค่า LINE — ไม่ได้ส่งจริง)', failed:'⚠️ ส่งไม่สำเร็จ', duplicate:'✅ ส่งแล้ว', no_group:'ยังไม่ได้เลือกกลุ่ม', nothing:'ไม่มี BL ที่ต้องส่ง' };
+var RC_STATE={ sent:'✅ ส่งแล้ว', nothing:'ไม่มีอะไรเปลี่ยน — ไม่ได้ส่ง', demo:'🧪 DEMO (ยังไม่ได้ตั้งค่า LINE — ไม่ได้ส่งจริง)', failed:'⚠️ ส่งไม่สำเร็จ', duplicate:'✅ ส่งแล้ว', no_group:'ยังไม่ได้เลือกกลุ่ม' };
 function plRcDialog(){
   if(plan.dirty){ toast('มีการแก้ไขแพลนที่ยังไม่บันทึก — กดบันทึกก่อน แล้วค่อยส่งการ์ด', 4500); return; }
   var bg=document.createElement('div'); bg.className='modal-bg';
@@ -587,19 +589,23 @@ function plRcDialog(){
     var opts=function(sel){ return '<option value="">— เลือกกลุ่ม LINE —</option>'+g.map(function(x){ return '<option value="'+esc(x.id)+'"'+(x.id===sel?' selected':'')+'>'+esc(x.name)+'</option>'; }).join(''); };
     var rows=info.shippers.map(function(s){
       var r=results && results.filter(function(x){ return x.username===s.username; })[0];
-      var can=s.groupId && s.ready.length;
+      var todo=(s.added||[]).length+(s.changed||[]).length+(s.removed||[]).length, can=s.groupId && todo;
+      var list=function(a){ return esc((a||[]).join('\n')); };
       return '<tr><td><input type="checkbox" class="pl-rc-pick" data-u="'+esc(s.username)+'"'+(can?' checked':' disabled')+' aria-label="ส่ง '+esc(s.name)+'" style="width:auto"></td>'+
         '<td><b>'+esc(s.name)+'</b><div class="pl-sub">'+s.boxes+' ตู้ • '+s.bls+' BL</div></td>'+
         '<td><select class="pl-in pl-rc-grp" data-u="'+esc(s.username)+'" aria-label="กลุ่ม LINE ของ '+esc(s.name)+'">'+opts(s.groupId)+'</select></td>'+
-        '<td style="font-size:13px">'+(s.ready.length?'<div style="color:#047857">พร้อมส่ง <b>'+s.ready.length+'</b> BL</div>':'')+
-          (s.sent.length?'<div class="muted">ส่งแล้ว '+s.sent.length+' BL</div>':'')+
-          (s.failed.length?'<div style="color:#b91c1c">ส่งไม่สำเร็จ '+s.failed.length+' BL (กดส่งอีกครั้ง)</div>':'')+
+        '<td style="font-size:13px">'+(s.rounds?'<div class="muted">ส่งแล้ว <b>'+s.rounds+'</b> รอบ</div>':'<div class="muted">ยังไม่เคยส่ง</div>')+
+          ((s.added||[]).length?'<div style="color:#047857" title="'+list(s.added)+'">'+(s.rounds?'➕ BL ใหม่ ':'พร้อมส่ง ')+'<b>'+s.added.length+'</b> BL</div>':'')+
+          ((s.changed||[]).length?'<div style="color:#b45309" title="'+list(s.changed)+'">✏️ เปลี่ยนรถ / คนขับ / ตู้ <b>'+s.changed.length+'</b> BL</div>':'')+
+          ((s.removed||[]).length?'<div style="color:#b91c1c" title="'+list(s.removed)+'">➖ เอาออกจากแพลน <b>'+s.removed.length+'</b> BL</div>':'')+
+          (s.rounds && !todo?'<div class="muted">ไม่มีอะไรเปลี่ยนจากรอบก่อน</div>':'')+
+          (s.rounds>=2 && todo?'<div style="color:#b91c1c">⚠ ส่งไปแล้ว '+s.rounds+' รอบ — ส่งอีกจะเป็นรอบที่ '+(s.rounds+1)+'</div>':'')+
           (s.incomplete.length?'<div style="color:#b45309" title="'+esc(s.incomplete.map(function(x){ return x.bl+' (ขาด '+x.missing+' ตู้)'; }).join('\n'))+'">ข้อมูลรถยังไม่ครบ '+s.incomplete.length+' BL</div>':'')+
-          (r?'<div><b>'+esc(RC_STATE[r.state]||r.state)+(r.count?' '+r.count+' BL':'')+'</b>'+(r.error?' — '+esc(r.error):'')+'</div>':'')+'</td></tr>';
+          (r?'<div><b>'+esc(RC_STATE[r.state]||r.state)+(r.round?' รอบที่ '+r.round:'')+(r.count?' • '+r.count+' BL':'')+'</b>'+(r.error?' — '+esc(r.error):'')+'</div>':'')+'</td></tr>';
     }).join('');
     bg.querySelector('#pl-rc-body').innerHTML=
       (info.mode!=='live'?'<div class="pill pending" style="display:inline-block;margin-bottom:8px">🧪 LINE ยังไม่พร้อม (DEMO) — ระบบบันทึกการ์ดไว้แต่ไม่ส่งจริง</div>':'')+
-      '<p class="muted" style="margin:0 0 10px">ส่งการ์ด BL ละครั้งเดียว — เฉพาะ BL ที่ใส่ชื่อคนขับ ทะเบียน และเบอร์ครบทุกตู้ • ชิปปิ้งกด “📝 เปลี่ยนสถานะ” ในการ์ดแล้วเลือกสถานะเอง (ไม่มีข้อความเพิ่มในกลุ่ม) • แก้ข้อมูลรถภายหลัง ชิปปิ้งเห็นข้อมูลล่าสุดในหน้าอัปเดตสถานะ</p>'+
+      '<p class="muted" style="margin:0 0 10px">ส่งเป็นรอบ ให้กลุ่มไม่รก (แนะนำวันละ 1–2 รอบ) — <b>รอบแรก</b> ส่งการ์ดทุก BL • <b>รอบต่อไป</b> ส่งเฉพาะที่เปลี่ยนจากรอบก่อน (BL ใหม่ · เปลี่ยนรถ/คนขับ/ตู้ · เอาออก) ในข้อความเดียว • ส่งเฉพาะ BL ที่ใส่ชื่อคนขับ ทะเบียน และเบอร์ครบทุกตู้ • แก้แพลนหลายครั้งแล้วค่อยกดส่งทีเดียวได้ — ชิปปิ้งเห็นข้อมูลล่าสุดในหน้าสถานะเสมอ</p>'+
       (g.length?'':'<div class="pl-noplan" style="margin-bottom:10px">ยังไม่มีกลุ่ม LINE ให้เลือก — เชิญ LINE OA ของ SHIPME เข้ากลุ่มของชิปปิ้ง แล้วพิมพ์ข้อความอะไรก็ได้ 1 ครั้งในกลุ่ม จากนั้นกดโหลดใหม่</div>')+
       (info.shippers.length?'<div class="tablewrap"><table class="inv-tbl"><thead><tr><th></th><th>ชิปปิ้ง</th><th>กลุ่ม LINE</th><th>BL</th></tr></thead><tbody>'+rows+'</tbody></table></div>'
         :'<div class="muted">ยังไม่มีงานที่กำหนดชิปปิ้งในแพลนนี้</div>')+
@@ -842,6 +848,8 @@ function plOnClick(e){
     plan.rows.splice(i,1); plan.dirty=true; plRender(); return;
   }
   if(act==='draft') return plSave('draft', b);
+  if(act==='save') return plSave('save', b);
+  if(act==='tsave') return plTransportSave(b);
   if(act==='confirm') return plSave('confirm', b);
   if(act==='unconfirm'){
     if(!confirm('ยกเลิก Confirm แพลนวันที่ '+plDmy(plan.date)+'?\nชิปปิ้งจะไม่เห็นงานของวันนี้จนกว่าจะ Confirm อีกครั้ง')) return;
@@ -856,6 +864,31 @@ function plOnClick(e){
       plan.dirty=false; toast('ลบแพลนแล้ว'); plOpen(plan.date);
     });
   }
+}
+
+/** สถานะการลงตารางขนส่งของวันนี้ — เทียบเวลาบันทึกแพลนล่าสุดกับเวลาลงตารางขนส่งล่าสุด */
+function plTableStateHtml(){
+  var p=plan.data && plan.data.plan, at=plan.data && plan.data.tableSavedAt;
+  var st='font-size:12.5px;align-self:center;';
+  if(!at) return '<span style="'+st+'color:#b45309">ยังไม่ลงตารางขนส่ง</span>';
+  if(plan.dirty || (p && p.updatedAt && p.updatedAt>at)) return '<span style="'+st+'color:#b45309" title="ลงตารางล่าสุด '+esc(plDT(at))+'">⚠ แพลนเปลี่ยนหลังลงตารางขนส่ง</span>';
+  return '<span style="'+st+'color:#047857">✓ ลงตารางขนส่งแล้ว '+esc(plDT(at))+'</span>';
+}
+
+/** 📋 บันทึกตารางขนส่ง — ใช้แพลนที่บันทึกไว้ (ต้องบันทึกแพลนก่อน) · ตารางขนส่งแสดงตามที่กดครั้งล่าสุด */
+function plTransportSave(btn){
+  if(plan.dirty){ toast('มีการแก้ไขที่ยังไม่บันทึก — กด 💾 บันทึกแพลนงาน ก่อน แล้วค่อยลงตารางขนส่ง', 4500); return; }
+  var bls=plUniq(plan.rows.map(function(r){ return plBlKey(r.bl); }));
+  if(!confirm('ลงตารางขนส่งวันที่ '+plDmy(plan.date)+'?\n\n• BL ในแพลน '+bls.length+' BL จะแสดงในตารางขนส่ง (เพิ่มตู้ / ชิปปิ้ง / BL ที่เพิ่มเอง)\n• BL ที่เคยลงไว้แต่เอาออกจากแพลนแล้ว จะไม่แสดงในตารางขนส่ง (ค่าใช้จ่ายที่กรอกไว้ไม่หาย)')) return;
+  btn.disabled=true;
+  api({action:'planTransportSave', token:state.token, date:plan.date}).then(function(res){
+    btn.disabled=false;
+    if(!guard(res)) return;
+    if(!res.ok){ toast(plErr(res.error), 4000); return; }
+    var t=res.transportTable||{};
+    toast('📋 ลงตารางขนส่งแล้ว — แสดง '+(t.shown||0)+' BL'+(t.created?' • BL ใหม่ '+t.created:'')+(t.hidden?' • เอาออก '+t.hidden+' BL':''), 4500);
+    plOpen(plan.date);
+  }).catch(function(){ btn.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }
 
 function plSave(mode, btn){
@@ -880,8 +913,8 @@ function plSave(mode, btn){
     if(!res.ok){ toast(plErr(res.error, res.detail), 4000); return; }
     plan.dirty=false;
     var tt=res.transportTable;
-    toast(mode==='confirm' ? '✅ Confirm แพลนแล้ว — ส่งงานให้ชิปปิ้ง '+Object.keys(res.perShipper||{}).length+' คน'+
-      (tt ? ' • ลงตารางขนส่งแล้ว'+(tt.created ? ' (BL ใหม่ '+tt.created+')' : '') : '') : 'บันทึกแล้ว', 4000);
+    toast(mode==='confirm' ? '✅ Confirm แพลนแล้ว — ส่งงานให้ชิปปิ้ง '+Object.keys(res.perShipper||{}).length+' คน'+(plan.date>='2026-12-01'?' • ยังไม่ลงตารางขนส่ง (กด 📋 บันทึกตารางขนส่ง)':'')
+      : '💾 บันทึกแพลนแล้ว'+(res.status==='confirmed'?' (ยัง Confirm อยู่ ชิปปิ้งเห็นข้อมูลล่าสุด)':''), 4500);
     plOpen(plan.date);
   }).catch(function(){ btn.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }

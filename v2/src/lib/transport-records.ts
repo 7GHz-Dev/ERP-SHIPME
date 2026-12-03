@@ -151,6 +151,13 @@ export const inConfirmedPlan = sql`exists (
     and upper(regexp_replace(i.bl, '\\s+', '', 'g')) = ${transportRecords.blKey}
     and (p.status = 'confirmed' or i.source = 'KOLA'))`;
 
+/**
+ * ตารางขนส่งแสดงเฉพาะแถวที่กด "📋 บันทึกตารางขนส่ง" ที่แพลนงานแล้ว (ผู้ใช้กำหนด 3 ธ.ค. 69 — plan-to-transport.ts)
+ * แสดงตามที่บันทึกครั้งล่าสุด: แพลนเปลี่ยนแต่ยังไม่กดบันทึก ตารางยังเป็นแบบเดิม
+ * (inConfirmedPlan ยังใช้กับงานของชิปปิ้ง เช่น ดึง BL ตอนปิดบัญชี — ชิปปิ้งเห็นงานเมื่อแพลน Confirm)
+ */
+export const inTransportTable = sql`${transportRecords.tableSavedAt} <> ''`;
+
 export async function systemTabs() {
   return db.select({
     source: transportRecords.source,
@@ -159,7 +166,7 @@ export async function systemTabs() {
     from: sql<string>`min(${transportRecords.transportDate})`,
     to: sql<string>`max(${transportRecords.transportDate})`,
     syncedAt: sql<string>`max(${transportRecords.updatedAt})`
-  }).from(transportRecords).where(inConfirmedPlan)
+  }).from(transportRecords).where(inTransportTable)
     .groupBy(transportRecords.source, sql`substr(${transportRecords.transportDate}, 1, 7)`);
 }
 
@@ -220,7 +227,7 @@ async function invoiceNumbers(keys: string[]) {
 
 /** แถวของตารางระบบในรูปแบบเดียวกับตารางขนส่ง (transport-table.ts groupByBl) */
 export async function systemRows(where: any) {
-  const recs = await db.select().from(transportRecords).where(and(where, inConfirmedPlan))
+  const recs = await db.select().from(transportRecords).where(and(where, inTransportTable))
     .orderBy(asc(transportRecords.transportDate), asc(transportRecords.createdAt), asc(transportRecords.bl)).limit(5000);
   const [parts, invs, labels, kolaPay] = await Promise.all([
     settlementParts(recs), invoiceNumbers([...new Set(recs.map((r) => r.blKey))]), shipperLabels(),
