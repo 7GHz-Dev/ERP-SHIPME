@@ -15,6 +15,7 @@
                   ปุ่ม "ผล Fast ผ่านแล้ว" / "ตรวจปล่อยแล้ว" อยู่แถวเดียวกับเลข BL — กดทีเดียวทุกตู้ในชุด (ผู้ใช้กำหนด 3 ธ.ค. 69)
                   ในแต่ละตู้ 2 สถานะนี้แสดงอย่างเดียว กดไม่ได้ · สถานะอื่นกดรายตู้ได้ตามเดิม · ค้นหา / กรองสถานะ
     สรุปสถานะ  — หัวสรุป (วันที่งาน · ชิปปิ้ง · ตู้/BL · MSFZ/TRANSIT) · จำนวนตู้แต่ละสถานะ (กดไปดูตู้) · ความคืบหน้าราย BL
+                  ปุ่ม "+ ข้อความ" ทุกตู้ (ผู้ใช้กำหนด 3 ธ.ค. 69) — พิมพ์บันทึกรายตู้ แสดงใต้ตู้ พร้อมชื่อผู้กด + เวลา ลบได้
   &i=<itemId> = เปิดที่แท็บอัปเดต แล้วเลื่อนไปที่ตู้นั้น
 -->
 <style>
@@ -103,6 +104,21 @@
   .sts button.on{ color:#fff; border-color:transparent; background:var(--c) }
   .sts button:disabled{ opacity:.55 }
   .sts button.ro{ cursor:default; border-style:dashed }
+  /* ข้อความรายตู้ */
+  .r2{ display:flex; justify-content:space-between; align-items:center; gap:8px }
+  .r2 > span{ min-width:0; overflow-wrap:anywhere }
+  .addn{ flex:none; border:1.5px solid #cfd6df; background:#fff; color:var(--navy); border-radius:9px; font:inherit; font-size:13px; font-weight:700; padding:4px 10px; min-height:36px; cursor:pointer }
+  .notes{ display:grid; gap:5px }
+  .note{ display:grid; grid-template-columns:1fr auto; gap:2px 6px; background:#fff8e6; border:1px solid #f1dfb0; border-radius:10px; padding:6px 4px 6px 10px; font-size:13.5px }
+  .note p{ margin:0; overflow-wrap:anywhere; white-space:pre-wrap; color:var(--ink) }
+  .note small{ grid-column:1; color:var(--sub); font-size:11.5px }
+  .note .del{ grid-row:1 / span 2; grid-column:2; align-self:center; border:0; background:none; color:#9aa3ad; font-size:15px; min-width:36px; min-height:36px; cursor:pointer; border-radius:8px }
+  .nform{ display:grid; gap:6px }
+  .nform textarea{ width:100%; border:1.5px solid var(--navy); border-radius:10px; padding:8px 10px; font:inherit; font-size:14px; resize:vertical; min-height:64px }
+  .nform div{ display:flex; gap:6px; justify-content:flex-end }
+  .nform button{ border:1.5px solid #cfd6df; background:#fff; border-radius:9px; font:inherit; font-size:13.5px; font-weight:700; padding:6px 14px; min-height:38px; cursor:pointer }
+  .nform button.ok{ background:var(--navy); border-color:var(--navy); color:#fff }
+  .nform button:disabled{ opacity:.6 }
   .sts button.ro.on{ opacity:1 }
   .msg{ text-align:center; color:var(--sub); padding:40px 16px }
   .toast{ position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:rgba(20,28,40,.94); color:#fff; padding:10px 14px; border-radius:12px; font-size:14px; max-width:90%; text-align:center; z-index:9 }
@@ -131,7 +147,7 @@
 <script>
 (function(){
   var qs=new URLSearchParams(location.search), token=qs.get('t')||'', focusId=qs.get('i')||'';
-  var S={ data:null, filt:-1, tab:'upd', focused:false };
+  var S={ data:null, filt:-1, tab:'upd', focused:false, noteFor:'', noteDraft:'' };
   var $=function(id){ return document.getElementById(id); };
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
   function api(p){ return fetch('/api',{ method:'POST', headers:{'Content-Type':'application/json;charset=utf-8'}, body:JSON.stringify(p) }).then(function(r){ return r.json(); }); }
@@ -175,7 +191,7 @@
     var q=$('q').value.trim().toLowerCase(), html='';
     d.jobs.forEach(function(j){
       var list=j.boxes.filter(function(b){
-        return (S.filt<0||b.status===S.filt) && (!q || [b.containerNo,j.bl,b.plate,b.driverName].join(' ').toLowerCase().indexOf(q)>=0);
+        return (S.filt<0||b.status===S.filt) && (!q || [b.containerNo,j.bl,b.plate,b.driverName].concat((b.notes||[]).map(function(n){ return n.text; })).join(' ').toLowerCase().indexOf(q)>=0);
       });
       if(!list.length) return;
       var er=j.boxes.filter(function(b){ return b.status===5; }).length;
@@ -188,7 +204,9 @@
         list.map(function(b){
           return '<div class="it'+(b.id===focusId?' focus':'')+'" id="it-'+esc(b.id)+'"><div class="r1"><span class="cn"><i>'+(j.boxes.indexOf(b)+1)+'.</i> '+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+
             (b.phone?'<a class="call" href="tel:'+esc(b.phone)+'">📞 '+esc(fmtPhone(b.phone))+'</a>':'')+'</div>'+
-            '<div class="r2">🚚 <b>'+esc(b.plate||'-')+'</b> • '+esc(b.driverName||'-')+'</div>'+
+            '<div class="r2"><span>🚚 <b>'+esc(b.plate||'-')+'</b> • '+esc(b.driverName||'-')+'</span>'+
+              '<button type="button" class="addn" data-addn="'+esc(b.id)+'" aria-label="เพิ่มข้อความของตู้ '+esc(b.containerNo||j.bl)+'">+ ข้อความ</button></div>'+
+            notesHtml(b)+(S.noteFor===b.id?formHtml(b):'')+
             '<div class="sts" role="group" aria-label="สถานะของ '+esc(b.containerNo||j.bl)+'">'+d.steps.map(function(s,k){
               // ผล Fast ผ่านแล้ว / ตรวจปล่อยแล้ว — แสดงอย่างเดียว กดที่ปุ่มของชุด BL
               var ro=(d.groupSteps||[]).indexOf(k)>=0;
@@ -199,8 +217,39 @@
     $('list').innerHTML=html||'<div class="msg">ไม่มีตู้ที่ตรงกับตัวกรอง</div>';
     if(focusId && !S.focused){ var el=$('it-'+focusId); if(el){ S.focused=true; el.scrollIntoView({ block:'center' }); } }
   }
+  function hm(iso){ try { return new Date(iso).toLocaleTimeString('th-TH',{ hour:'2-digit', minute:'2-digit', timeZone:'Asia/Bangkok' }); } catch(e){ return ''; } }
+  function notesHtml(b){
+    if(!b.notes || !b.notes.length) return '';
+    return '<div class="notes">'+b.notes.map(function(n){
+      return '<div class="note"><p>💬 '+esc(n.text)+'</p><small>'+esc(n.by||'ไม่ระบุชื่อ')+' • '+esc(hm(n.at))+'</small>'+
+        '<button type="button" class="del" data-ndel="'+esc(n.id)+'" data-nid="'+esc(b.id)+'" aria-label="ลบข้อความ">✕</button></div>';
+    }).join('')+'</div>';
+  }
+  function formHtml(b){
+    return '<div class="nform"><textarea id="ntext" maxlength="300" placeholder="ข้อความของตู้ '+esc(b.containerNo||'')+'" aria-label="ข้อความ">'+esc(S.noteDraft||'')+'</textarea>'+
+      '<div><button type="button" data-ncancel="1">ยกเลิก</button><button type="button" class="ok" data-nsave="'+esc(b.id)+'">บันทึกข้อความ</button></div></div>';
+  }
+  function box(id){ return all().filter(function(x){ return x.id===id; })[0]; }
+  function saveNote(id, btn){
+    var b=box(id), ta=$('ntext'), v=ta?ta.value.trim():''; if(!b) return;
+    if(!v){ toast('พิมพ์ข้อความก่อน'); if(ta) ta.focus(); return; }
+    btn.disabled=true;
+    api({ action:'releaseBoardSet', t:token, itemId:id, note:v, name:$('who').value.trim() }).then(function(res){
+      if(res && res.ok){ b.notes=res.notes; S.noteFor=''; S.noteDraft=''; render(); toast('💬 บันทึกข้อความของ '+(b.containerNo||b.j.bl)+' แล้ว'); return; }
+      btn.disabled=false; toast(res && res.error==='link_expired' ? 'ลิงก์หมดอายุ — กดปุ่มจากการ์ดในกลุ่มใหม่' : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }).catch(function(){ btn.disabled=false; toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
+  }
+  function delNote(id, nid, btn){
+    var b=box(id); if(!b || !confirm('ลบข้อความนี้?')) return;
+    btn.disabled=true;
+    api({ action:'releaseBoardSet', t:token, itemId:id, noteDel:nid, name:$('who').value.trim() }).then(function(res){
+      if(res && res.ok){ b.notes=res.notes; render(); toast('ลบข้อความแล้ว'); return; }
+      btn.disabled=false; toast('ลบไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }).catch(function(){ btn.disabled=false; toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
+  }
   function render(){
     if(!S.data) return;
+    var ta=$('ntext'); if(ta) S.noteDraft=ta.value;
 
     $('title').textContent='งานปล่อย '+S.data.dateTh+' • '+S.data.shipper;
     $('count').textContent=all().length+' ตู้';
@@ -239,6 +288,10 @@
     if(t.id==='tab-upd') return showTab('upd');
     if(t.hasAttribute('data-goto')){ S.filt=+t.getAttribute('data-goto'); showTab('upd'); scrollTo(0,0); return; }
     if(t.hasAttribute('data-f')){ S.filt=+t.getAttribute('data-f'); render(); return; }
+    if(t.hasAttribute('data-addn')){ var nid=t.getAttribute('data-addn'); if(S.noteFor!==nid) S.noteDraft=''; S.noteFor=nid; render(); var ta=$('ntext'); if(ta) ta.focus(); return; }
+    if(t.hasAttribute('data-ncancel')){ S.noteFor=''; S.noteDraft=''; render(); return; }
+    if(t.hasAttribute('data-nsave')) return saveNote(t.getAttribute('data-nsave'), t);
+    if(t.hasAttribute('data-ndel')) return delNote(t.getAttribute('data-nid'), t.getAttribute('data-ndel'), t);
     if(t.hasAttribute('data-gk')) return setGroup(t.getAttribute('data-g'), +t.getAttribute('data-gk'), t);
     if(t.hasAttribute('data-k')) setStatus(t.getAttribute('data-id'), +t.getAttribute('data-k'), t);
   });
@@ -250,7 +303,7 @@
     }).catch(function(){ $('p-sum').innerHTML='<div class="msg">เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่</div>'; });
   }
   // กลับมาที่หน้านี้ (สลับแอป) = โหลดสถานะล่าสุด
-  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && S.data) load(); });
+  document.addEventListener('visibilitychange', function(){ if(document.visibilityState==='visible' && S.data && !S.noteFor) load(); });
   load();
 })();
 </script>

@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { and, eq } from 'drizzle-orm';
+import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
-import { appOptions, jobPlanItems, jobSteps, releaseCards, users } from '@/db/schema';
+import { appOptions, jobEvents, jobPlanItems, jobSteps, releaseCards, users } from '@/db/schema';
 import { lineMode, pushToDriver, replyLine } from './coord-line';
 import { loadBatch, logEvents } from './coord';
 import { env } from './env';
@@ -60,30 +60,27 @@ const snapOf = (j: BlJob): Snap[] => j.boxes.map((b) => ({ c: text(b.item.contai
 const readSnap = (v: string | null | undefined): Snap[] | null => { try { const a = JSON.parse(v || ''); return Array.isArray(a) ? a : null; } catch { return null; } };
 
 /**
- * เปลี่ยนอะไรไปบ้างตั้งแต่รอบก่อน — 1 บรรทัดต่อตู้ (แสดงในการ์ดแรกของรอบต่อไป)
- * จับคู่ตามเลขตู้ก่อน · ที่เหลือจับคู่ตามลำดับ = เปลี่ยนเลขตู้ · เกินมา = ➕ เพิ่ม / ➖ เอาออก · ไม่มีสำเนารอบก่อน = []
+ * เปลี่ยนอะไรไปบ้างตั้งแต่รอบก่อน — 1 บรรทัดต่อตู้ แบบกระชับ (ผู้ใช้กำหนด 3 ธ.ค. 69) แสดงใต้เลข BL ในการ์ดแรกของรอบต่อไป
+ *   "ECMU4773182 - เปลี่ยน คนขับ,ทะเบียน" · "CCCU3333333 - เปลี่ยน เลขตู้ (เดิม AAAU1111111)" · "DDDU4444444 - เพิ่มตู้" · "EEEU5555555 - เอาออก"
+ * จับคู่ตามเลขตู้ก่อน · ที่เหลือจับคู่ตามลำดับ = เปลี่ยนเลขตู้ · เกินมา = เพิ่ม / เอาออก · ไม่มีสำเนารอบก่อน = []
  */
 export function boxChanges(before: Snap[] | null, after: Snap[]): string[] {
   if (!before) return [];
   const k = (x: Snap) => blKey(x.c);
-  const fields = (a: Snap, b: Snap) => [
-    a.d !== b.d ? `คนขับ ${a.d || '-'} → ${b.d || '-'}` : '',
-    a.p !== b.p ? `ทะเบียน ${a.p || '-'} → ${b.p || '-'}` : '',
-    a.t !== b.t ? `เบอร์ ${fmtPhone(a.t) || '-'} → ${fmtPhone(b.t) || '-'}` : ''
-  ].filter(Boolean);
+  const fields = (a: Snap, b: Snap) => [a.d !== b.d ? 'คนขับ' : '', a.p !== b.p ? 'ทะเบียน' : '', a.t !== b.t ? 'เบอร์' : ''].filter(Boolean);
   const out: string[] = [], prev = [...before], rest: Snap[] = [];
   for (const b of after) {
     const i = prev.findIndex((a) => k(a) && k(a) === k(b));
     if (i < 0) { rest.push(b); continue; }
     const f = fields(prev.splice(i, 1)[0], b);
-    if (f.length) out.push(`${b.c}: ${f.join(' · ')}`);
+    if (f.length) out.push(`${b.c} - เปลี่ยน ${f.join(',')}`);
   }
   while (rest.length && prev.length) {
     const a = prev.shift()!, b = rest.shift()!;
-    out.push([`ตู้ ${a.c || '-'} → ${b.c || '-'}`, ...fields(a, b)].join(' · '));
+    out.push(`${b.c || '(ไม่มีเลขตู้)'} - เปลี่ยน ${['เลขตู้', ...fields(a, b)].join(',')} (เดิม ${a.c || '-'})`);
   }
-  for (const b of rest) out.push(`➕ ${b.c || '(ไม่มีเลขตู้)'} (${b.d || '-'} • ${b.p || '-'})`);
-  for (const a of prev) out.push(`➖ ${a.c || '(ไม่มีเลขตู้)'}`);
+  for (const b of rest) out.push(`${b.c || '(ไม่มีเลขตู้)'} - เพิ่มตู้`);
+  for (const a of prev) out.push(`${a.c || '(ไม่มีเลขตู้)'} - เอาออก`);
   return out;
 }
 
@@ -458,7 +455,7 @@ function changeBubble(date: string, ship: string, round: number, d: { added: BlJ
       ...rows.map((r) => ({ type: 'box', layout: 'horizontal', paddingTop: 'xs', contents: [
         cell(r.bl, 6, 'start', { weight: 'bold', color: '#111111', ...(strike ? { decoration: 'line-through' } : {}) }),
         cell(r.n, 2, 'center', { color: '#111111' }), cell(r.port, 3, 'end', { color: '#333333' })] }))
-        .flatMap((line, i) => [line, ...(rows[i].detail || []).map((t) => ({ type: 'text', text: `• ${t}`, size: 'xs', color: '#7C4A03', wrap: true, margin: 'xs' }))])
+        .flatMap((line, i) => [line, ...(rows[i].detail || []).map((t) => ({ type: 'text', text: t, size: 'xs', color: '#7C4A03', wrap: true, margin: 'xs' }))])
     ]
   }] : [];
   const row = (j: BlJob) => ({ bl: j.bl, n: `${j.boxes.length} ตู้`, port: j.port || '-' });
@@ -667,15 +664,42 @@ ${how}
 
 // ---------------- หน้าอัปเดตสถานะ (ลิงก์ลงนาม — ไม่ต้องล็อกอิน) ----------------
 
+/**
+ * ข้อความรายตู้ในหน้าอัปเดต (ปุ่ม "+ ข้อความ" — ผู้ใช้กำหนด 3 ธ.ค. 69) เก็บใน job_events ไม่ต้องเพิ่มตาราง
+ * RELEASE_NOTE { text, by } · ลบ = RELEASE_NOTE_DEL { ref: id ของข้อความ }
+ */
+const NOTE = 'RELEASE_NOTE', NOTE_DEL = 'RELEASE_NOTE_DEL';
+export type BoxNote = { id: string; text: string; by: string; at: string };
+
+export function notesFrom(rows: { id: string; itemId: string; event: string; metaJson: string; createdAt: string }[]) {
+  const meta = (v: string) => { try { return JSON.parse(v || '{}') || {}; } catch { return {}; } };
+  const gone = new Set(rows.filter((r) => r.event === NOTE_DEL).map((r) => String(meta(r.metaJson).ref || '')));
+  const out: Record<string, BoxNote[]> = {};
+  for (const r of rows) {
+    if (r.event !== NOTE || gone.has(r.id)) continue;
+    const m = meta(r.metaJson);
+    (out[r.itemId] ||= []).push({ id: r.id, text: text(m.text, 300), by: text(m.by, 60), at: r.createdAt });
+  }
+  return out;
+}
+
+async function dayNotes(date: string, username: string) {
+  const rows = await db.select({ id: jobEvents.id, itemId: jobEvents.itemId, event: jobEvents.event, metaJson: jobEvents.metaJson, createdAt: jobEvents.createdAt })
+    .from(jobEvents).where(and(eq(jobEvents.inspectDate, date), eq(jobEvents.username, username), inArray(jobEvents.event, [NOTE, NOTE_DEL])))
+    .orderBy(asc(jobEvents.createdAt), asc(jobEvents.id));
+  return notesFrom(rows);
+}
+
 export async function releaseBoard(body: ApiBody): Promise<ApiResult> {
   const t = readBoardToken(body.t);
   if (!t) return { ok: false, error: 'link_expired' };
   const jobs = await dayJobs(t.date, t.username);
+  const notes = await dayNotes(t.date, t.username);
   return {
     ok: true, date: t.date, dateTh: thShortDate(t.date), dateFull: thJobDate(t.date), shipper: await shipperName(t.username), steps: RELEASE_STEPS, colors: COLORS, next: NEXT_LABEL, groupSteps: GROUP_STEPS,
     jobs: jobs.map((j) => ({ bl: j.bl, port: j.port, type: j.type, boxes: j.boxes.map((b) => ({
       id: b.item.id, containerNo: b.item.containerNo, driverName: b.item.driverName, plate: b.item.plate,
-      phone: smsPhone(b.item.phone), status: b.status, updatedAt: b.step?.updatedAt || ''
+      phone: smsPhone(b.item.phone), status: b.status, updatedAt: b.step?.updatedAt || '', notes: notes[b.item.id] || []
     })) }))
   };
 }
@@ -698,7 +722,24 @@ async function boardGroupSet(t: { date: string; username: string }, body: ApiBod
   return { ok: true, changed, failed, statuses };
 }
 
-/** ตู้เดียว { itemId, from, to } · ทั้งชุด BL { bl, to } (ไม่เพิ่ม action ใหม่ใน dispatch) */
+/** + ข้อความ { itemId, note } · ลบข้อความ { itemId, noteDel: id } */
+async function boardNote(t: { date: string; username: string }, itemId: string, body: ApiBody, name: string): Promise<ApiResult> {
+  const row = { itemId, inspectDate: t.date, username: t.username };
+  if (body.noteDel !== undefined) {
+    const ref = text(body.noteDel, 60);
+    const [n] = await db.select({ id: jobEvents.id }).from(jobEvents)
+      .where(and(eq(jobEvents.id, ref), eq(jobEvents.itemId, itemId), eq(jobEvents.event, NOTE))).limit(1);
+    if (!n) return { ok: false, error: 'not_found' };
+    await logEvents([row], 'board', '', NOTE_DEL, { ref, by: name });
+  } else {
+    const note = text(body.note, 300);
+    if (!note) return { ok: false, error: 'empty' };
+    await logEvents([row], 'board', '', NOTE, { text: note, by: name });
+  }
+  return { ok: true, notes: (await dayNotes(t.date, t.username))[itemId] || [] };
+}
+
+/** ตู้เดียว { itemId, from, to } · ทั้งชุด BL { bl, to } · ข้อความ { itemId, note | noteDel } (ไม่เพิ่ม action ใหม่ใน dispatch) */
 export async function releaseBoardSet(body: ApiBody): Promise<ApiResult> {
   const t = readBoardToken(body.t);
   if (!t) return { ok: false, error: 'link_expired' };
@@ -707,6 +748,7 @@ export async function releaseBoardSet(body: ApiBody): Promise<ApiResult> {
   const [step] = await db.select({ username: jobSteps.username, inspectDate: jobSteps.inspectDate }).from(jobSteps).where(eq(jobSteps.itemId, itemId)).limit(1);
   if (!step || step.inspectDate !== t.date || String(step.username).toLowerCase() !== t.username) return { ok: false, error: 'forbidden' };
   const name = text(body.name, 60) || 'หน้าอัปเดตสถานะ';
+  if (body.note !== undefined || body.noteDel !== undefined) return boardNote(t, itemId, body, name);
   const res = await applyStatus(itemId, Number(body.from), Number(body.to), { type: 'board', id: '', name });
   if (!res.ok) return res.error === 'stale' ? { ok: false, error: 'stale', current: res.current } : { ok: false, error: res.error };
   return { ok: true, status: res.status, updatedAt: res.at };

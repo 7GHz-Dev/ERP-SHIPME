@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardToken, boxChanges, carousels, groupAdvance, readBoardToken, releaseStatus, roundPlan, statusPatch } from '../src/lib/release-cards';
+import { boardToken, boxChanges, carousels, groupAdvance, notesFrom, readBoardToken, releaseStatus, roundPlan, statusPatch } from '../src/lib/release-cards';
 
 const base = { cardHandedAt: '', cardHandedBy: '', cardAckAt: '', xrayStatus: 'pending', xrayAt: '', xrayNote: '', releasedAt: '', releasedBy: '', eirHandedAt: '', eirHandedBy: '' };
 
@@ -80,15 +80,15 @@ test('roundPlan: normal round = only changes · full = every complete BL again (
 test('boxChanges: what changed per container since the last round (shown on the first card)', () => {
   const s = (c: string, d: string, p: string, t = '0811111111') => ({ c, d, p, t });
   assert.deepEqual(boxChanges([s('CAAU8436520', 'สมชาย', '70-1234')], [s('CAAU8436520', 'สมศักดิ์', '70-5678')]),
-    ['CAAU8436520: คนขับ สมชาย → สมศักดิ์ · ทะเบียน 70-1234 → 70-5678']);
+    ['CAAU8436520 - เปลี่ยน คนขับ,ทะเบียน']);
   assert.deepEqual(boxChanges([s('CAAU8436520', 'A', 'P1')], [s('CAAU8436520', 'A', 'P1', '0899999999')]),
-    ['CAAU8436520: เบอร์ 081-111-1111 → 089-999-9999']);
+    ['CAAU8436520 - เปลี่ยน เบอร์']);
   assert.deepEqual(boxChanges([s('AAAU1111111', 'A', 'P1'), s('BBBU2222222', 'B', 'P2')], [s('BBBU2222222', 'B', 'P2'), s('CCCU3333333', 'A', 'P1')]),
-    ['ตู้ AAAU1111111 → CCCU3333333'], 'container number swapped, same driver = one line');
+    ['CCCU3333333 - เปลี่ยน เลขตู้ (เดิม AAAU1111111)'], 'container number swapped, same driver = one line');
   assert.deepEqual(boxChanges([s('AAAU1111111', 'A', 'P1')], [s('AAAU1111111', 'A', 'P1'), s('DDDU4444444', 'D', 'P4')]),
-    ['➕ DDDU4444444 (D • P4)']);
+    ['DDDU4444444 - เพิ่มตู้']);
   assert.deepEqual(boxChanges([s('AAAU1111111', 'A', 'P1'), s('EEEU5555555', 'E', 'P5')], [s('AAAU1111111', 'A', 'P1')]),
-    ['➖ EEEU5555555']);
+    ['EEEU5555555 - เอาออก']);
   assert.deepEqual(boxChanges(null, [s('AAAU1111111', 'A', 'P1')]), [], 'no snapshot from older rounds = no detail');
 });
 
@@ -96,4 +96,18 @@ test('groupAdvance: BL-set button moves boxes forward only, never back', () => {
   const boxes = [{ id: 'a', status: 0 }, { id: 'b', status: 3 }, { id: 'c', status: 5 }, { id: 'd', status: 2 }];
   assert.deepEqual(groupAdvance(boxes, 3), [{ id: 'a', from: 0 }, { id: 'd', from: 2 }]);
   assert.deepEqual(groupAdvance(boxes, 4), [{ id: 'a', from: 0 }, { id: 'b', from: 3 }, { id: 'd', from: 2 }]);
+});
+
+test('notesFrom: notes per container in order, deleted ones dropped', () => {
+  const r = (id: string, itemId: string, event: string, meta: object, at: string) => ({ id, itemId, event, metaJson: JSON.stringify(meta), createdAt: at });
+  const out = notesFrom([
+    r('je_1', 'a', 'RELEASE_NOTE', { text: 'ตู้บุบ รอถ่ายรูป', by: 'ฝน' }, 'T1'),
+    r('je_2', 'a', 'RELEASE_NOTE', { text: 'พิมพ์ผิด', by: '' }, 'T2'),
+    r('je_3', 'b', 'RELEASE_NOTE', { text: 'คนขับมาช้า', by: 'ต้น' }, 'T3'),
+    r('je_4', 'a', 'RELEASE_NOTE_DEL', { ref: 'je_2' }, 'T4')
+  ]);
+  assert.deepEqual(out, {
+    a: [{ id: 'je_1', text: 'ตู้บุบ รอถ่ายรูป', by: 'ฝน', at: 'T1' }],
+    b: [{ id: 'je_3', text: 'คนขับมาช้า', by: 'ต้น', at: 'T3' }]
+  });
 });
