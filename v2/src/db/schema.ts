@@ -747,6 +747,8 @@ export const releaseCards = pgTable('release_cards', {
   bl: text('bl').notNull().default(''),
   groupId: text('group_id').notNull().default(''),
   signature: text('signature').notNull().default(''),
+  /** ตู้ที่กลุ่มรู้ตอนส่ง [{c เลขตู้, d คนขับ, p ทะเบียน, t เบอร์}] — รอบต่อไปบอกว่าเปลี่ยนจากอะไรเป็นอะไร ('' = รอบที่ส่งก่อนมีคอลัมน์นี้) */
+  snapshot: text('snapshot').notNull().default(''),
   sentAt: text('sent_at').notNull(),
   sentBy: text('sent_by').notNull().default(''),
   state: text('state').notNull().default('')          // sent | demo | failed (ล่าสุด)

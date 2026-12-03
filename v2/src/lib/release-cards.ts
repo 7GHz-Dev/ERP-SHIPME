@@ -54,6 +54,44 @@ export function thJobDate(date: string) {
 }
 const fmtPhone = (p: string) => (p.length === 10 ? `${p.slice(0, 3)}-${p.slice(3, 6)}-${p.slice(6)}` : p);
 
+/** ตู้ 1 ตู้ตามที่กลุ่มรู้ตอนส่ง (release_cards.snapshot) */
+export type Snap = { c: string; d: string; p: string; t: string };
+const snapOf = (j: BlJob): Snap[] => j.boxes.map((b) => ({ c: text(b.item.containerNo), d: text(b.item.driverName), p: text(b.item.plate), t: smsPhone(b.item.phone) }));
+const readSnap = (v: string | null | undefined): Snap[] | null => { try { const a = JSON.parse(v || ''); return Array.isArray(a) ? a : null; } catch { return null; } };
+
+/**
+ * เปลี่ยนอะไรไปบ้างตั้งแต่รอบก่อน — 1 บรรทัดต่อตู้ (แสดงในการ์ดแรกของรอบต่อไป)
+ * จับคู่ตามเลขตู้ก่อน · ที่เหลือจับคู่ตามลำดับ = เปลี่ยนเลขตู้ · เกินมา = ➕ เพิ่ม / ➖ เอาออก · ไม่มีสำเนารอบก่อน = []
+ */
+export function boxChanges(before: Snap[] | null, after: Snap[]): string[] {
+  if (!before) return [];
+  const k = (x: Snap) => blKey(x.c);
+  const fields = (a: Snap, b: Snap) => [
+    a.d !== b.d ? `คนขับ ${a.d || '-'} → ${b.d || '-'}` : '',
+    a.p !== b.p ? `ทะเบียน ${a.p || '-'} → ${b.p || '-'}` : '',
+    a.t !== b.t ? `เบอร์ ${fmtPhone(a.t) || '-'} → ${fmtPhone(b.t) || '-'}` : ''
+  ].filter(Boolean);
+  const out: string[] = [], prev = [...before], rest: Snap[] = [];
+  for (const b of after) {
+    const i = prev.findIndex((a) => k(a) && k(a) === k(b));
+    if (i < 0) { rest.push(b); continue; }
+    const f = fields(prev.splice(i, 1)[0], b);
+    if (f.length) out.push(`${b.c}: ${f.join(' · ')}`);
+  }
+  while (rest.length && prev.length) {
+    const a = prev.shift()!, b = rest.shift()!;
+    out.push([`ตู้ ${a.c || '-'} → ${b.c || '-'}`, ...fields(a, b)].join(' · '));
+  }
+  for (const b of rest) out.push(`➕ ${b.c || '(ไม่มีเลขตู้)'} (${b.d || '-'} • ${b.p || '-'})`);
+  for (const a of prev) out.push(`➖ ${a.c || '(ไม่มีเลขตู้)'}`);
+  return out;
+}
+
+/** ปุ่มของชุด BL ในหน้าอัปเดต (ผล Fast ผ่านแล้ว / ตรวจปล่อยแล้ว) — เลื่อนเฉพาะตู้ที่ยังไม่ถึง ไม่ถอยตู้ที่ไปไกลกว่าแล้ว */
+export function groupAdvance(boxes: { id: string; status: number }[], to: number) {
+  return boxes.filter((b) => b.status < to).map((b) => ({ id: b.id, from: b.status }));
+}
+
 // ---------------- สถานะ ----------------
 
 /** ขั้นปัจจุบันของตู้ (0–5) จาก job_steps */
@@ -201,15 +239,20 @@ function boxButtons(b: Box) {
   };
 }
 
-/** แถวตู้ในการ์ดที่ส่งเข้ากลุ่ม — เลขตู้ · ทะเบียน · คนขับ + ปุ่มโทรเต็มความกว้าง (ไม่มีสถานะ/ปุ่มสถานะ — อัปเดตที่หน้าสถานะ) */
-function cardRow(b: Box, first: boolean) {
+/**
+ * แถวตู้ในการ์ดที่ส่งเข้ากลุ่ม — "1. เลขตู้" ซ้าย · คนขับ ชิดขวาบรรทัดเดียวกัน (ขนาดพอ ๆ กัน) · ทะเบียน · ปุ่มโทรเต็มความกว้าง
+ * n = ลำดับตู้ในชุด BL (เริ่ม 1 ใหม่ทุก BL · ต่อเนื่องข้ามใบเมื่อ BL แบ่งหลายใบ) · ไม่มีสถานะ/ปุ่มสถานะ — อัปเดตที่หน้าสถานะ
+ */
+function cardRow(b: Box, first: boolean, n: number) {
   const phone = smsPhone(b.item.phone);
   return {
     type: 'box', layout: 'vertical', paddingTop: 'md', paddingBottom: 'sm',
     contents: [
       ...(first ? [] : [{ type: 'separator', margin: 'none', color: '#EBEDF0' }]),
-      { type: 'text', text: b.item.containerNo || '(ไม่มีเลขตู้)', weight: 'bold', size: 'md', wrap: true, margin: first ? 'none' : 'md' },
-      { type: 'text', text: `🚚 ${b.item.plate || '-'} • ${b.item.driverName || '-'}`, size: 'xs', color: '#555555', wrap: true, margin: 'xs' },
+      { type: 'box', layout: 'horizontal', alignItems: 'center', spacing: 'sm', margin: first ? 'none' : 'md', contents: [
+        { type: 'text', text: `${n}. ${b.item.containerNo || '(ไม่มีเลขตู้)'}`, weight: 'bold', size: 'md', flex: 5, wrap: true },
+        { type: 'text', text: b.item.driverName || '-', size: 'md', color: '#333333', flex: 4, align: 'end', wrap: true }] },
+      { type: 'text', text: `🚚 ${b.item.plate || '-'}`, size: 'xs', color: '#555555', wrap: true, margin: 'xs' },
       phone
         ? { type: 'button', style: 'primary', color: GREEN, height: 'sm', margin: 'sm', action: { type: 'uri', label: `📞 โทร ${fmtPhone(phone)}`.slice(0, 20), uri: `tel:${phone}` } }
         : { type: 'text', text: 'ไม่มีเบอร์โทร', size: 'xs', color: '#B91C1C', margin: 'sm' }
@@ -234,10 +277,10 @@ function boxRow(b: Box, first: boolean) {
 function blBubbles(j: BlJob, ship: string, note = '', link?: Link) {
   const parts: Box[][] = [];
   for (let i = 0; i < j.boxes.length; i += BOXES_PER_BUBBLE) parts.push(j.boxes.slice(i, i + BOXES_PER_BUBBLE));
-  return parts.map((boxes, i) => blBubble(j, ship, note, boxes, parts.length > 1 ? ` (${i + 1}/${parts.length})` : '', link));
+  return parts.map((boxes, i) => blBubble(j, ship, note, boxes, parts.length > 1 ? ` (${i + 1}/${parts.length})` : '', link, i * BOXES_PER_BUBBLE));
 }
 
-function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: string, link?: Link) {
+function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: string, link?: Link, offset = 0) {
   const er = j.boxes.filter((b) => b.status === 5).length;
   return {
     type: 'bubble', size: 'mega',
@@ -246,7 +289,7 @@ function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: stri
       { type: 'text', text: j.bl + part, color: '#FFFFFF', weight: 'bold', size: j.bl.length > 18 ? 'md' : 'lg', wrap: true, margin: 'xs' },
       { type: 'text', text: link ? `${j.boxes.length} ตู้` : `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
     ] },
-    body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => (link ? cardRow(b, i === 0) : boxRow(b, i === 0))) }
+    body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => (link ? cardRow(b, i === 0, offset + i + 1) : boxRow(b, i === 0))) }
   };
 }
 
@@ -372,9 +415,9 @@ export function roundPlan(jobs: BlJob[], rows: CardRow[], full: boolean) {
   const keys = new Set(jobs.map((j) => j.key));
   const removed = [...live.values()].filter((r) => !keys.has(r.blKey));
   const rounds = new Set(rows.filter((r) => r.state !== 'failed').map((r) => r.sentAt)).size;
-  if (full) return { full, rounds, added: jobs.filter((j) => j.complete), changed: [] as BlJob[], removed, waiting: jobs.filter((j) => !j.complete) };
+  if (full) return { full, rounds, live, added: jobs.filter((j) => j.complete), changed: [] as BlJob[], removed, waiting: jobs.filter((j) => !j.complete) };
   return {
-    full, rounds,
+    full, rounds, live,
     added: jobs.filter((j) => j.complete && !live.has(j.key)),
     changed: jobs.filter((j) => j.complete && live.has(j.key) && live.get(j.key)!.signature !== j.signature),
     removed,
@@ -406,15 +449,16 @@ export async function releaseCardsInfo(body: ApiBody): Promise<ApiResult> {
 }
 
 /** การ์ดสรุปการเปลี่ยนแปลงของรอบที่ 2 ขึ้นไป — ➕ BL ใหม่ · ✏️ เปลี่ยนรถ/คนขับ/ตู้ · ➖ เอาออกจากแพลน */
-function changeBubble(date: string, ship: string, round: number, d: { added: BlJob[]; changed: BlJob[]; removed: CardRow[] }, link: Link) {
+function changeBubble(date: string, ship: string, round: number, d: { added: BlJob[]; changed: BlJob[]; removed: CardRow[]; live?: Map<string, CardRow> }, link: Link) {
   const cell = (t: string, flex: number, align: string, extra: object = {}) => ({ type: 'text', text: t, size: 'xs', flex, align, wrap: true, ...extra });
-  const section = (title: string, color: { bg: string; fg: string }, rows: { bl: string; n: string; port: string }[], strike = false) => rows.length ? [{
+  const section = (title: string, color: { bg: string; fg: string }, rows: { bl: string; n: string; port: string; detail?: string[] }[], strike = false) => rows.length ? [{
     type: 'box', layout: 'vertical', backgroundColor: color.bg, cornerRadius: '10px', paddingAll: '10px', spacing: 'xs',
     contents: [
       { type: 'text', text: `${title} (${rows.length} BL)`, weight: 'bold', size: 'sm', color: color.fg, wrap: true },
       ...rows.map((r) => ({ type: 'box', layout: 'horizontal', paddingTop: 'xs', contents: [
         cell(r.bl, 6, 'start', { weight: 'bold', color: '#111111', ...(strike ? { decoration: 'line-through' } : {}) }),
         cell(r.n, 2, 'center', { color: '#111111' }), cell(r.port, 3, 'end', { color: '#333333' })] }))
+        .flatMap((line, i) => [line, ...(rows[i].detail || []).map((t) => ({ type: 'text', text: `• ${t}`, size: 'xs', color: '#7C4A03', wrap: true, margin: 'xs' }))])
     ]
   }] : [];
   const row = (j: BlJob) => ({ bl: j.bl, n: `${j.boxes.length} ตู้`, port: j.port || '-' });
@@ -427,7 +471,11 @@ function changeBubble(date: string, ship: string, round: number, d: { added: BlJ
     ] },
     body: { type: 'box', layout: 'vertical', spacing: 'md', contents: [
       ...section('➕ BL ใหม่', { bg: '#E7F8EE', fg: '#05794A' }, d.added.map(row)),
-      ...section('✏️ เปลี่ยนรถ / คนขับ / ตู้', { bg: '#FFF6E0', fg: '#7C4A03' }, d.changed.map(row)),
+      ...section('✏️ เปลี่ยนรถ / คนขับ / ตู้', { bg: '#FFF6E0', fg: '#7C4A03' }, d.changed.map((j) => {
+        // เปลี่ยนจากอะไรเป็นอะไร (ตู้ละบรรทัด สูงสุด 8 บรรทัดต่อ BL — การ์ด 1 ใบ ≤ 30KB)
+        const lines = boxChanges(readSnap(d.live?.get(j.key)?.snapshot), snapOf(j));
+        return { ...row(j), detail: lines.length > 8 ? [...lines.slice(0, 7), `…และอีก ${lines.length - 7} ตู้`] : lines };
+      })),
       ...section('➖ เอาออกจากแพลน', { bg: '#FDECEC', fg: '#B91C1C' }, d.removed.map((r) => ({ bl: r.bl, n: '-', port: '-' })), true)
     ] },
     footer: { type: 'box', layout: 'vertical', contents: [
@@ -458,7 +506,7 @@ async function pushRound(date: string, username: string, jobs: BlJob[], d: Retur
   const state = res.state === 'duplicate' ? 'sent' : res.state;
   // ส่งซ้ำทั้งชุดไม่สำเร็จ = ไม่ทับสถานะเดิมของ BL ที่กลุ่มรู้อยู่แล้ว
   for (const j of [...(ok || !d.full ? d.added : []), ...(ok ? d.changed : [])]) {
-    const row = { bl: j.bl, groupId, signature: j.signature, sentAt: at, sentBy: actor, state };
+    const row = { bl: j.bl, groupId, signature: j.signature, snapshot: JSON.stringify(snapOf(j)), sentAt: at, sentBy: actor, state };
     await db.insert(releaseCards).values({ id: id('rc_'), inspectDate: date, username, blKey: j.key, ...row })
       .onConflictDoUpdate({ target: [releaseCards.inspectDate, releaseCards.username, releaseCards.blKey], set: row });
   }
@@ -624,7 +672,7 @@ export async function releaseBoard(body: ApiBody): Promise<ApiResult> {
   if (!t) return { ok: false, error: 'link_expired' };
   const jobs = await dayJobs(t.date, t.username);
   return {
-    ok: true, date: t.date, dateTh: thShortDate(t.date), dateFull: thJobDate(t.date), shipper: await shipperName(t.username), steps: RELEASE_STEPS, colors: COLORS, next: NEXT_LABEL,
+    ok: true, date: t.date, dateTh: thShortDate(t.date), dateFull: thJobDate(t.date), shipper: await shipperName(t.username), steps: RELEASE_STEPS, colors: COLORS, next: NEXT_LABEL, groupSteps: GROUP_STEPS,
     jobs: jobs.map((j) => ({ bl: j.bl, port: j.port, type: j.type, boxes: j.boxes.map((b) => ({
       id: b.item.id, containerNo: b.item.containerNo, driverName: b.item.driverName, plate: b.item.plate,
       phone: smsPhone(b.item.phone), status: b.status, updatedAt: b.step?.updatedAt || ''
@@ -632,9 +680,29 @@ export async function releaseBoard(body: ApiBody): Promise<ApiResult> {
   };
 }
 
+/** ปุ่มของชุด BL ที่หน้าอัปเดต — กดทีเดียวทุกตู้ในชุด (เฉพาะ ผล Fast ผ่านแล้ว / ตรวจปล่อยแล้ว) · ตู้ที่ไปไกลกว่าแล้วไม่ถอย */
+export const GROUP_STEPS = [3, 4];
+
+async function boardGroupSet(t: { date: string; username: string }, body: ApiBody): Promise<ApiResult> {
+  const to = Number(body.to);
+  if (!GROUP_STEPS.includes(to)) return { ok: false, error: 'bad_status' };
+  const job = (await dayJobs(t.date, t.username)).find((j) => j.key === blKey(body.bl));
+  if (!job) return { ok: false, error: 'not_found' };
+  const name = text(body.name, 60) || 'หน้าอัปเดตสถานะ';
+  const statuses: Record<string, number> = {};
+  let changed = 0, failed = 0;
+  for (const m of groupAdvance(job.boxes.map((b) => ({ id: b.item.id, status: b.status })), to)) {
+    const res = await applyStatus(m.id, m.from, to, { type: 'board', id: '', name });
+    if (res.ok) { changed++; statuses[m.id] = res.status; } else { failed++; if (res.error === 'stale' && res.current !== undefined) statuses[m.id] = res.current; }
+  }
+  return { ok: true, changed, failed, statuses };
+}
+
+/** ตู้เดียว { itemId, from, to } · ทั้งชุด BL { bl, to } (ไม่เพิ่ม action ใหม่ใน dispatch) */
 export async function releaseBoardSet(body: ApiBody): Promise<ApiResult> {
   const t = readBoardToken(body.t);
   if (!t) return { ok: false, error: 'link_expired' };
+  if (body.bl !== undefined && !body.itemId) return boardGroupSet(t, body);
   const itemId = text(body.itemId, 60);
   const [step] = await db.select({ username: jobSteps.username, inspectDate: jobSteps.inspectDate }).from(jobSteps).where(eq(jobSteps.itemId, itemId)).limit(1);
   if (!step || step.inspectDate !== t.date || String(step.username).toLowerCase() !== t.username) return { ok: false, error: 'forbidden' };

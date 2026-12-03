@@ -1,0 +1,1 @@
+ALTER TABLE "release_cards" ADD COLUMN "snapshot" text DEFAULT '' NOT NULL;

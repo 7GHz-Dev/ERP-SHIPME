@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardToken, carousels, readBoardToken, releaseStatus, roundPlan, statusPatch } from '../src/lib/release-cards';
+import { boardToken, boxChanges, carousels, groupAdvance, readBoardToken, releaseStatus, roundPlan, statusPatch } from '../src/lib/release-cards';
 
 const base = { cardHandedAt: '', cardHandedBy: '', cardAckAt: '', xrayStatus: 'pending', xrayAt: '', xrayNote: '', releasedAt: '', releasedBy: '', eirHandedAt: '', eirHandedBy: '' };
 
@@ -75,4 +75,25 @@ test('roundPlan: normal round = only changes · full = every complete BL again (
   const same = roundPlan([job('A', 's1')], [card('A', 's1')], false);
   assert.equal(same.added.length + same.changed.length + same.removed.length, 0, 'nothing changed = nothing in a normal round');
   assert.equal(roundPlan([job('A', 's1')], [card('A', 's1')], true).added.length, 1, 'nothing changed + full = resend');
+});
+
+test('boxChanges: what changed per container since the last round (shown on the first card)', () => {
+  const s = (c: string, d: string, p: string, t = '0811111111') => ({ c, d, p, t });
+  assert.deepEqual(boxChanges([s('CAAU8436520', 'สมชาย', '70-1234')], [s('CAAU8436520', 'สมศักดิ์', '70-5678')]),
+    ['CAAU8436520: คนขับ สมชาย → สมศักดิ์ · ทะเบียน 70-1234 → 70-5678']);
+  assert.deepEqual(boxChanges([s('CAAU8436520', 'A', 'P1')], [s('CAAU8436520', 'A', 'P1', '0899999999')]),
+    ['CAAU8436520: เบอร์ 081-111-1111 → 089-999-9999']);
+  assert.deepEqual(boxChanges([s('AAAU1111111', 'A', 'P1'), s('BBBU2222222', 'B', 'P2')], [s('BBBU2222222', 'B', 'P2'), s('CCCU3333333', 'A', 'P1')]),
+    ['ตู้ AAAU1111111 → CCCU3333333'], 'container number swapped, same driver = one line');
+  assert.deepEqual(boxChanges([s('AAAU1111111', 'A', 'P1')], [s('AAAU1111111', 'A', 'P1'), s('DDDU4444444', 'D', 'P4')]),
+    ['➕ DDDU4444444 (D • P4)']);
+  assert.deepEqual(boxChanges([s('AAAU1111111', 'A', 'P1'), s('EEEU5555555', 'E', 'P5')], [s('AAAU1111111', 'A', 'P1')]),
+    ['➖ EEEU5555555']);
+  assert.deepEqual(boxChanges(null, [s('AAAU1111111', 'A', 'P1')]), [], 'no snapshot from older rounds = no detail');
+});
+
+test('groupAdvance: BL-set button moves boxes forward only, never back', () => {
+  const boxes = [{ id: 'a', status: 0 }, { id: 'b', status: 3 }, { id: 'c', status: 5 }, { id: 'd', status: 2 }];
+  assert.deepEqual(groupAdvance(boxes, 3), [{ id: 'a', from: 0 }, { id: 'd', from: 2 }]);
+  assert.deepEqual(groupAdvance(boxes, 4), [{ id: 'a', from: 0 }, { id: 'b', from: 3 }, { id: 'd', from: 2 }]);
 });

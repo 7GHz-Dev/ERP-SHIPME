@@ -225,6 +225,13 @@
       "when": 1796276619095,
       "tag": "0031_ledger_tax_invoice",
       "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1796286665746,
+      "tag": "0032_release_card_snapshot",
+      "breakpoints": true
     }
   ]
 }

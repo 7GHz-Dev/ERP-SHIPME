@@ -11,7 +11,9 @@
   หน้าสถานะงานปล่อยตู้ — เปิดจากปุ่ม "อัปเดตสถานะ" ในการ์ดกลุ่ม LINE ของชิปปิ้ง (release-cards.ts)
   ลิงก์ลงนาม ?t=… (วัน + ชิปปิ้ง หมดอายุ 3 วัน) ไม่ต้องล็อกอิน — API releaseBoard / releaseBoardSet
   2 แท็บ (ผู้ใช้กำหนด 2 ธ.ค. 69) — อัปเดตสถานะอยู่ซ้าย (เปิดมาเป็นแท็บนี้) · สรุปสถานะอยู่ขวา:
-    อัปเดตสถานะ — กรอบแยกชุด BL ชัด ๆ · แต่ละตู้กดปุ่มสถานะได้เลย (6 ปุ่ม บันทึกทันที) · ค้นหา / กรองสถานะ
+    อัปเดตสถานะ — ชุด BL เรียงจากซ้ายไปขวา (เลื่อนแนวนอน) · ตู้มีลำดับ 1. 2. 3. ในชุด
+                  ปุ่ม "ผล Fast ผ่านแล้ว" / "ตรวจปล่อยแล้ว" อยู่แถวเดียวกับเลข BL — กดทีเดียวทุกตู้ในชุด (ผู้ใช้กำหนด 3 ธ.ค. 69)
+                  ในแต่ละตู้ 2 สถานะนี้แสดงอย่างเดียว กดไม่ได้ · สถานะอื่นกดรายตู้ได้ตามเดิม · ค้นหา / กรองสถานะ
     สรุปสถานะ  — หัวสรุป (วันที่งาน · ชิปปิ้ง · ตู้/BL · MSFZ/TRANSIT) · จำนวนตู้แต่ละสถานะ (กดไปดูตู้) · ความคืบหน้าราย BL
   &i=<itemId> = เปิดที่แท็บอัปเดต แล้วเลื่อนไปที่ตู้นั้น
 -->
@@ -30,10 +32,15 @@
   .tabs{ display:grid; grid-template-columns:1fr 1fr; gap:4px }
   .tabs button{ border:0; background:transparent; color:#c7d2e3; font:inherit; font-weight:700; font-size:15px; padding:10px 6px 12px; cursor:pointer; border-bottom:3px solid transparent; min-height:46px }
   .tabs button.on{ color:#fff; border-bottom-color:var(--amber) }
-  .wrap{ max-width:640px; margin:0 auto; padding:12px max(12px,env(safe-area-inset-right)) 40px max(12px,env(safe-area-inset-left)); display:grid; gap:14px }
+  .wrap{ max-width:1280px; margin:0 auto; padding:12px max(12px,env(safe-area-inset-right)) 40px max(12px,env(safe-area-inset-left)); display:grid; gap:14px }
   .panel[hidden]{ display:none }
   .wrap > *, .panel, #list, .grp, .chips{ min-width:0 }
   .panel{ display:grid; gap:12px }
+  #p-sum{ max-width:640px; width:100%; margin:0 auto }
+  /* ชุด BL เรียงซ้าย → ขวา เลื่อนแนวนอน */
+  #list{ display:flex; gap:14px; overflow-x:auto; align-items:flex-start; scroll-snap-type:x proximity; padding-bottom:8px; -webkit-overflow-scrolling:touch }
+  #list > .grp{ flex:0 0 min(86vw,400px); scroll-snap-align:start }
+  #list > .msg{ flex:1 }
   .card{ background:var(--card); border-radius:14px; padding:14px; box-shadow:0 1px 2px rgba(11,42,82,.08) }
   .card h3{ margin:0 0 10px; font-size:15px; color:var(--navy) }
   /* ---- สรุป ---- */
@@ -74,6 +81,10 @@
   .grp{ border:2px solid var(--navy); border-radius:16px; overflow:hidden; background:#fff; box-shadow:0 2px 6px rgba(11,42,82,.12) }
   .gh{ background:var(--navy); color:#fff; padding:10px 12px; display:grid; gap:4px }
   .gh .l1{ display:flex; align-items:center; gap:8px; flex-wrap:wrap }
+  .gh .acts{ margin-left:auto; display:flex; gap:6px }
+  .gh .acts button{ border:1.5px solid rgba(255,255,255,.55); background:transparent; color:#fff; border-radius:9px; font:inherit; font-size:12.5px; font-weight:700; padding:5px 8px; min-height:36px; cursor:pointer; line-height:1.15 }
+  .gh .acts button.on{ background:var(--c); border-color:transparent }
+  .gh .acts button:disabled{ opacity:.6; cursor:default }
   .gh b{ font-size:16px; overflow-wrap:anywhere }
   .tag{ font-size:11.5px; font-weight:700; padding:1px 8px; border-radius:999px }
   .tag.MSFZ{ background:var(--msfzBg); color:var(--msfz) } .tag.TRANSIT{ background:var(--transitBg); color:var(--transit) }
@@ -84,12 +95,15 @@
   .it.focus{ background:#fff8e6; box-shadow:inset 4px 0 0 var(--amber) }
   .r1{ display:flex; justify-content:space-between; align-items:center; gap:8px }
   .cn{ font-weight:700; font-size:16.5px; letter-spacing:.02em; overflow-wrap:anywhere }
+  .cn i{ font-style:normal; color:var(--sub); margin-right:2px }
   .call{ display:flex; align-items:center; gap:4px; color:var(--greenText); text-decoration:none; font-weight:700; border:1.5px solid var(--green); border-radius:10px; padding:6px 10px; white-space:nowrap; min-height:38px; font-size:14px }
   .r2{ font-size:13px; color:var(--sub) } .r2 b{ color:var(--ink) }
   .sts{ display:grid; grid-template-columns:repeat(3,1fr); gap:6px }
   .sts button{ border:1.5px solid #d6dbe2; background:#fff; color:#4b5563; border-radius:10px; font:inherit; font-size:13px; font-weight:700; padding:6px 4px; min-height:44px; cursor:pointer; line-height:1.2 }
   .sts button.on{ color:#fff; border-color:transparent; background:var(--c) }
   .sts button:disabled{ opacity:.55 }
+  .sts button.ro{ cursor:default; border-style:dashed }
+  .sts button.ro.on{ opacity:1 }
   .msg{ text-align:center; color:var(--sub); padding:40px 16px }
   .toast{ position:fixed; left:50%; bottom:calc(18px + env(safe-area-inset-bottom)); transform:translateX(-50%); background:rgba(20,28,40,.94); color:#fff; padding:10px 14px; border-radius:12px; font-size:14px; max-width:90%; text-align:center; z-index:9 }
   .toast[hidden]{ display:none }
@@ -110,7 +124,7 @@
     <div class="tools"><input id="q" type="search" placeholder="ค้นหา เลขตู้ / BL / ทะเบียน / คนขับ" aria-label="ค้นหา">
       <input id="who" type="text" maxlength="40" placeholder="ชื่อผู้กด" aria-label="ชื่อผู้กด (จำไว้ในเครื่องนี้)"></div>
     <div class="chips" id="chips" role="group" aria-label="กรองตามสถานะ"></div>
-    <div id="list" style="display:grid;gap:14px"><div class="msg">กำลังโหลด…</div></div>
+    <div id="list"><div class="msg">กำลังโหลด…</div></div>
   </section>
 </div>
 <div class="toast" id="toast" role="status" hidden></div>
@@ -165,14 +179,20 @@
       });
       if(!list.length) return;
       var er=j.boxes.filter(function(b){ return b.status===5; }).length;
-      html+='<section class="grp"><div class="gh"><div class="l1"><b>'+esc(j.bl)+'</b><span class="tag '+j.type+'">'+j.type+'</span></div>'+
+      var acts=(d.groupSteps||[]).map(function(k){
+        var done=j.boxes.every(function(b){ return b.status>=k; });
+        return '<button type="button" data-g="'+esc(j.bl)+'" data-gk="'+k+'" class="'+(done?'on':'')+'" style="--c:'+d.colors[k]+'"'+(done?' disabled':'')+'>'+(done?'✓ ':'')+esc(d.steps[k])+'</button>';
+      }).join('');
+      html+='<section class="grp"><div class="gh"><div class="l1"><b>'+esc(j.bl)+'</b><span class="tag '+j.type+'">'+j.type+'</span><span class="acts" role="group" aria-label="ทั้งชุด '+esc(j.bl)+'">'+acts+'</span></div>'+
         '<div class="l2"><span>ท่า '+esc(j.port||'-')+' • '+j.boxes.length+' ตู้</span><em>แจก ER แล้ว '+er+'/'+j.boxes.length+'</em></div></div>'+
         list.map(function(b){
-          return '<div class="it'+(b.id===focusId?' focus':'')+'" id="it-'+esc(b.id)+'"><div class="r1"><span class="cn">'+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+
+          return '<div class="it'+(b.id===focusId?' focus':'')+'" id="it-'+esc(b.id)+'"><div class="r1"><span class="cn"><i>'+(j.boxes.indexOf(b)+1)+'.</i> '+esc(b.containerNo||'(ไม่มีเลขตู้)')+'</span>'+
             (b.phone?'<a class="call" href="tel:'+esc(b.phone)+'">📞 '+esc(fmtPhone(b.phone))+'</a>':'')+'</div>'+
             '<div class="r2">🚚 <b>'+esc(b.plate||'-')+'</b> • '+esc(b.driverName||'-')+'</div>'+
             '<div class="sts" role="group" aria-label="สถานะของ '+esc(b.containerNo||j.bl)+'">'+d.steps.map(function(s,k){
-              return '<button type="button" data-id="'+esc(b.id)+'" data-k="'+k+'" class="'+(k===b.status?'on':'')+'" style="--c:'+d.colors[k]+'" aria-pressed="'+(k===b.status)+'">'+esc(s)+'</button>';
+              // ผล Fast ผ่านแล้ว / ตรวจปล่อยแล้ว — แสดงอย่างเดียว กดที่ปุ่มของชุด BL
+              var ro=(d.groupSteps||[]).indexOf(k)>=0;
+              return '<button type="button"'+(ro?' disabled title="กดที่ปุ่มของชุด BL ด้านบน"':' data-id="'+esc(b.id)+'" data-k="'+k+'"')+' class="'+(k===b.status?'on':'')+(ro?' ro':'')+'" style="--c:'+d.colors[k]+'" aria-pressed="'+(k===b.status)+'">'+esc(s)+'</button>';
             }).join('')+'</div></div>';
         }).join('')+'</section>';
     });
@@ -196,12 +216,30 @@
       toast(res && res.error==='link_expired' ? 'ลิงก์หมดอายุ — กดปุ่มจากการ์ดในกลุ่มใหม่' : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
     }).catch(function(){ [].forEach.call(group.children,function(x){ x.disabled=false; }); toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
   }
+  /** ปุ่มของชุด BL — ทุกตู้ในชุดไปที่สถานะนี้ (ตู้ที่ไปไกลกว่าแล้วไม่ถอย) */
+  function setGroup(bl, to, btn){
+    var j=(S.data.jobs||[]).filter(function(x){ return x.bl===bl; })[0]; if(!j) return;
+    var n=j.boxes.filter(function(b){ return b.status<to; }).length; if(!n) return;
+    if(!confirm('เปลี่ยน '+n+' ตู้ ของ '+bl+' เป็น "'+S.data.steps[to]+'" ?')) return;
+    var group=btn.parentNode; [].forEach.call(group.children,function(x){ x.disabled=true; });
+    api({ action:'releaseBoardSet', t:token, bl:bl, to:to, name:$('who').value.trim() }).then(function(res){
+      if(res && res.ok){
+        j.boxes.forEach(function(b){ if(res.statuses && res.statuses[b.id]!=null) b.status=res.statuses[b.id]; });
+        render();
+        toast(res.failed ? '✅ เปลี่ยน '+res.changed+' ตู้ • ไม่สำเร็จ '+res.failed+' ตู้ (มีคนเปลี่ยนก่อน) — ลองกดใหม่' : '✅ '+bl+' → '+S.data.steps[to]+' ('+res.changed+' ตู้)');
+        return;
+      }
+      render();
+      toast(res && res.error==='link_expired' ? 'ลิงก์หมดอายุ — กดปุ่มจากการ์ดในกลุ่มใหม่' : 'บันทึกไม่สำเร็จ ลองใหม่อีกครั้ง');
+    }).catch(function(){ render(); toast('เชื่อมต่อไม่ได้ ตรวจอินเทอร์เน็ตแล้วลองใหม่'); });
+  }
   document.addEventListener('click',function(e){
     var t=e.target.closest('button'); if(!t) return;
     if(t.id==='tab-sum') return showTab('sum');
     if(t.id==='tab-upd') return showTab('upd');
     if(t.hasAttribute('data-goto')){ S.filt=+t.getAttribute('data-goto'); showTab('upd'); scrollTo(0,0); return; }
     if(t.hasAttribute('data-f')){ S.filt=+t.getAttribute('data-f'); render(); return; }
+    if(t.hasAttribute('data-gk')) return setGroup(t.getAttribute('data-g'), +t.getAttribute('data-gk'), t);
     if(t.hasAttribute('data-k')) setStatus(t.getAttribute('data-id'), +t.getAttribute('data-k'), t);
   });
   $('q').addEventListener('input', render);
