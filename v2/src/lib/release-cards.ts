@@ -270,21 +270,46 @@ function boxRow(b: Box, first: boolean) {
   };
 }
 
-/** การ์ดราย BL — link = การ์ดที่ส่งเข้ากลุ่ม (ปุ่มเปิดหน้าอัปเดต) · ไม่มี link = ตอบในแชทจากการ์ดรุ่นแรก (มีสถานะ + ปุ่มในแชท) */
-function blBubbles(j: BlJob, ship: string, note = '', link?: Link) {
-  const parts: Box[][] = [];
-  for (let i = 0; i < j.boxes.length; i += BOXES_PER_BUBBLE) parts.push(j.boxes.slice(i, i + BOXES_PER_BUBBLE));
-  return parts.map((boxes, i) => blBubble(j, ship, note, boxes, parts.length > 1 ? ` (${i + 1}/${parts.length})` : '', link, i * BOXES_PER_BUBBLE));
+/** ป้ายบนการ์ด BL: "➕ ใหม่" / "✏️ เปลี่ยนแล้ว" + รายตู้ที่เปลี่ยน (ตู้ละบรรทัด) · ไม่มีป้าย = note '' */
+export type CardMark = { note: string; lines: string[] };
+const NO_MARK: CardMark = { note: '', lines: [] };
+/** ตู้ละบรรทัด สูงสุด 8 บรรทัดต่อ BL (การ์ด 1 ใบ ≤ 30KB) */
+const capLines = (lines: string[]) => (lines.length > 8 ? [...lines.slice(0, 7), `…และอีก ${lines.length - 7} ตู้`] : lines);
+
+/**
+ * ป้ายของการ์ด BL ในรอบที่ 2 ขึ้นไป เทียบกับที่กลุ่มรู้ล่าสุด (release_cards ที่ยังส่งอยู่)
+ *   ยังไม่เคยส่ง BL นี้ = "➕ ใหม่" · ข้อมูลรถ/ตู้ต่างจากที่ส่งไป = "✏️ เปลี่ยนแล้ว" + รายตู้ที่เปลี่ยน · เหมือนเดิม = ไม่มีป้าย
+ * ใช้ทั้งรอบปกติและ "ส่งซ้ำทั้งชุด" — ส่งซ้ำทั้งชุดส่งการ์ดทุกงาน แต่การ์ดที่แก้ไขขึ้นว่า เปลี่ยนแล้ว (ผู้ใช้กำหนด 4 ธ.ค. 69)
+ */
+export function cardMark(j: Pick<BlJob, 'key' | 'signature' | 'boxes'>, live: Map<string, Pick<CardRow, 'signature' | 'snapshot'>>, rounds: number): CardMark {
+  if (!rounds) return NO_MARK;
+  const r = live.get(j.key);
+  if (!r) return { note: '➕ ใหม่', lines: [] };
+  if (r.signature === j.signature) return NO_MARK;
+  return { note: '✏️ เปลี่ยนแล้ว', lines: capLines(boxChanges(readSnap(r.snapshot), snapOf(j as BlJob))) };
 }
 
-function blBubble(j: BlJob, ship: string, note: string, boxes: Box[], part: string, link?: Link, offset = 0) {
+/** การ์ดราย BL — link = การ์ดที่ส่งเข้ากลุ่ม (ปุ่มเปิดหน้าอัปเดต) · ไม่มี link = ตอบในแชทจากการ์ดรุ่นแรก (มีสถานะ + ปุ่มในแชท) */
+function blBubbles(j: BlJob, ship: string, mark: CardMark = NO_MARK, link?: Link) {
+  const parts: Box[][] = [];
+  for (let i = 0; i < j.boxes.length; i += BOXES_PER_BUBBLE) parts.push(j.boxes.slice(i, i + BOXES_PER_BUBBLE));
+  return parts.map((boxes, i) => blBubble(j, ship, mark, boxes, parts.length > 1 ? ` (${i + 1}/${parts.length})` : '', link, i * BOXES_PER_BUBBLE));
+}
+
+function blBubble(j: BlJob, ship: string, mark: CardMark, boxes: Box[], part: string, link?: Link, offset = 0) {
   const er = j.boxes.filter((b) => b.status === 5).length;
+  const changed = mark.note.startsWith('✏️');
   return {
     type: 'bubble', size: 'mega',
     header: { type: 'box', layout: 'vertical', backgroundColor: NAVY, paddingAll: '14px', contents: [
-      { type: 'text', text: [note, `${j.type} • ท่า ${j.port || '-'} • ${ship}`].filter(Boolean).join(' • '), color: AMBER, size: 'xs', weight: 'bold', wrap: true },
+      // ป้าย ใหม่ / เปลี่ยนแล้ว เป็นแถบสีเด่นบนสุดของการ์ด
+      ...(mark.note ? [{ type: 'box', layout: 'vertical', backgroundColor: changed ? '#F59E0B' : GREEN, cornerRadius: '6px',
+        paddingAll: '6px', margin: 'none', contents: [
+          { type: 'text', text: mark.note, color: changed ? '#1F1300' : '#FFFFFF', size: 'sm', weight: 'bold', align: 'center' }] }] : []),
+      { type: 'text', text: `${j.type} • ท่า ${j.port || '-'} • ${ship}`, color: AMBER, size: 'xs', weight: 'bold', wrap: true, margin: mark.note ? 'md' : 'none' },
       { type: 'text', text: j.bl + part, color: '#FFFFFF', weight: 'bold', size: j.bl.length > 18 ? 'md' : 'lg', wrap: true, margin: 'xs' },
-      { type: 'text', text: link ? `${j.boxes.length} ตู้` : `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' }
+      { type: 'text', text: link ? `${j.boxes.length} ตู้` : `${j.boxes.length} ตู้ • แจก ER แล้ว ${er}/${j.boxes.length}`, color: '#FFFFFF', size: 'xs', margin: 'xs' },
+      ...mark.lines.map((t, i) => ({ type: 'text', text: t, color: '#FCD34D', size: 'xs', wrap: true, margin: i ? 'none' : 'sm' }))
     ] },
     body: { type: 'box', layout: 'vertical', paddingTop: 'sm', contents: boxes.map((b, i) => (link ? cardRow(b, i === 0, offset + i + 1) : boxRow(b, i === 0))) }
   };
@@ -470,8 +495,7 @@ function changeBubble(date: string, ship: string, round: number, d: { added: BlJ
       ...section('➕ BL ใหม่', { bg: '#E7F8EE', fg: '#05794A' }, d.added.map(row)),
       ...section('✏️ เปลี่ยนรถ / คนขับ / ตู้', { bg: '#FFF6E0', fg: '#7C4A03' }, d.changed.map((j) => {
         // เปลี่ยนจากอะไรเป็นอะไร (ตู้ละบรรทัด สูงสุด 8 บรรทัดต่อ BL — การ์ด 1 ใบ ≤ 30KB)
-        const lines = boxChanges(readSnap(d.live?.get(j.key)?.snapshot), snapOf(j));
-        return { ...row(j), detail: lines.length > 8 ? [...lines.slice(0, 7), `…และอีก ${lines.length - 7} ตู้`] : lines };
+        return { ...row(j), detail: capLines(boxChanges(readSnap(d.live?.get(j.key)?.snapshot), snapOf(j))) };
       })),
       ...section('➖ เอาออกจากแพลน', { bg: '#FDECEC', fg: '#B91C1C' }, d.removed.map((r) => ({ bl: r.bl, n: '-', port: '-' })), true)
     ] },
@@ -489,12 +513,15 @@ async function pushRound(date: string, username: string, jobs: BlJob[], d: Retur
   const link: Link = (itemId) => boardUrl(origin, date, username, itemId);
   const round = d.rounds + 1;
   const first = d.rounds === 0 || d.full;
+  // ส่งซ้ำทั้งชุด = การ์ดทุกงาน แต่ BL ที่แก้ไขตั้งแต่รอบก่อนขึ้นว่า ✏️ เปลี่ยนแล้ว (+ ➕ ใหม่ สำหรับ BL ที่ยังไม่เคยส่ง)
+  const mark = (j: BlJob) => cardMark(j, d.live, d.rounds);
+  const edited = d.full && d.rounds ? d.added.filter((j) => mark(j).note.startsWith('✏️')).length : 0;
   const bubbles = first
-    ? [introBubble(date, ship, jobs, link), ...d.added.flatMap((j) => blBubbles(j, ship, '', link)),
+    ? [introBubble(date, ship, jobs, link), ...d.added.flatMap((j) => blBubbles(j, ship, mark(j), link)),
       ...(d.removed.length ? [changeBubble(date, ship, round, { added: [], changed: [], removed: d.removed }, link)] : [])]
     : [changeBubble(date, ship, round, d, link),
-      ...d.added.flatMap((j) => blBubbles(j, ship, '➕ ใหม่', link)), ...d.changed.flatMap((j) => blBubbles(j, ship, '✏️ เปลี่ยนแล้ว', link))];
-  const alt = d.full && d.rounds ? `ส่งซ้ำทั้งชุด รอบที่ ${round} • งานปล่อยตู้ ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`
+      ...d.added.flatMap((j) => blBubbles(j, ship, mark(j), link)), ...d.changed.flatMap((j) => blBubbles(j, ship, mark(j), link))];
+  const alt = d.full && d.rounds ? `ส่งซ้ำทั้งชุด รอบที่ ${round} • งานปล่อยตู้ ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL${edited ? ` • เปลี่ยน ${edited} BL` : ''}`
     : first ? `งานปล่อยตู้ ${thShortDate(date)} • ${ship} ${jobs.reduce((n, j) => n + j.boxes.length, 0)} ตู้ ${jobs.length} BL`
     : `อัปเดตงาน รอบที่ ${round} ${thShortDate(date)} • ${ship}: ใหม่ ${d.added.length} · เปลี่ยน ${d.changed.length} · เอาออก ${d.removed.length} BL`;
   const at = nowIso();

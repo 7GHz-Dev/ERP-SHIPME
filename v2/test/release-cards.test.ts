@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { boardToken, boxChanges, carousels, groupAdvance, notesFrom, readBoardToken, releaseStatus, roundPlan, statusPatch } from '../src/lib/release-cards';
+import { boardToken, boxChanges, cardMark, carousels, groupAdvance, notesFrom, readBoardToken, releaseStatus, roundPlan, statusPatch } from '../src/lib/release-cards';
 
 const base = { cardHandedAt: '', cardHandedBy: '', cardAckAt: '', xrayStatus: 'pending', xrayAt: '', xrayNote: '', releasedAt: '', releasedBy: '', eirHandedAt: '', eirHandedBy: '' };
 
@@ -110,4 +110,18 @@ test('notesFrom: notes per container in order, deleted ones dropped', () => {
     a: [{ id: 'je_1', text: 'ตู้บุบ รอถ่ายรูป', by: 'ฝน', at: 'T1' }],
     b: [{ id: 'je_3', text: 'คนขับมาช้า', by: 'ต้น', at: 'T3' }]
   });
+});
+
+test('cardMark: full resend marks only edited BLs as เปลี่ยนแล้ว (+ per-box lines) · never-sent = ใหม่ · same = no mark', () => {
+  const box = (c: string, d: string) => ({ item: { containerNo: c, driverName: d, plate: '70-1234', phone: '0812345678' } });
+  const job = (key: string, signature: string, boxes: any[]) => ({ key, signature, boxes }) as any;
+  const snap = (c: string, d: string) => ({ c, d, p: '70-1234', t: '0812345678' });
+  const live = new Map([
+    ['A', { signature: 's1', snapshot: JSON.stringify([snap('ECMU4773182', 'สมชาย')]) }],
+    ['B', { signature: 's2', snapshot: JSON.stringify([snap('CMAU3699806', 'สมศักดิ์')]) }],
+  ]);
+  assert.deepEqual(cardMark(job('A', 's1x', [box('ECMU4773182', 'สมหมาย')]), live, 1), { note: '✏️ เปลี่ยนแล้ว', lines: ['ECMU4773182 - เปลี่ยน คนขับ'] });
+  assert.deepEqual(cardMark(job('B', 's2', [box('CMAU3699806', 'สมศักดิ์')]), live, 1), { note: '', lines: [] });
+  assert.deepEqual(cardMark(job('C', 's3', [box('TGHU1', 'x')]), live, 1), { note: '➕ ใหม่', lines: [] });
+  assert.deepEqual(cardMark(job('A', 's1x', []), live, 0), { note: '', lines: [] }, 'first round = no marks');
 });
