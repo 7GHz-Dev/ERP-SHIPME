@@ -1,6 +1,6 @@
 import { saveInvoicePairs } from './invoice-pairs';
 import { planReschedule } from './plan-reschedule';
-import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove } from './kola-transport';
+import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
 import { transportRequestPush } from './transport-request-erp2';
 import {
   createScanTicket, deleteInspectionFile, listInspectionFiles, registerInspectionFile,
@@ -466,6 +466,7 @@ const handlers: Record<string, Handler> = {
   kolaTransportPush,
   kolaTransportMove,
   kolaTransportRemove,
+  kolaTransportRename,
   // สคริปต์แจ้งลากตู้ส่งแบบ ERP2 (ตู้ละแถว) → ตารางขนส่งของระบบ → แพลนงาน · KOLA_SYNC_TOKEN
   transportRequestPush,
   kolaDocUploadUrl,

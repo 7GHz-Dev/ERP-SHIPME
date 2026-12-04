@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
-import { and, desc, eq } from 'drizzle-orm';
+import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { transportDocs, transportRecords } from '@/db/schema';
+import { jobPlanItems, releaseCards, transportDocs, transportRecords, transportReschedules } from '@/db/schema';
 import { env } from './env';
 import { supabaseAdmin } from './supabase';
 import { docKey, validDocInput } from './transport-docs-rules';
@@ -79,6 +79,58 @@ export async function kolaTransportRemove(body: ApiBody): Promise<ApiResult> {
     removed.push(r.bl);
   }
   return { ok: true, removed, missing, hasCosts: costly };
+}
+
+/**
+ * ERP-KOLA แก้เลข BL ของงานที่ส่งมาแล้ว — ข้อมูล KOLA เป็นหลัก ตามทันทีที่ KOLA บันทึก (ผู้ใช้กำหนด 4 ธ.ค. 69
+ * เช่น KG1042026-75147-2(AMP0571960) → KG1042026-75147-2(AMP0571960A1))
+ * เปลี่ยน BL ทุกที่ที่อ้าง BL เดิม: ตารางขนส่ง (ทุกวัน) · แพลนงาน · ไฟล์ใบขน/E-Office · การ์ดงานปล่อย · ประวัติเลื่อนวัน
+ * ค่าใช้จ่าย / คนขับ / สถานะคงเดิม (id แถวเดิม)
+ * BL ใหม่มีแถววันเดียวกันอยู่แล้ว (เคยส่งเป็นงานใหม่) → แถว BL เดิมที่ยังไม่กรอกค่าใช้จ่ายถูกลบ (ใช้แถว BL ใหม่) · กรอกแล้ว = conflicts ไม่แตะ
+ *   body: { fromBl, toBl, sentBy } → { ok, records, merged, conflicts, planItems, docs, cards }
+ */
+export async function kolaTransportRename(body: ApiBody): Promise<ApiResult> {
+  const no = kolaDenied(body);
+  if (no) return no;
+  const fromBl = text(body.fromBl, 120), toBl = text(body.toBl, 120);
+  const from = blKeyOf(fromBl), to = blKeyOf(toBl);
+  if (!from || !to) return { ok: false, error: 'bad_bl' };
+  const actor = `kola:${text(body.sentBy, 60) || 'MAY'}`, at = nowIso();
+  const alnum = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');   // key ของไฟล์ใบขน / การ์ดงานปล่อย
+  const out = { records: 0, merged: 0, conflicts: [] as string[], planItems: 0, docs: 0, cards: 0 };
+  await db.transaction(async (tx) => {
+    for (const rec of await tx.select().from(transportRecords).where(eq(transportRecords.blKey, from))) {
+      if (from !== to) {
+        const [dup] = await tx.select({ id: transportRecords.id }).from(transportRecords)
+          .where(and(eq(transportRecords.blKey, to), eq(transportRecords.transportDate, rec.transportDate))).limit(1);
+        if (dup) {
+          if (hasCosts(rec)) { out.conflicts.push(rec.transportDate); continue; }
+          await tx.delete(transportRecords).where(eq(transportRecords.id, rec.id));
+          out.merged++;
+          continue;
+        }
+      }
+      await tx.update(transportRecords).set({ bl: toBl, blKey: to, updatedBy: actor, updatedAt: at }).where(eq(transportRecords.id, rec.id));
+      out.records++;
+    }
+    const items = await tx.update(jobPlanItems).set({ bl: toBl })
+      .where(sql`upper(regexp_replace(${jobPlanItems.bl}, '\\s+', '', 'g')) = ${from}`).returning({ id: jobPlanItems.id });
+    out.planItems = items.length;
+    const docs = await tx.update(transportDocs).set({ bl: toBl, blKey: alnum(toBl) })
+      .where(eq(transportDocs.blKey, alnum(fromBl))).returning({ id: transportDocs.id });
+    out.docs = docs.length;
+    await tx.update(transportReschedules).set({ bl: toBl, blKey: to }).where(eq(transportReschedules.blKey, from));
+    // การ์ดงานปล่อย: กลุ่มรู้จักงานนี้แล้ว — เปลี่ยน key ตาม รอบหน้าจะไม่ขึ้นเป็น "เอาออก + BL ใหม่"
+    for (const c of await tx.select().from(releaseCards).where(eq(releaseCards.blKey, alnum(fromBl)))) {
+      if (alnum(fromBl) === alnum(toBl)) { await tx.update(releaseCards).set({ bl: toBl }).where(eq(releaseCards.id, c.id)); continue; }
+      const [dup] = await tx.select({ id: releaseCards.id }).from(releaseCards)
+        .where(and(eq(releaseCards.inspectDate, c.inspectDate), eq(releaseCards.username, c.username), eq(releaseCards.blKey, alnum(toBl)))).limit(1);
+      if (dup) await tx.delete(releaseCards).where(eq(releaseCards.id, c.id));
+      else await tx.update(releaseCards).set({ bl: toBl, blKey: alnum(toBl) }).where(eq(releaseCards.id, c.id));
+      out.cards++;
+    }
+  });
+  return { ok: true, ...out };
 }
 
 // ---------------- ไฟล์ใบขน / E-Office ----------------
