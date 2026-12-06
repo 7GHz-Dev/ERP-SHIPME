@@ -1,0 +1,108 @@
+/**
+ * เมนูแพลนงาน → แถบ "แพลนจาก ERP KOLA รอรับทราบ" (ผู้จัดการ / admin) — ผู้ใช้กำหนด 7 ธ.ค. 69
+ * KOLA เป็นหลัก: KOLA ส่งการเพิ่ม / แก้ / ย้ายวัน / ลดแพลนลากตู้มาเป็น "รอบ" ตารางขนส่งและแพลนงานยังไม่เปลี่ยน
+ * จนกว่าจะกด "รับทราบและปรับแพลน" ที่แถบนี้ — ระบบปรับตามทุกรอบที่ค้าง (เก่าก่อน) แล้วบอก KOLA ว่าใครรับทราบเมื่อไร
+ * รายการลดที่แถวกรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว ต้องติ๊กยืนยันจึงลบ (ไม่ติ๊ก = คงแถวไว้)
+ * เซิร์ฟเวอร์: src/lib/kola-rounds.ts (kolaRoundsPending · kolaRoundAck) • ใช้ $, api, state, esc, toast จาก admin.html
+ */
+var kolaRounds = { loading:false, rounds:[], busy:false, last:null };
+
+var KR_ACTION = { add:['🟢 เพิ่ม','#dcfce7','#166534'], edit:['✏️ แก้','#fef9c3','#854d0e'], move:['📅 ย้ายวัน','#dbeafe','#1e40af'], remove:['❌ ลด','#fee2e2','#991b1b'] };
+var KR_FIELD = { bl:'เลข BL', transportDate:'วันลาก', source:'ไฟล์งาน', containers:'ตู้', quantity:'จำนวนตู้', eta:'ETA', port:'ท่า', customer:'ชิปเปอร์', vessel:'สายเรือ', vesselName:'เรือ' };
+
+function krDm(iso){ return /^\d{4}-\d{2}-\d{2}/.test(iso||'') ? Number(iso.slice(8,10))+'/'+Number(iso.slice(5,7)) : '-'; }
+function krWhen(iso){
+  var d=new Date(iso); if(isNaN(d.getTime())) return '';
+  return d.toLocaleString('th-TH-u-ca-gregory', { day:'numeric', month:'numeric', hour:'2-digit', minute:'2-digit', timeZone:'Asia/Bangkok' });
+}
+/** ช่องที่ KOLA แก้ — "ท่า C3 → KERRY" · ตู้บอกจำนวนเดิม → ใหม่ */
+function krFields(fields){
+  return Object.keys(fields||{}).filter(function(k){ return k!=='transportDate' && KR_FIELD[k]; }).map(function(k){
+    var v=fields[k]||[], a=String(v[0]||''), b=String(v[1]||'');
+    if(k==='containers'){ return 'ตู้ '+(a?a.split(', ').length:0)+' → '+(b?b.split(', ').length:0); }
+    if(k==='eta'){ return 'ETA '+krDm(a)+' → '+krDm(b); }
+    return KR_FIELD[k]+' '+(a||'-')+' → '+(b||'-');
+  }).join(' · ');
+}
+
+function krOpHtml(op){
+  var a=KR_ACTION[op.action]||[op.action,'#e5e7eb','#111827'];
+  var detail=[];
+  if(op.action==='move') detail.push('จาก '+krDm(op.fromDate)+' → '+krDm(op.transportDate));
+  else detail.push((op.action==='remove'?'เดิมลาก ':'ลาก ')+krDm(op.transportDate));
+  if(op.action==='add' && op.boxes) detail.push(op.boxes+' ตู้');
+  if(op.prevBl) detail.push('เลข BL เดิม '+op.prevBl);
+  var f=krFields(op.fields); if(f) detail.push(f);
+  if(op.source) detail.push(op.source==='MAESOT FREEZONE'?'MSFZ':op.source);
+  var costly = op.action==='remove' && op.costly
+    ? '<label style="display:block;margin-top:3px;color:#991b1b;font-weight:600"><input type="checkbox" class="kr-force" value="'+esc(op.key)+'"> '
+      + 'แถวนี้กรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว — ติ๊กเพื่อลบทิ้ง (ไม่ติ๊ก = คงแถวไว้)</label>' : '';
+  return '<li style="margin:4px 0"><span class="badge" style="background:'+a[1]+';color:'+a[2]+'">'+a[0]+'</span> '
+    + '<b style="font-family:ui-monospace,Menlo,monospace">'+esc(op.bl)+'</b>'+(op.customer?' · '+esc(op.customer):'')
+    + ' <span class="muted">· '+esc(detail.join(' · '))+'</span>'+costly+'</li>';
+}
+
+function kolaRoundsRender(){
+  var box=$('kola-rounds'); if(!box) return;
+  var rounds=kolaRounds.rounds, last=kolaRounds.last;
+  var done = last ? '<div class="card" style="margin-bottom:12px;border-left:5px solid #16a34a"><b>รับทราบแล้ว '+last.length+' รอบ — ปรับตารางขนส่ง / แพลนงานตาม ERP KOLA แล้ว</b>'
+    + '<ul style="margin:6px 0 0;padding-left:18px">'+last.map(function(d){ return '<li>'+esc(d.summary)+'</li>'; }).join('')+'</ul></div>' : '';
+  if(!rounds.length){ box.innerHTML=done; box.classList.toggle('hidden', !done); return; }
+  var total=rounds.reduce(function(n,r){ return n+r.ops.length; },0);
+  box.classList.remove('hidden');
+  box.innerHTML = done
+    + '<div class="card" style="margin-bottom:12px;border-left:5px solid #f59e0b;background:#fffbeb">'
+    + '<div class="toolbar" style="margin-bottom:6px"><b>📨 แพลนจาก ERP KOLA รอรับทราบ — '+rounds.length+' รอบ · '+total+' รายการ</b><span class="grow"></span>'
+    + '<button id="kr-reload" class="btn btn-ghost btn-sm">↻ รีเฟรช</button>'
+    + '<button id="kr-ack" class="btn btn-ok btn-sm"'+(kolaRounds.busy?' disabled':'')+'>'+(kolaRounds.busy?'กำลังปรับแพลน…':'✅ รับทราบและปรับแพลน')+'</button></div>'
+    + '<p class="muted" style="margin:0 0 8px">ตารางขนส่ง / แพลนงานยังไม่เปลี่ยนจนกว่าจะกดรับทราบ — กดแล้วระบบปรับตามทุกรอบด้านล่างให้ตรงกับ ERP KOLA (เรียงตามเวลาที่ส่ง) '
+    + 'ย้ายวันใช้ระบบเลื่อนวันเดิม ค่าใช้จ่ายตามไป</p>'
+    + rounds.map(function(r){
+        return '<div style="margin-top:8px"><b>'+esc(krWhen(r.sentAt))+'</b> <span class="muted">· ส่งโดย '+esc(r.sentBy||'KOLA')+' · '+r.ops.length+' รายการ</span>'
+          + '<ul style="margin:4px 0 0;padding-left:18px;list-style:none">'+r.ops.map(krOpHtml).join('')+'</ul></div>';
+      }).join('')
+    + '</div>';
+  $('kr-reload').addEventListener('click', function(){ kolaRounds.last=null; kolaRoundsLoad(); });
+  $('kr-ack').addEventListener('click', kolaRoundsAck);
+}
+
+/** โหลดรอบที่ค้าง — เรียกทุกครั้งที่เปิดเมนูแพลนงาน / สลับเมนูย่อย (admin.html switchTab · planSub) */
+function kolaRoundsLoad(){
+  if(kolaRounds.loading || !$('kola-rounds')) return;
+  kolaRounds.loading=true;
+  api({ action:'kolaRoundsPending', token:state.token }).then(function(res){
+    kolaRounds.loading=false;
+    if(!res || !res.ok) return;   // ไม่มีสิทธิ์ / ยังไม่ได้ migrate — ไม่แสดงแถบ
+    kolaRounds.rounds=res.rounds||[];
+    kolaRoundsRender();
+  }).catch(function(){ kolaRounds.loading=false; });
+}
+
+function kolaRoundsAck(){
+  if(kolaRounds.busy) return;
+  var force=Array.prototype.map.call(document.querySelectorAll('#kola-rounds .kr-force:checked'), function(c){ return c.value; });
+  var keep=document.querySelectorAll('#kola-rounds .kr-force:not(:checked)').length;
+  var total=kolaRounds.rounds.reduce(function(n,r){ return n+r.ops.length; },0);
+  var msg='รับทราบแพลนจาก ERP KOLA '+kolaRounds.rounds.length+' รอบ ('+total+' รายการ) แล้วปรับตารางขนส่ง / แพลนงานตามนี้ใช่ไหม'
+    + (force.length?'\n\nจะลบ '+force.length+' แถวที่กรอกค่าใช้จ่ายแล้ว (ค่าที่กรอกไว้ในแถวนั้นหายไปด้วย)':'')
+    + (keep?'\n\nแถวที่กรอกค่าใช้จ่ายแล้วและไม่ได้ติ๊ก '+keep+' แถว จะคงไว้ในตารางขนส่ง':'');
+  if(!window.confirm(msg)) return;
+  kolaRounds.busy=true; kolaRoundsRender();
+  api({ action:'kolaRoundAck', token:state.token, force:force, ids:kolaRounds.rounds.map(function(r){ return r.id; }) }).then(function(res){   // เฉพาะรอบที่เห็นบนหน้าจอ
+    kolaRounds.busy=false;
+    if(!res || !res.ok){
+      toast('ปรับแพลนไม่สำเร็จ'+(res&&res.detail?' ('+res.detail+')':'')+' — กดรับทราบใหม่ได้', 5000);
+      if(res && res.done && res.done.length) kolaRounds.last=res.done;
+    } else {
+      kolaRounds.last=res.done||[];
+      toast('รับทราบแล้ว '+kolaRounds.last.length+' รอบ — ปรับแพลนตาม ERP KOLA แล้ว', 3500);
+    }
+    kolaRounds.rounds=[];
+    kolaRoundsLoad();
+    // แพลนงานของวันที่เปิดอยู่ดึงใหม่ให้เห็นงานที่เพิ่ม / ลด
+    if(typeof plan!=='undefined' && plan.date && typeof plOpen==='function'){
+      if(plan.dirty) toast('แพลนที่เปิดอยู่ยังไม่ได้บันทึก — บันทึกแล้วกด "ดึงงาน" เพื่อดูงานที่เพิ่ม / ลด', 6000);
+      else plOpen(plan.date);
+    }
+  }).catch(function(){ kolaRounds.busy=false; kolaRoundsRender(); toast('เชื่อมต่อไม่ได้ — ลองใหม่', 4000); });
+}

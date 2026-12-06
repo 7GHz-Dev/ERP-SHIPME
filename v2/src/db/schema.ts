@@ -440,6 +440,25 @@ export const transportReschedules = pgTable('transport_reschedules', {
 ]);
 
 /**
+ * รอบการส่งแพลนลากตู้จาก ERP-KOLA ที่รอทีม SHIPME กด "รับทราบ" (kola-rounds.ts) — ผู้ใช้กำหนด 7 ธ.ค. 69
+ * KOLA เป็นหลัก: กดส่ง 1 ครั้ง = 1 รอบ (เพิ่ม · แก้ · ย้ายวัน · ลด) · ตารางขนส่ง / แพลนงานยังไม่เปลี่ยนจนกว่าจะรับทราบ
+ * รับทราบแล้วระบบปรับตามรายการของรอบ เรียงตามเวลาที่ KOLA ส่ง (เก่าก่อน) · KOLA ถามสถานะกลับด้วย id เดิม
+ */
+export const kolaPlanRounds = pgTable('kola_plan_rounds', {
+  id: text('id').primaryKey(),                                // batchId ของ KOLA (TRB-…)
+  sentAt: text('sent_at').notNull(),                          // เวลาที่ KOLA กดส่ง (ISO) — ลำดับการปรับ
+  sentBy: text('sent_by').notNull().default(''),
+  opsJson: text('ops_json').notNull().default('[]'),
+  status: text('status').notNull().default('pending'),        // pending | acked
+  receivedAt: text('received_at').notNull(),
+  ackedAt: text('acked_at').notNull().default(''),
+  ackedBy: text('acked_by').notNull().default(''),
+  resultJson: text('result_json').notNull().default(''),
+}, (t) => [
+  index('kola_plan_rounds_status_idx').on(t.status, t.sentAt)
+]);
+
+/**
  * สถานะเอกสารที่ติ๊กเอง ราย BL (คีย์ = BL ตัวใหญ่เหลือแค่ A-Z0-9 เหมือน transport_docs) — ผู้ใช้กำหนด 2 ธ.ค. 69
  * ใบขน: เลิกดูจากไฟล์ที่ ERP-KOLA ส่งมา → ติ๊ก "มีใบขน" เองที่แพลนงาน / ตารางขนส่ง
  */

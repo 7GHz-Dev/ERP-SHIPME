@@ -1,6 +1,7 @@
 import { saveInvoicePairs } from './invoice-pairs';
 import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
+import { kolaRoundAck, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
 import { transportRequestPush } from './transport-request-erp2';
 import {
   createScanTicket, deleteInspectionFile, listInspectionFiles, registerInspectionFile,
@@ -467,6 +468,18 @@ const handlers: Record<string, Handler> = {
   kolaTransportMove,
   kolaTransportRemove,
   kolaTransportRename,
+  // รอบการส่งแพลนลากตู้ของ KOLA ที่รอทีม SHIPME รับทราบ (kola-rounds.ts) — KOLA ส่ง / ถามสถานะด้วย KOLA_SYNC_TOKEN
+  kolaRoundPush,
+  kolaRoundStatus,
+  // หน้าแพลนงาน: ดูรอบที่ค้าง + กด "รับทราบและปรับแพลน" (ผู้จัดการ / admin)
+  kolaRoundsPending: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || kolaRoundsPending();
+  },
+  kolaRoundAck: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || kolaRoundAck(body, session.user);
+  },
   // สคริปต์แจ้งลากตู้ส่งแบบ ERP2 (ตู้ละแถว) → ตารางขนส่งของระบบ → แพลนงาน · KOLA_SYNC_TOKEN
   transportRequestPush,
   kolaDocUploadUrl,

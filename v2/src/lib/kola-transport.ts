@@ -92,10 +92,14 @@ export async function kolaTransportRemove(body: ApiBody): Promise<ApiResult> {
 export async function kolaTransportRename(body: ApiBody): Promise<ApiResult> {
   const no = kolaDenied(body);
   if (no) return no;
-  const fromBl = text(body.fromBl, 120), toBl = text(body.toBl, 120);
+  return renameBl(text(body.fromBl, 120), text(body.toBl, 120), `kola:${text(body.sentBy, 60) || 'MAY'}`);
+}
+
+/** เปลี่ยนเลข BL ทุกที่ที่อ้าง BL เดิม — ใช้ทั้ง kolaTransportRename (ทันที) และตอนรับทราบรอบการส่งของ KOLA (kola-rounds.ts) */
+export async function renameBl(fromBl: string, toBl: string, actor: string): Promise<ApiResult> {
   const from = blKeyOf(fromBl), to = blKeyOf(toBl);
   if (!from || !to) return { ok: false, error: 'bad_bl' };
-  const actor = `kola:${text(body.sentBy, 60) || 'MAY'}`, at = nowIso();
+  const at = nowIso();
   const alnum = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');   // key ของไฟล์ใบขน / การ์ดงานปล่อย
   const out = { records: 0, merged: 0, conflicts: [] as string[], planItems: 0, docs: 0, cards: 0 };
   await db.transaction(async (tx) => {

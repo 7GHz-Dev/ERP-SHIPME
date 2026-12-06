@@ -232,6 +232,13 @@
       "when": 1796286665746,
       "tag": "0032_release_card_snapshot",
       "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1796589008511,
+      "tag": "0033_kola_plan_rounds",
+      "breakpoints": true
     }
   ]
 }

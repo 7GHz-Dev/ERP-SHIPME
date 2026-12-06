@@ -409,6 +409,7 @@
 <script src="/table-image.js"></script>
 <script src="/transport-table.js"></script>
 <script src="/transport-import.js"></script>
+<script src="/kola-rounds.js"></script>
 <script src="/wht-records.js"></script>
 <script src="/pretty-excel.js"></script>
 <script src="/shipping-income.js"></script>
@@ -588,6 +589,8 @@
       <button class="subbtn active" data-psub="plan">แพลนงาน</button>
       <button class="subbtn" data-psub="tr">📥 รับ Transport Request</button>
     </div>
+    <!-- แพลนจาก ERP KOLA รอรับทราบ (kola-rounds.js) — เห็นทั้งเมนูย่อยแพลนงานและรับ Transport Request -->
+    <div id="kola-rounds" class="hidden"></div>
     <section id="tab-plan" class="hidden"></section>
     <section id="tab-tr" class="hidden"></section>
     <!-- ถามชิปปิ้งทาง LINE ว่างานตรวจปล่อยเสร็จครบหรือยัง (admin + manager) — สร้างจาก shipping-ask.js -->
@@ -1649,6 +1652,7 @@ function planSub(which){
   $('tab-plan').classList.toggle('hidden', which!=='plan');
   $('tab-tr').classList.toggle('hidden', which!=='tr');
   if(which==='tr') initTransportImport();
+  kolaRoundsLoad();   // แพลนจาก ERP KOLA ที่รอรับทราบ — ถามใหม่ทุกครั้งที่เปิด
 }
 Array.prototype.forEach.call(document.querySelectorAll('#planx .subbtn'), function(b){
   b.addEventListener('click', function(){ planSub(b.getAttribute('data-psub')); });
@@ -1659,6 +1663,7 @@ function switchTab(name){
   // เมนูย่อยของแพลนงาน — tab-tr ไม่อยู่ในรายการแท็บหลัก จึงซ่อน/แสดงเอง
   $('planx').classList.toggle('hidden', name!=='plan');
   $('tab-tr').classList.add('hidden');
+  $('kola-rounds').classList.add('hidden');
   if(name==='plan'){ initPlanTab(); planSub(window.__planSub||'plan'); }
   if(name==='shipask') initShipAsk();
   if(name==='checkin') initCheckin();   // ขอสิทธิ์ตำแหน่งเฉพาะตอนเปิดแท็บเข้างานจริง ๆ
