@@ -16,3 +16,4 @@ ocr/__pycache__/
 
 # macOS
 .DS_Store
+.env*
