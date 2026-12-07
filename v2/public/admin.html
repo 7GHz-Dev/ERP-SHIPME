@@ -410,6 +410,7 @@
 <script src="/transport-table.js"></script>
 <script src="/transport-import.js"></script>
 <script src="/kola-rounds.js"></script>
+<script src="/sheet-check.js"></script>
 <script src="/wht-records.js"></script>
 <script src="/pretty-excel.js"></script>
 <script src="/shipping-income.js"></script>
@@ -442,6 +443,7 @@
     <button class="navbtn hidden" data-tab="plan">แพลนงาน</button>
     <button class="navbtn hidden" data-tab="shipask">📨 ถามชิปปิ้ง (LINE)</button>
     <button class="navbtn" data-tab="transport">ตารางขนส่ง</button>
+    <button class="navbtn hidden" data-tab="sheetcheck">🔎 ตรวจข้อมูลกับชีต</button>
     <button class="navbtn" data-tab="invoice">ใบแจ้งหนี้</button>
     <button class="navbtn" data-tab="wht">ใบหัก ณ ที่จ่าย</button>
     <button class="navbtn" data-tab="whtrec">ใบหัก ณ ที่จ่าย (บันทึกเอง)</button>
@@ -595,6 +597,8 @@
     <section id="tab-tr" class="hidden"></section>
     <!-- ถามชิปปิ้งทาง LINE ว่างานตรวจปล่อยเสร็จครบหรือยัง (admin + manager) — สร้างจาก shipping-ask.js -->
     <section id="tab-shipask" class="hidden"></section>
+    <!-- ตรวจข้อมูลตารางขนส่งของระบบเทียบกับชีต Transport Request ราย BL (admin เท่านั้น) — สร้างจาก sheet-check.js -->
+    <section id="tab-sheetcheck" class="hidden"></section>
 
     <!-- ตั้งค่าระบบ (admin + manager) — รวมการตั้งค่าทั้งหมดไว้ที่เดียว แยกเป็น 3 เรื่อง -->
     <section id="tab-settings" class="hidden">
@@ -1629,6 +1633,8 @@ function enterApp(){
     // แพลนงานตรวจปล่อย + ถามชิปปิ้งทาง LINE — ผู้จัดการ + admin
     document.querySelector('.navbtn[data-tab="plan"]').classList.remove('hidden');
     document.querySelector('.navbtn[data-tab="shipask"]').classList.remove('hidden');
+    // ตรวจข้อมูลกับชีต Transport Request — admin เท่านั้น (เซิร์ฟเวอร์ตรวจสิทธิ์ซ้ำที่ action sheetCheck)
+    document.querySelector('.navbtn[data-tab="sheetcheck"]').classList.toggle('hidden', role!=='admin');
   }
   $('subbtn-sheet').classList.toggle('hidden', !canEditSheet());   // หน้าตารูปใบปิดบัญชี = เฉพาะ admin
   $('view-app').classList.remove('hidden');
@@ -1659,13 +1665,14 @@ Array.prototype.forEach.call(document.querySelectorAll('#planx .subbtn'), functi
 });
 function switchTab(name){
   Array.prototype.forEach.call(document.querySelectorAll('.navbtn'), function(t){ t.classList.toggle('active', t.getAttribute('data-tab')===name); });
-  ['checkin','dash','attend','claim','settle','plan','shipask','transport','invoice','wht','whtrec','income','reconcile','ledger','receipt','leave','emp','settings'].forEach(function(s){ $('tab-'+s).classList.toggle('hidden', s!==name); });
+  ['checkin','dash','attend','claim','settle','plan','shipask','sheetcheck','transport','invoice','wht','whtrec','income','reconcile','ledger','receipt','leave','emp','settings'].forEach(function(s){ $('tab-'+s).classList.toggle('hidden', s!==name); });
   // เมนูย่อยของแพลนงาน — tab-tr ไม่อยู่ในรายการแท็บหลัก จึงซ่อน/แสดงเอง
   $('planx').classList.toggle('hidden', name!=='plan');
   $('tab-tr').classList.add('hidden');
   $('kola-rounds').classList.add('hidden');
   if(name==='plan'){ initPlanTab(); planSub(window.__planSub||'plan'); }
   if(name==='shipask') initShipAsk();
+  if(name==='sheetcheck') initSheetCheck();
   if(name==='checkin') initCheckin();   // ขอสิทธิ์ตำแหน่งเฉพาะตอนเปิดแท็บเข้างานจริง ๆ
   if(name==='claim') initClaimTab();    // โหลดใบเบิกของพนักงานตอนเปิดแท็บครั้งแรก
   if(name==='settle') initSettleTab();

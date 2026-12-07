@@ -2,6 +2,7 @@ import { saveInvoicePairs } from './invoice-pairs';
 import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
 import { kolaRoundAck, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
+import { sheetCheck } from './sheet-check';
 import { transportRequestPush } from './transport-request-erp2';
 import {
   createScanTicket, deleteInspectionFile, listInspectionFiles, registerInspectionFile,
@@ -479,6 +480,11 @@ const handlers: Record<string, Handler> = {
   kolaRoundAck: async (body) => {
     const session = await guard(body, PLAN_ROLES);
     return session.error || kolaRoundAck(body, session.user);
+  },
+  // หน้า "ตรวจข้อมูลกับชีต": เทียบทุก BL ในตารางขนส่งของระบบกับชีต Transport Request — admin เท่านั้น อ่านอย่างเดียว
+  sheetCheck: async (body) => {
+    const session = await guard(body, ['admin']);
+    return session.error || sheetCheck(body);
   },
   // สคริปต์แจ้งลากตู้ส่งแบบ ERP2 (ตู้ละแถว) → ตารางขนส่งของระบบ → แพลนงาน · KOLA_SYNC_TOKEN
   transportRequestPush,
