@@ -10,12 +10,13 @@
 (function(global){
   'use strict';
   var BUCKETS = [
-    // ช่วงอายุหนี้ (ผู้ใช้กำหนด 8 ธ.ค. 69): ไม่เกิน 15 · 16–30 · 31–60 · เกิน 60 วัน — ช่วงสุดท้าย = ค้างนาน (แดง)
-    { label:'ไม่เกิน 15 วัน', max:15 },
-    { label:'16 – 30 วัน', max:30 },
-    { label:'31 – 60 วัน', max:60 },
-    { label:'เกิน 60 วัน', max:Infinity }
+    // ช่วงอายุหนี้ (ผู้ใช้กำหนด 8 ธ.ค. 69): ไม่เกิน 14 · 15–29 (พื้นเหลืองอ่อน) · 30–59 · 60 วันขึ้นไป — ช่วงสุดท้าย = ค้างนาน (แดง)
+    { label:'ไม่เกิน 14 วัน', max:14 },
+    { label:'15 – 29 วัน', max:29, hl:true },
+    { label:'30 – 59 วัน', max:59 },
+    { label:'60 วันขึ้นไป', max:Infinity }
   ];
+  var HL = 'background:#FEF9C3;border-color:#FDE047;-webkit-print-color-adjust:exact;print-color-adjust:exact';   // เหลืองอ่อน — ช่วงที่ต้องเริ่มตาม
   var LATE_DAYS = BUCKETS[BUCKETS.length-2].max;   // เกินช่วงรองสุดท้าย = ค้างนาน
   var MONTHS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   var MONTHS_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
@@ -33,7 +34,7 @@
 
   /** ตัวเลขสรุป — นับเฉพาะใบที่ยังค้าง (outstanding > 0) */
   function summary(rows, today){
-    var out={ count:0, outstanding:0, total:0, partial:0, buckets:BUCKETS.map(function(b){ return { label:b.label, count:0, amount:0 }; }) };
+    var out={ count:0, outstanding:0, total:0, partial:0, buckets:BUCKETS.map(function(b){ return { label:b.label, hl:!!b.hl, count:0, amount:0 }; }) };
     rows.forEach(function(r){
       if(!(Number(r.outstanding)>0)) return;
       out.count++; out.outstanding+=Number(r.outstanding); out.total+=Number(r.net);
@@ -50,7 +51,7 @@
     var html='<div class="ar-sum">'+
       '<div class="ar-card main"><div class="l">ยอดคงค้างรวม</div><div class="n">'+money(s.outstanding)+'</div><div class="s">'+s.count+' ใบ'+(s.partial?' • ชำระบางส่วน '+s.partial+' ใบ':'')+'</div></div>';
     s.buckets.forEach(function(b, i){
-      html+='<div class="ar-card'+(i===3&&b.count?' late':'')+'"><div class="l">อายุหนี้ '+b.label+'</div><div class="n">'+money(b.amount)+'</div><div class="s">'+b.count+' ใบ</div></div>';
+      html+='<div class="ar-card'+(i===3&&b.count?' late':'')+'"'+(b.hl?' style="'+HL+'"':'')+'><div class="l">อายุหนี้ '+b.label+'</div><div class="n">'+money(b.amount)+'</div><div class="s">'+b.count+' ใบ</div></div>';
     });
     html+='</div><div class="muted" style="margin:-4px 2px 12px">'+esc(rangeText)+' • อายุหนี้นับวันที่ออกใบแจ้งหนี้เป็นวันแรก ถึงวันนี้ ('+dmy(today)+')</div>';
     return html;
@@ -88,7 +89,7 @@
     var foot='<tr class="tot"><td colspan="4" class="r">รวม '+rows.length+' ใบ</td><td class="r">'+money(sum('total'))+'</td>'+
       (wh?'<td class="r">'+money(sum('withholding'))+'</td><td class="r">'+money(sum('net'))+'</td>':'')+
       '<td class="r">'+money(sum('paid'))+'</td><td class="r">'+money(s.outstanding)+'</td><td></td></tr>';
-    var aging=s.buckets.map(function(b){ return '<td><div class="al">'+b.label+'</div><div class="an">'+money(b.amount)+'</div><div class="ac">'+b.count+' ใบ</div></td>'; }).join('');
+    var aging=s.buckets.map(function(b){ return '<td'+(b.hl?' style="'+HL+'"':'')+'><div class="al">'+b.label+'</div><div class="an">'+money(b.amount)+'</div><div class="ac">'+b.count+' ใบ</div></td>'; }).join('');
 
     var html='<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><title>'+esc(opts.title)+' '+dmy(today)+'</title>'+
       '<style>'+
