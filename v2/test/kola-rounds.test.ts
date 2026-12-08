@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanOps, emptyResult, removeKey, summaryOf } from '../src/lib/kola-round-rules';
+import { cleanOps, emptyResult, kolaPokeUrl, removeKey, summaryOf } from '../src/lib/kola-round-rules';
 
 /** รอบการส่งแพลนลากตู้จาก ERP-KOLA ที่รอรับทราบ — ตัวตรวจรายการของรอบ + สรุปผลที่ส่งกลับ KOLA */
 
@@ -47,4 +47,12 @@ test('summaryOf says what was done, kept and failed', () => {
   assert.equal(summaryOf({ ...emptyResult(), saved: 3, moved: 1, removed: 2, renamed: 1 }), 'เพิ่ม/แก้ 3 · ย้ายวัน 1 · ลด 2 · เปลี่ยนเลข BL 1');
   assert.equal(summaryOf({ ...emptyResult(), removed: 1, missing: ['A'], kept: ['B', 'C'], errors: ['D: วันที่ไม่ถูกต้อง'] }),
     'ลด 1 · ไม่พบแถวที่จะลด 1 · คงไว้เพราะกรอกค่าใช้จ่ายแล้ว 2 (B, C) · ทำไม่ได้ 1 (D: วันที่ไม่ถูกต้อง)');
+});
+
+test('kolaPokeUrl points at the KOLA plan hub on the same site as the other KOLA calls', () => {
+  assert.equal(kolaPokeUrl({}), 'https://erp-kola.vercel.app/api/tr/poke');
+  assert.equal(kolaPokeUrl({ KOLA_SPECIALS_URL: 'https://kola.example.com/api/shipme/special-charges' }), 'https://kola.example.com/api/tr/poke');
+  assert.equal(kolaPokeUrl({ KOLA_SPECIALS_URL: 'not a url' }), 'https://erp-kola.vercel.app/api/tr/poke');
+  assert.equal(kolaPokeUrl({ KOLA_SPECIALS_URL: '  ' }), 'https://erp-kola.vercel.app/api/tr/poke');
+  assert.equal(kolaPokeUrl({ KOLA_SPECIALS_URL: 'ftp://kola.example.com/x' }), 'https://erp-kola.vercel.app/api/tr/poke');
 });

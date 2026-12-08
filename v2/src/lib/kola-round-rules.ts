@@ -81,3 +81,17 @@ export function summaryOf(r: RoundResult): string {
 
 /** คีย์ของรายการลดที่ต้องยืนยัน (BL + วันลาก) — หน้าเว็บส่งกลับมาใน force */
 export const removeKey = (bl: string, transportDate: string) => `${blKeyOf(bl)}|${transportDate}`;
+
+/**
+ * ช่องสะกิดของหน้ากลางแพลนลากตู้ ERP KOLA — เรียกหลังทีม SHIPME กดรับทราบรอบแพลน (POST เปล่า ไม่มีข้อมูล ไม่ต้องยืนยันตัว)
+ * KOLA จะถามสถานะรับทราบทันที: แจ้ง Web push + ลบ BL ที่ทั้งสองระบบยืนยันยกเลิกครบ (ไม่สะกิด = เห็นตอนมีคนเปิดหน้ากลาง)
+ * โดเมนเดียวกับที่ใช้ส่งค่าพิเศษให้ KOLA (KOLA_SPECIALS_URL) · ไม่ตั้ง / ไม่ใช่ http(s) = https://erp-kola.vercel.app
+ */
+export function kolaPokeUrl(env: Record<string, string | undefined> = process.env): string {
+  let origin = 'https://erp-kola.vercel.app';
+  try {
+    const u = new URL(String(env.KOLA_SPECIALS_URL ?? '').trim());
+    if (u.protocol === 'https:' || u.protocol === 'http:') origin = u.origin;
+  } catch { /* ไม่ได้ตั้ง / ไม่ใช่ URL = ค่าเริ่ม */ }
+  return `${origin}/api/tr/poke`;
+}

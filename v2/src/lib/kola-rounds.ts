@@ -2,7 +2,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { kolaPlanRounds, transportRecords } from '@/db/schema';
 import { kolaDenied, renameBl } from './kola-transport';
-import { cleanOps, emptyResult, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
+import { cleanOps, emptyResult, kolaPokeUrl, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
 import { planReschedule } from './plan-reschedule';
 import { blKeyOf, hasCosts, text } from './transport-clean';
 import { runTransportImport } from './transport-records';
@@ -161,5 +161,7 @@ export async function kolaRoundAck(body: ApiBody, user: { username: string; name
     // อีกคนกดรับทราบรอบนี้ไปพร้อมกัน — ผลเท่ากัน (ทำซ้ำได้) ไม่นับซ้ำ
     if (upd.length) done.push({ id: r.id, summary: summaryOf(result), result });
   }
+  // สะกิดหน้ากลางของ KOLA ให้มาถามสถานะทันที — ผลของการรับทราบไม่ขึ้นกับการสะกิด (ล้ม / ช้าเกิน 3 วินาที = ข้าม)
+  if (done.length) await fetch(kolaPokeUrl(), { method: 'POST', signal: AbortSignal.timeout(3000) }).catch(() => undefined);
   return { ok: true, done };
 }
