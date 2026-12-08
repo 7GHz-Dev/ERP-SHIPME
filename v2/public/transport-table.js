@@ -126,6 +126,9 @@
     + '.tt-msg{display:inline-block;margin-left:6px;font-weight:600}'
     + '.tt td.kv{cursor:pointer;text-decoration:underline dotted #047857;text-underline-offset:3px}'
     + '.tt td.kv:hover{background:#ecfdf5}'
+    + '.tt-kb{font:inherit;font-size:11px;font-weight:600;margin-left:6px;padding:2px 8px;border:1px solid #047857;border-radius:999px;background:#ecfdf5;color:#065f46;cursor:pointer;white-space:nowrap;vertical-align:middle}'
+    + '.tt-kb:hover{background:#d1fae5}.tt-kb:focus-visible{outline:2px solid #047857;outline-offset:1px}'
+    + '.tt-pop td .c{display:block;font-size:11px;color:#64748b}'
     + '.tt-pop{position:fixed;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:10px 12px;min-width:240px;max-width:340px;font-size:13px;color:#0f172a}'
     + '.tt-pop h4{margin:0 0 6px;font-size:13px}'
     + '.tt-pop table{width:100%;border-collapse:collapse;font-size:13px}'
@@ -173,6 +176,11 @@
   }
   /** แลก DO จาก KOLA มีค่าแลก DO ล่าช้ารวมอยู่ไหม (แยกรายการใน row.kola.lines) */
   function doLate(r){ return ((r.kola && r.kola.lines) || []).some(function(l){ return l.col==='doFee' && /ล่าช้า/.test(l.label||''); }); }
+  /**
+   * ค่าใช้จ่ายอื่นของงานนี้จาก ERP KOLA นอกจาก "ค่า DO" (ค่ามัดจำตู้ไม่นับ — ไม่ถูกส่งมาอยู่แล้ว kola-do-pay.ts chargeColumn)
+   * ไม่มี = ช่องแลก DO แสดงตัวเลขปกติ · มี = มีปุ่ม "รายละเอียด" ให้กดดู (ผู้ใช้กำหนด 8 ธ.ค. 69)
+   */
+  function kolaExtras(r){ return ((r.kola && r.kola.lines) || []).filter(function(l){ return !(l.col==='doFee' && l.label==='ค่า DO'); }); }
   function cell(col, row){
     var v=row[col.k];
     if(col.k==='_where') return '<td class="tt-where">'+esc(row.source)+'<br>'+esc(row.sheet)+'</td>';
@@ -371,7 +379,7 @@
       else if(rows.some(function(r){ return r.system; })){
         head+=rows.some(function(r){ return r.kolaDo==='unknown'; })
           ? '<br><span style="color:#b45309">⚠ ดึงยอดชำระค่าแลก DO จาก ERP KOLA ไม่ได้ตอนนี้ — แลก DO / DEM / Detention แสดงยอดที่บันทึกในระบบ กด "โหลดใหม่" อีกครั้ง</span>'
-          : '<br><span style="color:#047857">แลก DO / DEM / Detention = ยอดชำระที่ตั้งเบิกแล้วใน ERP KOLA (ตัวเลขขีดเส้นใต้ กดดูแยกรายการ)</span>';
+          : '<br><span style="color:#047857">แลก DO / DEM / Detention = ยอดชำระที่ตั้งเบิกแล้วใน ERP KOLA (แลก DO ที่มีค่าใช้จ่ายอื่นด้วย มีปุ่ม "รายละเอียด" · DEM / Detention ตัวเลขขีดเส้นใต้ กดดูแยกรายการ)</span>';
       }
       if(st.canEdit && rows.some(function(r){ return r.system; }))
         head+='<br>✏️ <b>ADMIN</b>: คลิกช่องเพื่อแก้ — Enter หรือคลิกที่อื่น = บันทึก • Esc ยกเลิก • เลขตู้/หมายเหตุ ขึ้นบรรทัดใหม่ได้ (Ctrl+Enter บันทึก) (ค่านายตรวจ / ER / น็อคตู้ / ยางเกิน / สำแดงเท็จ / เลขที่ใบแจ้งหนี้ ดึงอัตโนมัติ แก้ไม่ได้)';
@@ -394,7 +402,12 @@
           // ยอดจาก ERP KOLA — กดดูแยกรายการ (ไม่ใช่ช่องแก้)
           if(kc.indexOf(c.k)>=0){
             // แลก DO จาก KOLA ที่มีแค่ค่า DO (ไม่มีค่าแลก DO ล่าช้า) ไม่ต้องเน้นสีแดง (ผู้ใช้กำหนด 3 ธ.ค. 69)
-            if(c.k==='doFee' && !doLate(r)) h=h.replace(' red"','"');
+            if(c.k==='doFee'){
+              if(!doLate(r)) h=h.replace(' red"','"');
+              // มีแค่ค่า DO = ตัวเลขปกติ (ไม่ใช่ช่องกด) · มีค่าใช้จ่ายอื่นด้วย = ปุ่มดูรายละเอียดทุกรายการของงานนี้
+              if(!kolaExtras(r).length) return h;
+              return h.replace('</td>', '<button type="button" class="tt-kb" data-i="'+at+'" title="ดูรายละเอียดค่าใช้จ่ายจาก ERP KOLA">รายละเอียด</button></td>');
+            }
             return h.replace('<td class="', '<td data-i="'+at+'" data-bd="'+c.k+'" title="ยอดจาก ERP KOLA — กดดูแยกรายการ" class="kv ');
           }
           if(!ed || !EDIT[c.k]) return h;
@@ -473,14 +486,16 @@
     function closePop(){ if(pop){ pop.remove(); pop=null; } }
     function openPop(td){
       closePop();
+      // td.kv = รายการของคอลัมน์นั้น · ปุ่ม "รายละเอียด" ที่ช่องแลก DO (ไม่มี data-bd) = ทุกรายการของงานนี้ บอกคอลัมน์กำกับ
       var row=st.rows[+td.getAttribute('data-i')], k=td.getAttribute('data-bd');
       if(!row || !row.kola) return;
-      var col=COLS.filter(function(c){ return c.k===k; })[0];
-      var lines=row.kola.lines.filter(function(l){ return l.col===k; });
+      var colOf=function(key){ return COLS.filter(function(c){ return c.k===key; })[0]; };
+      var col=colOf(k);
+      var lines=row.kola.lines.filter(function(l){ return !k || l.col===k; });
       var sum=lines.reduce(function(s,l){ return s+l.amount; },0);
       pop=document.createElement('div'); pop.className='tt-pop'; pop.setAttribute('role','dialog');
-      pop.innerHTML='<h4>'+esc(col?col.h:k)+' — '+esc(row.bl)+'</h4><table>'+
-        lines.map(function(l){ return '<tr><td>'+esc(l.label)+'</td><td class="a">'+money(l.amount)+'</td></tr>'; }).join('')+
+      pop.innerHTML='<h4>'+esc(k?(col?col.h:k):'ค่าใช้จ่ายจาก ERP KOLA')+' — '+esc(row.bl)+'</h4><table>'+
+        lines.map(function(l){ var lc=colOf(l.col); return '<tr><td>'+esc(l.label)+(k?'':'<span class="c">คอลัมน์ '+esc(lc?lc.h:l.col)+'</span>')+'</td><td class="a">'+money(l.amount)+'</td></tr>'; }).join('')+
         (lines.length>1?'<tr class="t"><td>รวม</td><td class="a">'+money(sum)+'</td></tr>':'')+'</table>'+
         '<div class="m">จาก ERP KOLA '+esc(row.kola.jobNo)+(row.kola.claimedAt?' • ตั้งเบิก '+esc(stamp(row.kola.claimedAt)):'')+'</div>';
       document.body.appendChild(pop);
@@ -488,11 +503,13 @@
       pop.style.left=Math.max(8, Math.min(r.left, innerWidth-w-8))+'px';
       pop.style.top=(r.bottom+h+8<innerHeight ? r.bottom+4 : Math.max(8, r.top-h-4))+'px';
     }
-    document.addEventListener('click',function(e){ if(pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('td.kv'))) closePop(); });
+    document.addEventListener('click',function(e){ if(pop && !pop.contains(e.target) && !(e.target.closest && e.target.closest('td.kv,.tt-kb'))) closePop(); });
     document.addEventListener('keydown',function(e){ if(e.key==='Escape'){ closePop(); closePicker(); } });
     document.addEventListener('click',function(e){ if(picker && !picker.contains(e.target) && !(e.target.closest && e.target.closest('.tt-cols'))) closePicker(); });
     root.querySelector('.tt-wrap').addEventListener('scroll', closePop);
     root.addEventListener('click',function(e){
+      var kb=e.target.closest&&e.target.closest('.tt-kb');
+      if(kb){ openPop(kb); return; }
       var kv=e.target.closest&&e.target.closest('td.kv');
       if(kv){ openPop(kv); return; }
       var vb=e.target.closest&&e.target.closest('.tt-views button');
