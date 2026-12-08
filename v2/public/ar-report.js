@@ -22,9 +22,10 @@
   function money(n){ return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
   function dmy(ymd){ return ymd ? String(ymd).split('-').reverse().join('/') : '—'; }
   function thaiLong(ymd){ var p=String(ymd||'').split('-'); return p.length===3 ? (+p[2])+' '+MONTHS_FULL[+p[1]-1]+' '+(+p[0]+543) : ''; }
+  /** อายุหนี้ (วัน) — นับวันที่แจ้งหนี้เป็นวันแรก (ผู้ใช้กำหนด 8 ธ.ค. 69): แจ้ง 23/11 ดูวันที่ 8/12 = 16 วัน · วันแจ้งหนี้อยู่หลังวันนี้ = 0 */
   function days(from, to){
     var a=Date.UTC(+from.slice(0,4), +from.slice(5,7)-1, +from.slice(8,10)), b=Date.UTC(+to.slice(0,4), +to.slice(5,7)-1, +to.slice(8,10));
-    return Math.max(0, Math.round((b-a)/86400000));
+    return Math.max(0, Math.round((b-a)/86400000)+1);
   }
   function bucketOf(age){ for(var i=0;i<BUCKETS.length;i++) if(age<=BUCKETS[i].max) return i; return BUCKETS.length-1; }
 
@@ -49,7 +50,7 @@
     s.buckets.forEach(function(b, i){
       html+='<div class="ar-card'+(i===3&&b.count?' late':'')+'"><div class="l">อายุหนี้ '+b.label+'</div><div class="n">'+money(b.amount)+'</div><div class="s">'+b.count+' ใบ</div></div>';
     });
-    html+='</div><div class="muted" style="margin:-4px 2px 12px">'+esc(rangeText)+' • อายุหนี้นับจากวันที่ออกใบแจ้งหนี้ถึงวันนี้ ('+dmy(today)+')</div>';
+    html+='</div><div class="muted" style="margin:-4px 2px 12px">'+esc(rangeText)+' • อายุหนี้นับวันที่ออกใบแจ้งหนี้เป็นวันแรก ถึงวันนี้ ('+dmy(today)+')</div>';
     return html;
   }
 
