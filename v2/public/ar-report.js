@@ -10,11 +10,13 @@
 (function(global){
   'use strict';
   var BUCKETS = [
-    { label:'ไม่เกิน 30 วัน', max:30 },
+    // ช่วงอายุหนี้ (ผู้ใช้กำหนด 8 ธ.ค. 69): ไม่เกิน 15 · 16–30 · 31–60 · เกิน 60 วัน — ช่วงสุดท้าย = ค้างนาน (แดง)
+    { label:'ไม่เกิน 15 วัน', max:15 },
+    { label:'16 – 30 วัน', max:30 },
     { label:'31 – 60 วัน', max:60 },
-    { label:'61 – 90 วัน', max:90 },
-    { label:'เกิน 90 วัน', max:Infinity }
+    { label:'เกิน 60 วัน', max:Infinity }
   ];
+  var LATE_DAYS = BUCKETS[BUCKETS.length-2].max;   // เกินช่วงรองสุดท้าย = ค้างนาน
   var MONTHS = ['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
   var MONTHS_FULL = ['มกราคม','กุมภาพันธ์','มีนาคม','เมษายน','พฤษภาคม','มิถุนายน','กรกฎาคม','สิงหาคม','กันยายน','ตุลาคม','พฤศจิกายน','ธันวาคม'];
 
@@ -77,7 +79,7 @@
       '<th class="r">ชำระแล้ว</th><th class="r">คงค้าง</th><th class="c">อายุ (วัน)</th></tr>';
     var body=rows.map(function(r, i){
       var age=days(r.issueDate, today);
-      return '<tr'+(age>90?' class="late"':'')+'><td class="c">'+(i+1)+'</td><td class="mono">'+esc(r.number)+'</td><td class="c">'+dmy(r.issueDate)+'</td>'+
+      return '<tr'+(age>LATE_DAYS?' class="late"':'')+'><td class="c">'+(i+1)+'</td><td class="mono">'+esc(r.number)+'</td><td class="c">'+dmy(r.issueDate)+'</td>'+
         '<td class="ref">'+esc(r.ref||'')+(r.detail?'<div class="sub">'+esc(r.detail)+'</div>':'')+'</td>'+
         '<td class="r">'+money(r.total)+'</td>'+(wh?'<td class="r">'+money(r.withholding)+'</td><td class="r">'+money(r.net)+'</td>':'')+
         '<td class="r">'+(Number(r.paid)>0?money(r.paid):'-')+'</td><td class="r b">'+money(r.outstanding)+'</td><td class="c">'+age+'</td></tr>';
