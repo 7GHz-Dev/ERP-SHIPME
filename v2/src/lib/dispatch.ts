@@ -2,6 +2,7 @@ import { saveInvoicePairs } from './invoice-pairs';
 import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
 import { kolaRoundAck, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
+import { kolaBoardLink } from './kola-board-link';
 import { sheetCheck } from './sheet-check';
 import { transportRequestPush } from './transport-request-erp2';
 import {
@@ -476,6 +477,11 @@ const handlers: Record<string, Handler> = {
   kolaRoundsPending: async (body) => {
     const session = await guard(body, PLAN_ROLES);
     return session.error || kolaRoundsPending();
+  },
+  // ปุ่ม "แพลนลากตู้ KOLA" บนขวาของหน้าแพลนงาน — ลิงก์จาก env ส่งให้เฉพาะผู้ที่ล็อกอินแล้ว (kola-board-link.ts)
+  kolaBoardLink: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || kolaBoardLink();
   },
   kolaRoundAck: async (body) => {
     const session = await guard(body, PLAN_ROLES);

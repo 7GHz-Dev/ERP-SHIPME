@@ -590,6 +590,9 @@
     <div id="planx" class="subnav hidden" style="margin-bottom:12px">
       <button class="subbtn active" data-psub="plan">แพลนงาน</button>
       <button class="subbtn" data-psub="tr">📥 รับ Transport Request</button>
+      <!-- แพลนลากตู้ KOLA (หน้าแพลนรวมรายวันของ ERP-KOLA) — ลิงก์มาจากเซิร์ฟเวอร์หลังล็อกอิน ไม่ฝังในหน้านี้ (kolaBoardLoad) -->
+      <a id="kola-board" class="btn btn-primary btn-sm hidden" target="_blank" rel="noopener" title="เปิดหน้าแพลนลากตู้ของ ERP KOLA ในแท็บใหม่"
+        style="margin-left:auto;align-self:center;text-decoration:none;white-space:nowrap">🚚 แพลนลากตู้ KOLA ↗</a>
     </div>
     <!-- แพลนจาก ERP KOLA รอรับทราบ (kola-rounds.js) — เห็นทั้งเมนูย่อยแพลนงานและรับ Transport Request -->
     <div id="kola-rounds" class="hidden"></div>
@@ -1659,6 +1662,17 @@ function planSub(which){
   $('tab-tr').classList.toggle('hidden', which!=='tr');
   if(which==='tr') initTransportImport();
   kolaRoundsLoad();   // แพลนจาก ERP KOLA ที่รอรับทราบ — ถามใหม่ทุกครั้งที่เปิด
+  kolaBoardLoad();
+}
+/** ปุ่ม "แพลนลากตู้ KOLA" บนขวา — ขอลิงก์จากเซิร์ฟเวอร์ครั้งเดียว (env KOLA_PLAN_BOARD_URL) · ไม่ได้ตั้ง = ไม่แสดงปุ่ม */
+function kolaBoardLoad(){
+  var a=$('kola-board');
+  if(!a || a.getAttribute('href') || kolaBoardLoad.busy) return;
+  kolaBoardLoad.busy=true;
+  api({ action:'kolaBoardLink', token:state.token }).then(function(res){
+    kolaBoardLoad.busy=false;
+    if(res && res.ok && /^https:\/\//.test(res.url||'')){ a.href=res.url; a.classList.remove('hidden'); }
+  }).catch(function(){ kolaBoardLoad.busy=false; });
 }
 Array.prototype.forEach.call(document.querySelectorAll('#planx .subbtn'), function(b){
   b.addEventListener('click', function(){ planSub(b.getAttribute('data-psub')); });
