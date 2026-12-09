@@ -67,8 +67,11 @@ export type RoundResult = {
   /** ลดแต่แถวกรอกค่าใช้จ่ายแล้ว และผู้รับทราบไม่ได้ยืนยันลบ — แถวยังอยู่ */
   kept: string[];
   errors: string[];
+  /** ตารางแพลน (job_plan_items) ของวันที่มีแพลนแล้ว: ตู้ที่เพิ่ม / ลด ตามรายการ (kola-round-plan.ts) — รอบเก่าที่บันทึกก่อนมีช่องนี้ไม่มี */
+  planAdded?: number;
+  planRemoved?: number;
 };
-export const emptyResult = (): RoundResult => ({ saved: 0, moved: 0, removed: 0, renamed: 0, missing: [], kept: [], errors: [] });
+export const emptyResult = (): RoundResult => ({ saved: 0, moved: 0, removed: 0, renamed: 0, missing: [], kept: [], errors: [], planAdded: 0, planRemoved: 0 });
 
 const few = (list: string[]) => `${list.slice(0, 5).join(', ')}${list.length > 5 ? ' …' : ''}`;
 
@@ -77,6 +80,8 @@ export function summaryOf(r: RoundResult): string {
   return [
     r.saved ? `เพิ่ม/แก้ ${r.saved}` : '', r.moved ? `ย้ายวัน ${r.moved}` : '', r.removed ? `ลด ${r.removed}` : '',
     r.renamed ? `เปลี่ยนเลข BL ${r.renamed}` : '',
+    r.planAdded || r.planRemoved
+      ? `แพลนงาน ${[r.planAdded ? `เพิ่ม ${r.planAdded} ตู้` : '', r.planRemoved ? `ลด ${r.planRemoved} ตู้` : ''].filter(Boolean).join(' ')}` : '',
     r.missing.length ? `ไม่พบแถวที่จะลด ${r.missing.length}` : '',
     r.kept.length ? `คงไว้เพราะกรอกค่าใช้จ่ายแล้ว ${r.kept.length} (${few(r.kept)})` : '',
     r.errors.length ? `ทำไม่ได้ ${r.errors.length} (${few(r.errors)})` : ''

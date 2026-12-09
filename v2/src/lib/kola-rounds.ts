@@ -2,6 +2,7 @@ import { and, asc, desc, eq, gte, inArray, like } from 'drizzle-orm';
 import { db } from '@/db';
 import { kolaPlanRounds, transportRecords } from '@/db/schema';
 import { kolaDenied, renameBl } from './kola-transport';
+import { planDropBl, planFollowBl } from './kola-round-plan';
 import { cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
 import { planReschedule } from './plan-reschedule';
 import { blKeyOf, hasCosts, text } from './transport-clean';
@@ -17,6 +18,7 @@ import type { ApiBody, ApiResult } from './types';
  * แล้วระบบปรับตามรายการของทุกรอบที่ค้าง เรียงตามเวลาที่ KOLA ส่ง (เก่าก่อน) ด้วยตรรกะเดิมของแต่ละอย่าง:
  *   เปลี่ยนเลข BL → renameBl · ย้ายวัน → planReschedule (ค่าใช้จ่ายตามไป) · เพิ่ม / แก้ → runTransportImport
  *   ลด → ลบแถวที่ KOLA ส่งมาเอง · แถวที่กรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว ผู้รับทราบต้องติ๊กยืนยันจึงลบ ไม่ติ๊ก = คงแถวไว้
+ *   ตารางแพลนของวันที่มีแพลนแล้วตามด้วย (9 ธ.ค. 69): เพิ่ม / แก้ → ตู้ของ BL ตามตารางขนส่ง · ลด (ลบแถวตารางจริง) → ลบ BL ออกจากแพลน — kola-round-plan.ts
  * ทำซ้ำได้ (รับทราบค้างกลางทาง กดใหม่ได้ผลเท่าเดิม) · KOLA ถามผลกลับด้วย kolaRoundStatus
  */
 
@@ -129,6 +131,7 @@ async function applyRound(ops: RoundOp[], sentBy: string, force: Set<string>): P
       if (hasCosts(rec) && !force.has(removeKey(op.bl, op.transportDate))) { res.kept.push(op.bl); continue; }
       await db.delete(transportRecords).where(eq(transportRecords.id, rec.id));
       res.removed += 1;
+      res.planRemoved = (res.planRemoved || 0) + await planDropBl(op.bl, op.transportDate);
       continue;
     }
     if (op.action === 'move') {
@@ -146,8 +149,11 @@ async function applyRound(ops: RoundOp[], sentBy: string, force: Set<string>): P
     const bad = new Map<number, string>((r.preview as { line: number; status: string; error: string }[])
       .filter((p) => p.status === 'error').map((p) => [p.line, p.error]));
     for (const x of rows) {
-      if (bad.has(x.line)) res.errors.push(`${x.bl}: ${bad.get(x.line)}`);
-      else res.saved += 1;
+      if (bad.has(x.line)) { res.errors.push(`${x.bl}: ${bad.get(x.line)}`); continue; }
+      res.saved += 1;
+      const p = await planFollowBl(x.bl, x.transportDate);
+      res.planAdded = (res.planAdded || 0) + p.added;
+      res.planRemoved = (res.planRemoved || 0) + p.removed;
     }
   }
   return res;

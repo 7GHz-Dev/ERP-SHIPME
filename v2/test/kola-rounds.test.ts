@@ -90,3 +90,10 @@ test('noticesOf: only rounds that cancel something, newest first, with reason an
   assert.equal(list[1].ackedAt, '2026-12-08T02:00:00.000Z');
   assert.equal(list[1].reason, '');
 });
+
+test('summaryOf reports plan rows added and removed on acknowledge', () => {
+  assert.equal(summaryOf({ ...emptyResult(), saved: 2, removed: 1, planAdded: 3, planRemoved: 2 }), 'เพิ่ม/แก้ 2 · ลด 1 · แพลนงาน เพิ่ม 3 ตู้ ลด 2 ตู้');
+  assert.equal(summaryOf({ ...emptyResult(), removed: 1, planRemoved: 1 }), 'ลด 1 · แพลนงาน ลด 1 ตู้');
+  // รอบเก่าที่บันทึกก่อนมีช่องแพลน
+  assert.equal(summaryOf({ saved: 1, moved: 0, removed: 0, renamed: 0, missing: [], kept: [], errors: [] }), 'เพิ่ม/แก้ 1');
+});
