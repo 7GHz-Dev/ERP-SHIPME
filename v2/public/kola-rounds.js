@@ -4,18 +4,21 @@
  * จนกว่าจะกด "รับทราบและปรับแพลน" ที่แถบนี้ — ระบบปรับตามทุกรอบที่ค้าง (เก่าก่อน) แล้วบอก KOLA ว่าใครรับทราบเมื่อไร
  * รายการลดที่แถวกรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว ต้องติ๊กยืนยันจึงลบ (ไม่ติ๊ก = คงแถวไว้)
  * เซิร์ฟเวอร์: src/lib/kola-rounds.ts (kolaRoundsPending · kolaRoundAck) • ใช้ $, api, state, esc, toast จาก admin.html
- * คำขอยกเลิก (Request Cancellation ของหน้ากลาง KOLA) เด้ง pop-up + เสียง + กระดิ่งที่หัวหน้าทุกเมนู — kolaNoticesStart / kola-notices.js (9 ธ.ค. 69)
+ * ทุกการเปลี่ยนแพลนจาก KOLA (ส่งแพลนใหม่ · แก้ไข · เลื่อนวันลาก · ขอยกเลิก) เด้ง pop-up + เสียง + กระดิ่งที่หัวหน้าทุกเมนู — kolaNoticesStart / kola-notices.js (9 ธ.ค. 69)
  */
 var kolaRounds = { loading:false, rounds:[], busy:false, last:null };
 var kolaNotices = null;
 
-/** กระดิ่งแจ้งเตือน "ERP KOLA ขอยกเลิกแพลน" — ผู้จัดการ / admin (คนที่กดรับทราบได้) · ถามทุก 30 วินาทีจากทุกเมนู */
+/**
+ * กระดิ่งแจ้งเตือนการเปลี่ยนแพลนจาก ERP KOLA — ผู้จัดการ / admin (คนที่กดรับทราบได้) · ถามทุก 30 วินาทีจากทุกเมนู
+ * known = รอบที่เบราว์เซอร์นี้จำรายการไว้แล้ว — เซิร์ฟเวอร์ส่งแค่สถานะของรอบนั้น ไม่ส่งรายการซ้ำทุก 30 วินาที
+ */
 function kolaNoticesStart(){
   if(kolaNotices || !window.KolaNotices || !state.user || ['admin','manager'].indexOf(state.user.role)<0 || !$('who')) return;
   kolaNotices = KolaNotices.mount({
     system:'shipme', user: state.user.username || state.user.name || 'user', anchor: $('who'),
-    load: function(){
-      return api({ action:'kolaRoundsPending', token:state.token }).then(function(res){
+    load: function(known){
+      return api({ action:'kolaRoundsPending', token:state.token, known: known || [] }).then(function(res){
         if(!res || !res.ok) throw new Error((res && res.error) || 'kolaRoundsPending');
         return res.notices || [];
       });
@@ -25,7 +28,7 @@ function kolaNoticesStart(){
       switchTab('plan');
       setTimeout(function(){ var b=$('kola-rounds'); if(b && !b.classList.contains('hidden')) b.scrollIntoView({ block:'start', behavior:'smooth' }); }, 700);
     },
-    hint: 'ตารางขนส่ง / แพลนงานของ SHIPME ยังไม่เปลี่ยนจนกว่าผู้จัดการ / admin กด "รับทราบและปรับแพลน" ที่เมนูแพลนงาน · แถวที่กรอกค่าใช้จ่ายแล้วต้องติ๊กยืนยันจึงลบ'
+    hint: 'ตารางขนส่ง / แพลนงานของ SHIPME ยังไม่เปลี่ยนจนกว่าผู้จัดการ / admin กด "รับทราบและปรับแพลน" ที่เมนูแพลนงาน · รายการยกเลิกที่แถวกรอกค่าใช้จ่ายแล้วต้องติ๊กยืนยันจึงลบ'
   });
 }
 
@@ -93,7 +96,7 @@ function kolaRoundsRender(){
 function kolaRoundsLoad(){
   if(kolaRounds.loading || !$('kola-rounds')) return;
   kolaRounds.loading=true;
-  api({ action:'kolaRoundsPending', token:state.token }).then(function(res){
+  api({ action:'kolaRoundsPending', token:state.token, notices:false }).then(function(res){   // รายการกระดิ่งไม่ต้อง (กระดิ่งถามเอง)
     kolaRounds.loading=false;
     if(!res || !res.ok) return;   // ไม่มีสิทธิ์ / ยังไม่ได้ migrate — ไม่แสดงแถบ
     kolaRounds.rounds=res.rounds||[];
@@ -110,6 +113,8 @@ function kolaRoundsAck(){
     + (force.length?'\n\nจะลบ '+force.length+' แถวที่กรอกค่าใช้จ่ายแล้ว (ค่าที่กรอกไว้ในแถวนั้นหายไปด้วย)':'')
     + (keep?'\n\nแถวที่กรอกค่าใช้จ่ายแล้วและไม่ได้ติ๊ก '+keep+' แถว จะคงไว้ในตารางขนส่ง':'');
   if(!window.confirm(msg)) return;
+  // คนกดรับทราบเห็นรอบเหล่านี้แล้ว — กระดิ่งไม่เด้ง pop-up ซ้ำให้คนนี้
+  if(kolaNotices) kolaNotices.seen(kolaRounds.rounds.map(function(r){ return r.id; }));
   kolaRounds.busy=true; kolaRoundsRender();
   api({ action:'kolaRoundAck', token:state.token, force:force, ids:kolaRounds.rounds.map(function(r){ return r.id; }) }).then(function(res){   // เฉพาะรอบที่เห็นบนหน้าจอ
     kolaRounds.busy=false;

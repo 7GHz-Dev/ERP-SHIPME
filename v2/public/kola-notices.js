@@ -1,27 +1,45 @@
 /**
- * กระดิ่งแจ้งเตือน + pop-up + เสียงเตือน: "ERP KOLA ขอยกเลิกแพลน" (Request Cancellation จากหน้ากลางแพลนลากตู้ของ KOLA)
- * ผู้ใช้กำหนด 9 ธ.ค. 69 — แบบ Facebook: กระดิ่งที่หัวหน้า · ตัวเลขแดง = ยังไม่อ่าน · กดดูรายการ · ชื่อแท็บขึ้น (N)
+ * กระดิ่งแจ้งเตือน + pop-up + เสียงเตือน: การเปลี่ยนแพลนลากตู้จาก ERP KOLA (หน้ากลางแพลนลากตู้ของ KOLA)
+ * ผู้ใช้กำหนด 9 ธ.ค. 69 — เริ่มจากคำขอยกเลิก (Request Cancellation) แล้วขยายเป็นทุกการเปลี่ยนแพลน:
+ *   ส่งแพลนใหม่ · แก้ไข · เลื่อนวันลาก (Confirm) · ขอยกเลิก (Request Cancellation)
+ * แบบ Facebook: กระดิ่งที่หัวหน้า · ตัวเลขแดง = ยังไม่อ่าน · กดดูรายการ · ชื่อแท็บขึ้น (N)
  *
  * ไฟล์เดียวกันใช้ 2 ระบบ — แก้ที่หนึ่งให้คัดลอกไปอีกที่ด้วย:
  *   ERP-SHIPME public/kola-notices.js (admin.html · kola-rounds.js เรียก mount)
  *   ERP-TTN    public/js/kola-notices.js (shell.js เรียก mount)
  *
- * KolaNotices.mount({ system, user, anchor, load, go, goLabel, hint, every }) → { refresh }
- *   anchor = element ที่จะวางกระดิ่งไว้หน้า · load() → Promise<notice[]> (14 วันล่าสุด ระบบเป็นคนสร้าง)
- *   notice = { id, sentAt, receivedAt, by, reason, pending, ackedBy, ackedAt, items: [{ bl, customer, date, source, boxes, test }] }
+ * KolaNotices.mount({ system, user, anchor, load, go, goLabel, hint, every }) → { refresh, seen }
+ *   anchor = element ที่จะวางกระดิ่งไว้หน้า · load(known) → Promise<notice[]> (14 วันล่าสุด ระบบเป็นคนสร้าง)
+ *   notice = { id, sentAt, receivedAt, by, reason, pending, ackedBy, ackedAt, items }
+ *     items = [{ action: add|edit|move|remove, bl, prevBl, customer, date, fromDate, source, boxes, test, fields: { ช่อง: [เดิม, ใหม่] } }]
+ *     known = id ของรอบที่เบราว์เซอร์นี้จำรายการไว้แล้ว — ระบบส่งรอบนั้นมาไม่มี items ได้ (รายการของรอบไม่เปลี่ยนหลัง KOLA ส่ง)
  *   go()   = พาไปหน้าที่กดรับทราบ / จัดการได้ (ไม่ส่ง = ไม่มีปุ่ม) · hint = บอกว่าต้องทำอะไรต่อในระบบนั้น
+ *   seen(ids) = คนนี้เห็นรอบเหล่านี้แล้ว (เช่น เพิ่งกดรับทราบที่หน้าระบบ) — ไม่เด้ง pop-up ซ้ำ
  *
  * กติกา
  *   - ถามใหม่ทุก 30 วินาที และทุกครั้งที่กลับมาที่แท็บ
  *   - ยังไม่อ่าน = คนนี้ยังไม่เคยเห็น และ (ยังรอรับทราบในระบบ หรือมาหลังจากเครื่องนี้เริ่มใช้กระดิ่ง)
- *   - pop-up เด้งเมื่อมีคำขอที่ยังรอรับทราบในระบบและคนนี้ยังไม่เคยเห็น พร้อมเสียง (1 ครั้งต่อคำขอ ทุกแท็บรวมกัน)
+ *   - pop-up เด้งทุกการเปลี่ยนที่ยังไม่อ่าน พร้อมเสียง (1 ครั้งต่อรอบ ทุกแท็บรวมกัน) — รอบที่คนอื่นรับทราบไปแล้วก็เด้ง (ยังไม่เห็น)
  *     คลิกพื้นหลังไม่ปิด ต้องกดปุ่ม · ปิด pop-up / กดรายการ / "อ่านทั้งหมดแล้ว" = เห็นแล้ว
- *   - "เห็นแล้ว" เก็บในเบราว์เซอร์ต่อผู้ใช้ (localStorage) — เครื่องใหม่จะเด้งคำขอที่ยังรออีกครั้ง
+ *   - "เห็นแล้ว" + รายการของรอบ เก็บในเบราว์เซอร์ (localStorage) — เครื่องใหม่จะเด้งรอบที่ยังรอรับทราบอีกครั้ง
  *   - เสียงสร้างด้วย Web Audio (ไม่มีไฟล์เสียง) · เบราว์เซอร์ให้ดังได้หลังคลิกหน้านั้นแล้ว 1 ครั้ง · ปิด / เปิด / ทดสอบเสียงที่กระดิ่ง
  */
 (function (root) {
   'use strict';
   var KEEP = 300;
+  /** ลำดับความสำคัญ (หัวข้อ / ไอคอน / ลำดับในตาราง): ยกเลิก → เลื่อนวัน → แก้ไข → ใหม่ */
+  var ACTIONS = ['remove', 'move', 'edit', 'add'];
+  var KIND = {
+    remove: { label: 'ขอยกเลิก', title: 'ERP KOLA ขอยกเลิกแพลน', chip: 'ยกเลิก', ico: '🚫' },
+    move: { label: 'เลื่อนวันลาก', title: 'ERP KOLA เลื่อนวันลาก', chip: 'เลื่อนวัน', ico: '📅' },
+    edit: { label: 'แก้ไขแพลน', title: 'ERP KOLA แก้ไขแพลน', chip: 'แก้ไข', ico: '✏️' },
+    add: { label: 'ส่งแพลนใหม่', title: 'ERP KOLA ส่งแพลนใหม่', chip: 'ใหม่', ico: '🆕' }
+  };
+  /** ช่องที่ KOLA แก้ (SHIPME + TTN) — bl / transportDate แสดงที่อื่นแล้ว (เลข BL เดิม · วันลาก) */
+  var FIELD = {
+    source: 'ไฟล์งาน', containers: 'ตู้', quantity: 'จำนวนตู้', eta: 'ETA', port: 'ท่า', customer: 'ชิปเปอร์', vessel: 'สายเรือ',
+    vesselName: 'เรือ', sheetCustomer: 'PIC', weightKg: 'น้ำหนัก', destination: 'ปลายทาง'
+  };
 
   // ---------- ฟังก์ชันล้วน (ERP-SHIPME test/kola-notices.test.ts · ERP-TTN tests/unit/kolaNotices.test.js) ----------
   function readState(raw, now) {
@@ -38,16 +56,14 @@
     var seen = setOf(st.seen), since = Date.parse(st.since);
     return list.filter(function (n) { return !seen[n.id] && (n.pending || Date.parse(n.receivedAt) >= since); });
   }
-  function popupOf(list, st) {
-    var seen = setOf(st.seen);
-    return list.filter(function (n) { return n.pending && !seen[n.id]; });
-  }
+  /** pop-up = ทุกการเปลี่ยนที่คนนี้ยังไม่อ่าน (รวมรอบที่คนอื่นรับทราบไปแล้ว — Fleet / ผู้จัดการอีกคนต้องเห็นด้วย) */
+  function popupOf(list, st) { return unreadOf(list, st); }
   function markSeen(st, ids) {
     var out = [], s = {};
     ids.concat(st.seen).forEach(function (id) { if (id && !s[id]) { s[id] = true; out.push(id); } });
     return { seen: out.slice(0, KEEP), since: st.since };
   }
-  /** คำขอที่ยังไม่เคยมีเสียงเตือน (rang = ที่ดังไปแล้วจากทุกแท็บของเบราว์เซอร์นี้) */
+  /** รอบที่ยังไม่เคยมีเสียงเตือน (rang = ที่ดังไปแล้วจากทุกแท็บของเบราว์เซอร์นี้) */
   function ringOf(pop, rang) {
     var r = setOf(rang);
     return pop.map(function (n) { return n.id; }).filter(function (id) { return !r[id]; });
@@ -74,28 +90,106 @@
   }
   function dm(d) { return /^\d{4}-\d{2}-\d{2}/.test(d || '') ? Number(d.slice(8, 10)) + '/' + Number(d.slice(5, 7)) : '–'; }
   function str(v, max) { return String(v == null ? '' : v).slice(0, max); }
-  /** ข้อมูลจากเซิร์ฟเวอร์ใช้เป็นข้อความล้วน · ใหม่ก่อน */
+  function cleanItem(i) {
+    if (!i || typeof i !== 'object' || !str(i.bl, 120).trim()) return null;
+    var action = i.action == null || i.action === '' ? 'remove' : i.action;   // ไม่มีชนิด = แบบก่อนขยาย (มีแต่คำขอยกเลิก)
+    if (ACTIONS.indexOf(action) < 0) return null;
+    var fields = {};
+    if (i.fields && typeof i.fields === 'object' && !Array.isArray(i.fields)) {
+      Object.keys(i.fields).slice(0, 20).forEach(function (k) {
+        var v = i.fields[k];
+        if (Array.isArray(v)) fields[str(k, 40)] = [str(v[0], 120), str(v[1], 120)];
+      });
+    }
+    return {
+      action: action, bl: str(i.bl, 120), prevBl: str(i.prevBl, 120), customer: str(i.customer, 200), date: str(i.date, 10),
+      fromDate: str(i.fromDate, 10), source: str(i.source, 40), boxes: Math.max(0, Math.round(Number(i.boxes) || 0)), test: Boolean(i.test),
+      fields: fields
+    };
+  }
+  function cleanItems(items) { return items.slice(0, 200).map(cleanItem).filter(Boolean); }
+  /** ข้อมูลจากเซิร์ฟเวอร์ใช้เป็นข้อความล้วน · ใหม่ก่อน · items = null เมื่อไม่ได้ส่งมา (เบราว์เซอร์นี้จำไว้แล้ว — fillBodies) */
   function clean(list) {
     if (!Array.isArray(list)) return [];
     return list.filter(function (n) { return n && typeof n === 'object' && n.id; }).map(function (n) {
       return {
         id: str(n.id, 80), sentAt: str(n.sentAt, 40), receivedAt: str(n.receivedAt || n.sentAt, 40), by: str(n.by, 80),
         reason: str(n.reason, 200), pending: Boolean(n.pending), ackedBy: str(n.ackedBy, 80), ackedAt: n.ackedAt ? str(n.ackedAt, 40) : null,
-        items: (Array.isArray(n.items) ? n.items : []).filter(function (i) { return i && i.bl; }).slice(0, 200).map(function (i) {
-          return {
-            bl: str(i.bl, 120), customer: str(i.customer, 200), date: str(i.date, 10), source: str(i.source, 40),
-            boxes: Math.max(0, Math.round(Number(i.boxes) || 0)), test: Boolean(i.test)
-          };
-        })
+        items: Array.isArray(n.items) ? cleanItems(n.items) : null
       };
     }).sort(function (a, b) { return (Date.parse(b.sentAt) || 0) - (Date.parse(a.sentAt) || 0); });
   }
-  function headline(n) { return 'ERP KOLA ขอยกเลิก ' + n.items.length + ' BL'; }
+  /** รายการของรอบที่เบราว์เซอร์นี้จำไว้ { id: { reason, items } } — ตรวจแบบเดียวกับข้อมูลจากเซิร์ฟเวอร์ */
+  function readBodies(raw) {
+    var out = {};
+    try {
+      var v = JSON.parse(raw);
+      if (v && typeof v === 'object' && !Array.isArray(v)) {
+        Object.keys(v).slice(0, 100).forEach(function (id) {
+          var b = v[id];
+          if (b && typeof b === 'object' && Array.isArray(b.items)) out[str(id, 80)] = { reason: str(b.reason, 200), items: cleanItems(b.items) };
+        });
+      }
+    } catch (e) { /* ค่าเสีย = ขอรายการใหม่ทั้งหมด */ }
+    return out;
+  }
+  /** เติมรายการของรอบที่ไม่ได้ส่งมาจากที่จำไว้ · จำรอบที่ส่งมา · ลืมรอบที่ไม่อยู่ในรายการแล้ว → { list, cache } */
+  function fillBodies(list, cache) {
+    var next = {};
+    var out = list.map(function (n) {
+      if (n.items) { next[n.id] = { reason: n.reason, items: n.items }; return n; }
+      var c = cache[n.id];
+      if (!c) return Object.assign({}, n, { items: [] });   // ไม่อยู่ในที่จำ = ไม่บอกว่ามี รอบหน้าขอใหม่
+      next[n.id] = c;
+      return Object.assign({}, n, { items: c.items, reason: n.reason || c.reason });
+    });
+    return { list: out, cache: next };
+  }
+  function blKey(bl) { return String(bl).toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  /** ชนิดการเปลี่ยนที่มี เรียงตามความสำคัญ + จำนวน BL (BL เดียวกันหลายวันลาก = 1) */
+  function kindsOf(items) {
+    var by = {};
+    (items || []).forEach(function (i) { (by[i.action] = by[i.action] || {})[blKey(i.bl)] = true; });
+    return ACTIONS.filter(function (a) { return by[a]; }).map(function (a) { return { action: a, bls: Object.keys(by[a]).length }; });
+  }
+  function kindsText(items) { return kindsOf(items).map(function (k) { return KIND[k.action].label + ' ' + k.bls + ' BL'; }).join(' · '); }
+  function headline(n) { return 'ERP KOLA ' + (kindsText(n.items) || 'เปลี่ยนแพลน'); }
+  function topKind(n) { var k = kindsOf(n.items); return k.length ? k[0].action : ''; }
+  function allItems(list) { return list.reduce(function (all, n) { return all.concat(n.items || []); }, []); }
+  function modalTitle(list) {
+    var k = kindsOf(allItems(list));
+    return k.length === 1 ? KIND[k[0].action].title : 'ERP KOLA เปลี่ยนแพลน';
+  }
+  function count(s) { return String(s || '').split(',').map(function (x) { return x.trim(); }).filter(Boolean).length; }
+  function num(s) { var t = String(s).replace(/,/g, '').trim(); return /^\d+(\.\d+)?$/.test(t) ? Number(t).toLocaleString('en-US') : s; }
+  /** สิ่งที่ KOLA เปลี่ยนใน BL นั้น เป็นคำ — "เลข BL เดิม … · ท่า C3 → KERRY · ตู้ 2 → 3" */
+  function changeText(i) {
+    var f = i.fields || {}, out = [];
+    if (i.prevBl) out.push('เลข BL เดิม ' + i.prevBl);
+    Object.keys(f).forEach(function (k) {
+      var a = f[k][0], b = f[k][1];
+      if (k === 'containers') {
+        var na = count(a), nb = count(b);
+        out.push(na === nb ? 'เปลี่ยนเลขตู้' : 'ตู้ ' + na + ' → ' + nb);
+      } else if (k === 'quantity' && f.containers) {
+        /* จำนวนตู้บอกในตู้แล้ว */
+      } else if (k === 'eta') out.push('ETA ' + dm(a) + ' → ' + dm(b));
+      else if (k === 'weightKg') out.push('น้ำหนัก ' + (a ? num(a) : '–') + ' → ' + (b ? num(b) : '–'));
+      else if (FIELD[k]) out.push(FIELD[k] + ' ' + (a || '–') + ' → ' + (b || '–'));
+    });
+    return out.join(' · ');
+  }
   function blList(n, max) {
-    var bls = n.items.map(function (i) { return i.bl; });
+    var seen = {}, bls = [];
+    (n.items || []).forEach(function (i) { if (!seen[blKey(i.bl)]) { seen[blKey(i.bl)] = true; bls.push(i.bl); } });
     return bls.slice(0, max).join(', ') + (bls.length > max ? ' +' + (bls.length - max) : '');
   }
   function srcShort(s) { return s === 'MAESOT FREEZONE' ? 'MSFZ' : s; }
+  /** เรียงรายการในตารางตามความสำคัญ (คงลำดับเดิมในชนิดเดียวกัน) */
+  function byKind(items) {
+    return items.map(function (i, k) { return [ACTIONS.indexOf(i.action), k, i]; })
+      .sort(function (a, b) { return a[0] - b[0] || a[1] - b[1]; }).map(function (x) { return x[2]; });
+  }
 
   // ---------- เสียงเตือน (Web Audio — ไม่มีไฟล์เสียง) ----------
   var audio = { ctx: null };
@@ -166,7 +260,11 @@
     '.kn-item:hover{background:#f2f2f2}',
     '.kn-item.kn-unread{background:#eef5ff}',
     '.kn-item.kn-unread:hover{background:#e3eefc}',
-    '.kn-ico{flex:none;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:#fde8e8;font-size:22px}',
+    '.kn-ico{flex:none;display:flex;align-items:center;justify-content:center;width:46px;height:46px;border-radius:50%;background:#e4e6eb;font-size:22px}',
+    '.kn-k-remove{background:#fde8e8;color:#991b1b}',
+    '.kn-k-move{background:#dbeafe;color:#1e40af}',
+    '.kn-k-edit{background:#fef3c7;color:#92400e}',
+    '.kn-k-add{background:#dcfce7;color:#166534}',
     '.kn-body{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px}',
     '.kn-text{overflow-wrap:anywhere}',
     '.kn-reason{color:#b91c1c;font-size:13px;overflow-wrap:anywhere}',
@@ -176,12 +274,14 @@
     '.kn-chip{display:inline-block;margin-left:4px;padding:0 7px;border-radius:9px;background:#e5e7eb;color:#374151;font-size:11px;font-weight:700;line-height:18px;white-space:nowrap}',
     '.kn-chip-wait{background:#fef3c7;color:#92400e}',
     '.kn-chip-ok{background:#dcfce7;color:#166534}',
+    '.kn-kind{display:inline-block;margin-right:4px;padding:0 6px;border-radius:6px;font-size:11px;font-weight:700;line-height:18px;white-space:nowrap}',
     '.kn-empty{padding:24px 8px;text-align:center;color:#65676b}',
     '.kn-pf{display:flex;justify-content:space-between;margin-top:6px;padding:6px 4px 0;border-top:1px solid #e4e6eb}',
     '.kn-overlay{position:fixed;inset:0;z-index:10000;display:flex;align-items:center;justify-content:center;padding:16px;background:rgba(15,23,42,.55)}',
-    '.kn-modal{width:100%;max-width:600px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#111827;border-radius:14px;box-shadow:0 24px 48px rgba(0,0,0,.35);font-size:14px;line-height:1.45;text-align:left;font-weight:400;animation:kn-pop .18s ease-out}',
+    '.kn-modal{width:100%;max-width:640px;max-height:calc(100vh - 32px);overflow:auto;box-sizing:border-box;background:#fff;color:#111827;border-radius:14px;box-shadow:0 24px 48px rgba(0,0,0,.35);font-size:14px;line-height:1.45;text-align:left;font-weight:400;animation:kn-pop .18s ease-out}',
     '.kn-modal:focus{outline:none}',
     '.kn-mh{position:sticky;top:0;z-index:1;display:flex;align-items:center;gap:12px;padding:14px 16px;background:#dc2626;color:#fff;border-radius:14px 14px 0 0}',
+    '.kn-mh.kn-info{background:#1d4ed8}',
     '.kn-mh h2{margin:0;font-size:19px;line-height:1.25;color:#fff}',
     '.kn-mh small{opacity:.92}',
     '.kn-mi{font-size:26px;line-height:1}',
@@ -194,9 +294,11 @@
     '.kn-nh span{color:#4b5563}',
     '.kn-why{margin:6px 0;padding:8px 10px;border-radius:8px;background:#fef2f2;color:#991b1b;font-weight:600;overflow-wrap:anywhere}',
     '.kn-why.kn-none{background:#f3f4f6;color:#6b7280;font-weight:400}',
-    '.kn-tbl{width:100%;border-collapse:collapse;font-size:13px;background:none}',
+    '.kn-tbl{width:100%;margin-top:4px;border-collapse:collapse;font-size:13px;background:none}',
     '.kn-tbl th{padding:4px 6px;border:0;border-bottom:1px solid #e5e7eb;background:none;color:#6b7280;font-weight:600;text-align:left}',
     '.kn-tbl td{padding:5px 6px;border:0;border-bottom:1px solid #f3f4f6;background:none;color:#111827;text-align:left;vertical-align:top}',
+    '.kn-tbl tr.kn-has-sub td{border-bottom:0}',
+    '.kn-tbl tr.kn-sub td{padding-top:0;color:#4b5563;font-size:12px;overflow-wrap:anywhere}',
     '.kn-bl{font-family:ui-monospace,Menlo,Consolas,monospace;font-weight:700;white-space:nowrap}',
     '.kn-mf{position:sticky;bottom:0;padding:12px 16px;background:#fff;border-top:1px solid #e5e7eb;border-radius:0 0 14px 14px}',
     '.kn-hint{margin:0 0 8px;color:#4b5563;font-size:13px}',
@@ -206,10 +308,12 @@
     '.kn-btn:hover{background:#f9fafb}',
     '.kn-primary{background:#dc2626;border-color:#dc2626;color:#fff}',
     '.kn-primary:hover{background:#b91c1c}',
+    '.kn-primary.kn-info{background:#1d4ed8;border-color:#1d4ed8}',
+    '.kn-primary.kn-info:hover{background:#1e40af}',
     '.kn-bell:focus-visible,.kn-btn:focus-visible,.kn-item:focus-visible,.kn-link:focus-visible,.kn-x:focus-visible,.kn-tabs button:focus-visible{outline:3px solid #0866ff;outline-offset:2px}',
     '@keyframes kn-pop{from{transform:scale(.94);opacity:0}to{transform:none;opacity:1}}',
     '@keyframes kn-ring{0%,100%{transform:rotate(0)}15%{transform:rotate(16deg)}30%{transform:rotate(-14deg)}45%{transform:rotate(10deg)}60%{transform:rotate(-8deg)}75%{transform:rotate(4deg)}}',
-    '@media (max-width:520px){.kn-btns .kn-btn{flex:1}.kn-bell{width:36px;height:36px}}',
+    '@media (max-width:520px){.kn-btns .kn-btn{flex:1}.kn-bell{width:36px;height:36px}.kn-mb{padding:6px 10px}.kn-tbl th,.kn-tbl td{padding:4px 3px}}',
     '@media (prefers-reduced-motion:reduce){.kn-modal,.kn-bell.kn-ring svg{animation:none}}'
   ].join('\n');
 
@@ -228,11 +332,16 @@
     var store = safeStorage();
     var key = 'kola-notices:' + (opts.system || 'erp') + ':' + (opts.user || 'user');
     var rangKey = key + ':rang', soundKey = 'kola-notices:sound';
+    var bodyKey = 'kola-notices:' + (opts.system || 'erp') + ':bodies';   // รายการของรอบ — เหมือนกันทุกผู้ใช้ของระบบนั้น
     var st = readState(store.get(key), Date.now());
     store.set(key, JSON.stringify(st));
     var list = [], loaded = false, busy = false, lastLoad = 0, view = 'all', panelOpen = false, modal = null;
     var inst = {
       refresh: function () { return load(true); },
+      seen: function (ids) {
+        if (Array.isArray(ids) && ids.length) save(markSeen(st, ids.filter(function (id) { return typeof id === 'string'; })));
+        return inst;
+      },
       /** สำหรับทดสอบ: rings = ครั้งที่เตือน · rang = ครั้งที่เสียงดังจริง */
       rings: 0, rang: 0,
       debug: function () { return { seen: st.seen.slice(), list: list.length, modal: modal ? modal.ids.slice() : null, panel: panelOpen }; }
@@ -270,18 +379,19 @@
       badge.hidden = !unread.length;
       bell.classList.toggle('kn-wait', wait > 0);
       bell.setAttribute('aria-label', 'การแจ้งเตือนจาก ERP KOLA' + (unread.length ? ' — ยังไม่อ่าน ' + unread.length : ''));
-      bell.title = wait ? 'ERP KOLA ขอยกเลิก — รอรับทราบในระบบ ' + wait + ' รายการ' : 'การแจ้งเตือนจาก ERP KOLA';
+      bell.title = wait ? 'แพลนจาก ERP KOLA รอรับทราบในระบบ ' + wait + ' รอบ' : 'การแจ้งเตือนจาก ERP KOLA';
       doc.title = titleWith(doc.title.replace(/^\(\d+\+?\) /, ''), unread.length);
       if (panelOpen) paintPanel(unread, wait);
     }
 
     function itemHtml(n, unread, now) {
+      var top = topKind(n);
       var status = n.pending ? '<span class="kn-chip kn-chip-wait">รอรับทราบ</span>'
         : '<span class="kn-chip kn-chip-ok">รับทราบแล้ว' + (n.ackedBy ? ' · ' + esc(n.ackedBy) : '') + '</span>';
       return '<button type="button" class="kn-item' + (unread ? ' kn-unread' : '') + '" data-kn="open" data-id="' + esc(n.id) + '">'
-        + '<span class="kn-ico" aria-hidden="true">🚫</span>'
+        + '<span class="kn-ico' + (top ? ' kn-k-' + top : '') + '" aria-hidden="true">' + (top ? KIND[top].ico : '🔔') + '</span>'
         + '<span class="kn-body"><span class="kn-text"><b>' + esc(headline(n)) + '</b> ' + esc(blList(n, 3)) + '</span>'
-        + (n.reason ? '<span class="kn-reason">เหตุผล: ' + esc(n.reason) + '</span>' : '')
+        + (n.reason ? '<span class="kn-reason">เหตุผลที่ขอยกเลิก: ' + esc(n.reason) + '</span>' : '')
         + '<span class="kn-meta"><span class="kn-when">' + esc(relTime(n.sentAt, now)) + '</span>' + (n.by ? ' · โดย ' + esc(n.by) : '') + ' ' + status + '</span></span>'
         + (unread ? '<span class="kn-dot" title="ยังไม่อ่าน"></span>' : '') + '</button>';
     }
@@ -292,10 +402,10 @@
       panel.innerHTML = '<div class="kn-ph"><b>การแจ้งเตือน</b><button type="button" class="kn-link" data-kn="all-read"' + (unread.length ? '' : ' disabled') + '>อ่านทั้งหมดแล้ว</button></div>'
         + '<div class="kn-tabs" role="tablist"><button type="button" role="tab" data-kn="view-all" aria-selected="' + (view === 'all') + '">ทั้งหมด</button>'
         + '<button type="button" role="tab" data-kn="view-unread" aria-selected="' + (view === 'unread') + '">ยังไม่อ่าน' + (unread.length ? ' (' + unread.length + ')' : '') + '</button></div>'
-        + (wait ? '<div class="kn-wait-row">⏳ ERP KOLA ขอยกเลิก — ยังรอรับทราบในระบบ ' + wait + ' รายการ'
+        + (wait ? '<div class="kn-wait-row">⏳ แพลนจาก ERP KOLA รอรับทราบในระบบ ' + wait + ' รอบ'
           + (opts.go ? ' <button type="button" class="kn-link" data-kn="go">' + esc(opts.goLabel || 'ไปหน้ารับทราบ') + ' →</button>' : '') + '</div>' : '')
         + (shown.length ? shown.slice(0, 30).map(function (n) { return itemHtml(n, u[n.id], now); }).join('')
-          : '<div class="kn-empty">' + (!loaded ? 'กำลังโหลด…' : view === 'unread' ? 'อ่านครบแล้ว' : 'ยังไม่มีคำขอยกเลิกจาก ERP KOLA ใน 14 วันที่ผ่านมา') + '</div>')
+          : '<div class="kn-empty">' + (!loaded ? 'กำลังโหลด…' : view === 'unread' ? 'อ่านครบแล้ว' : 'ยังไม่มีการเปลี่ยนแพลนจาก ERP KOLA ใน 14 วันที่ผ่านมา') + '</div>')
         + '<div class="kn-pf"><button type="button" class="kn-link" data-kn="sound">' + (soundOn() ? '🔊 เสียงเตือน: เปิด' : '🔇 เสียงเตือน: ปิด') + '</button>'
         + '<button type="button" class="kn-link" data-kn="test-sound">▶ ทดสอบเสียง</button></div>';
     }
@@ -320,30 +430,41 @@
       bell.setAttribute('aria-expanded', 'false');
     }
 
+    function rowHtml(i) {
+      var date = i.action === 'move' && i.fromDate ? dm(i.fromDate) + ' → ' + dm(i.date) : dm(i.date);
+      var more = changeText(i);
+      return '<tr' + (more ? ' class="kn-has-sub"' : '') + '><td><span class="kn-kind kn-k-' + i.action + '">' + esc(KIND[i.action].chip) + '</span>'
+        + '<span class="kn-bl">' + esc(i.bl) + '</span>' + (i.test ? ' <span class="kn-chip">ทดสอบ</span>' : '') + '</td>'
+        + '<td>' + esc(i.customer || '–') + '</td><td>' + esc(date) + (i.source ? ' · ' + esc(srcShort(i.source)) : '') + '</td><td>' + (i.boxes || '–') + '</td></tr>'
+        + (more ? '<tr class="kn-sub"><td colspan="4">' + esc(more) + '</td></tr>' : '');
+    }
     function noticeHtml(n) {
-      return '<section class="kn-n"><div class="kn-nh"><b>ขอยกเลิก ' + n.items.length + ' BL</b>'
+      var cancels = n.items.some(function (i) { return i.action === 'remove'; });
+      return '<section class="kn-n"><div class="kn-nh"><b>' + esc(kindsText(n.items) || 'เปลี่ยนแพลน') + '</b>'
         + '<span>' + esc(whenText(n.sentAt)) + (n.by ? ' · โดย ' + esc(n.by) : '') + '</span>'
         + (n.pending ? '<span class="kn-chip kn-chip-wait">รอรับทราบในระบบ</span>'
           : '<span class="kn-chip kn-chip-ok">รับทราบแล้ว' + (n.ackedBy ? ' · ' + esc(n.ackedBy) : '') + (n.ackedAt ? ' ' + esc(whenText(n.ackedAt)) : '') + '</span>')
-        + '</div><div class="kn-why' + (n.reason ? '' : ' kn-none') + '">' + (n.reason ? 'เหตุผล: ' + esc(n.reason) : 'ไม่ได้ระบุเหตุผล') + '</div>'
-        + '<table class="kn-tbl"><thead><tr><th>BL</th><th>ชิปเปอร์</th><th>วันลากเดิม</th><th>ตู้</th></tr></thead><tbody>'
-        + n.items.map(function (i) {
-          return '<tr><td class="kn-bl">' + esc(i.bl) + (i.test ? ' <span class="kn-chip">ทดสอบ</span>' : '') + '</td><td>' + esc(i.customer || '–') + '</td>'
-            + '<td>' + esc(dm(i.date)) + (i.source ? ' · ' + esc(srcShort(i.source)) : '') + '</td><td>' + (i.boxes || '–') + '</td></tr>';
-        }).join('') + '</tbody></table></section>';
+        + '</div>'
+        + (cancels ? '<div class="kn-why' + (n.reason ? '' : ' kn-none') + '">' + (n.reason ? 'เหตุผลที่ขอยกเลิก: ' + esc(n.reason) : 'ไม่ได้ระบุเหตุผลที่ขอยกเลิก') + '</div>' : '')
+        + (n.items.length ? '<table class="kn-tbl"><thead><tr><th>BL</th><th>ชิปเปอร์</th><th>วันลาก</th><th>ตู้</th></tr></thead><tbody>'
+          + byKind(n.items).map(rowHtml).join('') + '</tbody></table>' : '')
+        + '</section>';
     }
     function paintModal() {
       var shown = modal.ids.map(byId).filter(Boolean);
       if (!shown.length) { closeModal(); return; }
       var wait = shown.some(function (n) { return n.pending; });
-      var bls = shown.reduce(function (k, n) { return k + n.items.length; }, 0);
-      modal.el.firstChild.innerHTML = '<div class="kn-mh"><span class="kn-mi" aria-hidden="true">⚠️</span><div><h2 id="kn-mt">ERP KOLA ขอยกเลิกแพลน</h2>'
-        + '<small>' + (shown.length > 1 ? shown.length + ' คำขอ · ' : '') + bls + ' BL</small></div>'
+      var items = allItems(shown);
+      var info = !items.some(function (i) { return i.action === 'remove'; }) ? ' kn-info' : '';   // มีขอยกเลิก = แดง · นอกนั้น = น้ำเงิน
+      var sum = kindsText(items);
+      modal.el.firstChild.innerHTML = '<div class="kn-mh' + info + '"><span class="kn-mi" aria-hidden="true">' + (info ? '🔔' : '⚠️') + '</span>'
+        + '<div><h2 id="kn-mt">' + esc(modalTitle(shown)) + '</h2>'
+        + '<small>' + (shown.length > 1 ? shown.length + ' รอบ' + (sum ? ' · ' : '') : '') + esc(sum) + '</small></div>'
         + '<button type="button" class="kn-x" data-kn="ok" aria-label="ปิด">✕</button></div>'
         + '<div class="kn-mb" id="kn-mb">' + shown.map(noticeHtml).join('') + '</div>'
         + '<div class="kn-mf">' + (opts.hint && wait ? '<p class="kn-hint">' + esc(opts.hint) + '</p>' : '')
         + (modal.note ? '<p class="kn-note">' + esc(modal.note) + '</p>' : '')
-        + '<div class="kn-btns">' + (opts.go && wait ? '<button type="button" class="kn-btn kn-primary" data-kn="go">' + esc(opts.goLabel || 'ไปหน้ารับทราบ') + '</button>' : '')
+        + '<div class="kn-btns">' + (opts.go && wait ? '<button type="button" class="kn-btn kn-primary' + info + '" data-kn="go">' + esc(opts.goLabel || 'ไปหน้ารับทราบ') + '</button>' : '')
         + '<button type="button" class="kn-btn" data-kn="ok">' + (wait ? 'เห็นแล้ว ปิดหน้าต่าง' : 'ปิด') + '</button></div></div>';
     }
     function openModal(ids) {
@@ -353,7 +474,7 @@
         wrap.innerHTML = '<div class="kn-modal" role="alertdialog" aria-modal="true" aria-labelledby="kn-mt" aria-describedby="kn-mb" tabindex="-1"></div>';
         doc.body.appendChild(wrap);
         modal = { ids: [], el: wrap, back: doc.activeElement, note: '' };
-        // คลิกพื้นหลังไม่ปิด — คำขอยกเลิกต้องไม่พลาด ต้องกดปุ่ม
+        // คลิกพื้นหลังไม่ปิด — การเปลี่ยนแพลนต้องไม่พลาด ต้องกดปุ่ม
         wrap.addEventListener('click', function (e) {
           var b = e.target.closest ? e.target.closest('[data-kn]') : null;
           if (!b) return;
@@ -415,10 +536,14 @@
       if (busy || (!force && Date.now() - lastLoad < 5000)) return Promise.resolve(inst);
       busy = true;
       lastLoad = Date.now();
-      return Promise.resolve().then(opts.load).then(function (raw) {
+      var bodies = readBodies(store.get(bodyKey));   // อ่านใหม่ทุกครั้ง — แท็บอื่นอาจเพิ่งจำรอบใหม่ไว้
+      return Promise.resolve().then(function () { return opts.load(Object.keys(bodies)); }).then(function (raw) {
         busy = false;
         loaded = true;
-        list = clean(raw);
+        var got = fillBodies(clean(raw), bodies);
+        list = got.list;
+        var json = JSON.stringify(got.cache);
+        if (json !== store.get(bodyKey)) store.set(bodyKey, json);
         paint();
         if (modal) paintModal();
         alertNew();
@@ -477,7 +602,8 @@
     mount: mount,
     _core: {
       readState: readState, unreadOf: unreadOf, popupOf: popupOf, markSeen: markSeen, ringOf: ringOf, badgeText: badgeText,
-      titleWith: titleWith, relTime: relTime, whenText: whenText, dm: dm, clean: clean, headline: headline, blList: blList, srcShort: srcShort
+      titleWith: titleWith, relTime: relTime, whenText: whenText, dm: dm, clean: clean, readBodies: readBodies, fillBodies: fillBodies,
+      kindsText: kindsText, headline: headline, topKind: topKind, modalTitle: modalTitle, changeText: changeText, blList: blList, srcShort: srcShort
     }
   };
 })(typeof globalThis !== 'undefined' ? globalThis : this);

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf } from '../src/lib/kola-round-rules';
+import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf } from '../src/lib/kola-round-rules';
 
 /** รอบการส่งแพลนลากตู้จาก ERP-KOLA ที่รอรับทราบ — ตัวตรวจรายการของรอบ + สรุปผลที่ส่งกลับ KOLA */
 
@@ -65,30 +65,59 @@ test('cleanOps keeps the Request Cancellation reason on remove only', () => {
   assert.equal('reason' in cleanOps([op({ action: 'remove', row: undefined, reason: '   ' })])[0], false);
 });
 
-/** แถวของ kola_plan_rounds แบบที่ drizzle คืนมา */
-const dbRound = (over: Record<string, unknown> = {}) => ({
+/** หัวของแถว kola_plan_rounds แบบที่ drizzle คืนมา (ไม่มี opsJson — รายการดึงแยกเฉพาะรอบที่เบราว์เซอร์ยังไม่มี) */
+const dbHead = (over: Record<string, unknown> = {}) => ({
   id: 'TRB-NEW', sentAt: '2026-12-09T03:00:00.000Z', sentBy: 'NAMKANG', receivedAt: '2026-12-09T03:00:05.000Z',
-  status: 'pending', ackedAt: null as string | null, ackedBy: '', opsJson: '[]', ...over
+  status: 'pending', ackedAt: null as string | null, ackedBy: '', ...over
+});
+const item = (over: Record<string, unknown> = {}) => ({
+  action: 'add', bl: 'AMP0000001', prevBl: '', customer: 'AE TRADING', date: '2026-12-08', fromDate: '', source: 'MAESOT FREEZONE',
+  boxes: 2, fields: {}, ...over
 });
 
-test('noticesOf: only rounds that cancel something, newest first, with reason and the cancelled BLs', () => {
+test('noticesOf: every change KOLA sent (new · edit · move · cancel), newest first; rounds the browser already has come as heads only', () => {
   const list = noticesOf([
-    dbRound({ id: 'TRB-ADD', opsJson: JSON.stringify([op()]) }),
-    dbRound({ id: 'TRB-OLD', sentAt: '2026-12-08T01:00:00.000Z', receivedAt: '2026-12-08T01:00:02.000Z', status: 'acked',
-      ackedAt: '2026-12-08T02:00:00.000Z', ackedBy: 'สมชาย', opsJson: JSON.stringify([op({ action: 'remove', row: undefined, bl: 'B1', boxes: 2 })]) }),
-    dbRound({ opsJson: JSON.stringify([op(), op({ action: 'remove', row: undefined, bl: 'B2', customer: 'XYZ CO.', boxes: 1, reason: 'ลูกค้ายกเลิก' })]) }),
-    dbRound({ id: 'TRB-BAD', opsJson: 'not json' })
-  ]);
-  assert.deepEqual(list.map((n) => n.id), ['TRB-NEW', 'TRB-OLD']);
+    dbHead({ id: 'TRB-KNOWN', sentAt: '2026-12-09T02:00:00.000Z' }),
+    dbHead({ id: 'TRB-OLD', sentAt: '2026-12-08T01:00:00.000Z', receivedAt: '2026-12-08T01:00:02.000Z', status: 'acked',
+      ackedAt: '2026-12-08T02:00:00.000Z', ackedBy: 'สมชาย' }),
+    dbHead(),
+    dbHead({ id: 'TRB-BAD' }),
+    dbHead({ id: 'TRB-NOTHING' })
+  ], new Map([
+    ['TRB-OLD', JSON.stringify([op({ action: 'remove', row: undefined, bl: 'B1', boxes: 2 })])],
+    ['TRB-NEW', JSON.stringify([op(), op({ action: 'edit', bl: 'AMP0000002', prevBl: 'AMP0000009', fields: { port: ['C3', 'KERRY'] } }),
+      op({ action: 'move', fromDate: '2026-12-07' }),
+      op({ action: 'remove', row: undefined, bl: 'B2', customer: 'XYZ CO.', boxes: 1, reason: 'ลูกค้ายกเลิก' })])],
+    ['TRB-BAD', 'not json'],
+    ['TRB-NOTHING', JSON.stringify([op({ action: 'drop' })])]
+  ]));
+  assert.deepEqual(list.map((n) => n.id), ['TRB-NEW', 'TRB-KNOWN', 'TRB-OLD']);
   assert.deepEqual(list[0], {
-    id: 'TRB-NEW', sentAt: '2026-12-09T03:00:00.000Z', receivedAt: '2026-12-09T03:00:05.000Z', by: 'NAMKANG', reason: 'ลูกค้ายกเลิก',
-    pending: true, ackedBy: '', ackedAt: null,
-    items: [{ bl: 'B2', customer: 'XYZ CO.', date: '2026-12-08', source: 'MAESOT FREEZONE', boxes: 1 }]   // เฉพาะรายการยกเลิก ไม่รวมรายการเพิ่ม
+    id: 'TRB-NEW', sentAt: '2026-12-09T03:00:00.000Z', receivedAt: '2026-12-09T03:00:05.000Z', by: 'NAMKANG',
+    pending: true, ackedBy: '', ackedAt: null, reason: 'ลูกค้ายกเลิก',
+    items: [
+      item(),
+      item({ action: 'edit', bl: 'AMP0000002', prevBl: 'AMP0000009', fields: { port: ['C3', 'KERRY'] } }),
+      item({ action: 'move', fromDate: '2026-12-07' }),
+      item({ action: 'remove', bl: 'B2', customer: 'XYZ CO.', boxes: 1 })
+    ]
   });
-  assert.equal(list[1].pending, false);
-  assert.equal(list[1].ackedBy, 'สมชาย');
-  assert.equal(list[1].ackedAt, '2026-12-08T02:00:00.000Z');
-  assert.equal(list[1].reason, '');
+  // เบราว์เซอร์นั้นมีรายการของรอบนี้แล้ว = ส่งแค่สถานะ
+  assert.deepEqual(list[1], { id: 'TRB-KNOWN', sentAt: '2026-12-09T02:00:00.000Z', receivedAt: '2026-12-09T03:00:05.000Z', by: 'NAMKANG',
+    pending: true, ackedBy: '', ackedAt: null });
+  assert.equal(list[2].pending, false);
+  assert.equal(list[2].ackedBy, 'สมชาย');
+  assert.equal(list[2].ackedAt, '2026-12-08T02:00:00.000Z');
+  assert.equal(list[2].reason, '');
+});
+
+test('cancelOnly: pages left open from the first bell (cancellations only) keep getting only cancellations', () => {
+  const list = noticesOf([dbHead({ id: 'ADD' }), dbHead({ id: 'MIX', sentAt: '2026-12-09T01:00:00.000Z' })], new Map([
+    ['ADD', JSON.stringify([op()])],
+    ['MIX', JSON.stringify([op(), op({ action: 'remove', row: undefined, bl: 'B2', reason: 'เลื่อนเรือ' })])]
+  ]));
+  const old = cancelOnly(list);
+  assert.deepEqual(old.map((n) => [n.id, n.reason, n.items?.map((i) => `${i.action} ${i.bl}`)]), [['MIX', 'เลื่อนเรือ', ['remove B2']]]);
 });
 
 test('summaryOf reports plan rows added and removed on acknowledge', () => {

@@ -89,33 +89,53 @@ export function summaryOf(r: RoundResult): string {
 }
 
 /**
- * กระดิ่ง / pop-up "ERP KOLA ขอยกเลิกแพลน" (public/kola-notices.js) — ผู้ใช้กำหนด 9 ธ.ค. 69
- * 1 รอบที่มีรายการลด = 1 การแจ้งเตือน (KOLA กด Request Cancellation 1 ครั้ง = 1 รอบ) · เฉพาะ BL ที่ขอยกเลิก · ใหม่ก่อน
+ * กระดิ่ง / pop-up การเปลี่ยนแพลนจาก ERP KOLA (public/kola-notices.js) — ผู้ใช้กำหนด 9 ธ.ค. 69
+ * เริ่มจากคำขอยกเลิก แล้วขยายเป็นทุกการเปลี่ยนแพลน: 1 รอบ = 1 การแจ้งเตือน (Confirm = เพิ่ม / แก้ / ย้ายวัน · Request Cancellation = ลด) · ใหม่ก่อน
  */
+export type NoticeItem = {
+  action: RoundAction; bl: string; prevBl: string; customer: string; date: string; fromDate: string; source: string; boxes: number;
+  fields: Record<string, [string, string]>;
+};
 export type KolaNotice = {
-  id: string; sentAt: string; receivedAt: string; by: string; reason: string;
+  id: string; sentAt: string; receivedAt: string; by: string;
   /** ยังรอทีม SHIPME กดรับทราบ */
   pending: boolean; ackedBy: string; ackedAt: string | null;
-  items: { bl: string; customer: string; date: string; source: string; boxes: number }[];
+  /** ไม่มี = เบราว์เซอร์ที่ถามมาจำรายการของรอบนี้ไว้แล้ว (known) — รายการของรอบไม่เปลี่ยนหลัง KOLA ส่ง */
+  reason?: string; items?: NoticeItem[];
 };
-type NoticeRound = {
-  id: string; sentAt: string; sentBy: string; receivedAt: string; status: string; ackedAt: string | null; ackedBy: string; opsJson: string;
+/** หัวของรอบ (ไม่มี opsJson) */
+export type NoticeHead = {
+  id: string; sentAt: string; sentBy: string; receivedAt: string; status: string; ackedAt: string | null; ackedBy: string;
 };
 
-export function noticesOf(rounds: NoticeRound[]): KolaNotice[] {
+/** heads = รอบที่จะแสดง · bodies = opsJson ของรอบที่ต้องส่งรายการ (รอบที่ไม่มีใน bodies ส่งแค่หัว) */
+export function noticesOf(heads: NoticeHead[], bodies: Map<string, string>): KolaNotice[] {
   const out: KolaNotice[] = [];
-  for (const r of rounds) {
+  for (const h of heads) {
+    const head: KolaNotice = {
+      id: h.id, sentAt: h.sentAt, receivedAt: h.receivedAt, by: h.sentBy || '',
+      pending: h.status === 'pending', ackedBy: h.ackedBy || '', ackedAt: h.ackedAt || null   // ยังไม่รับทราบ = '' ในตาราง
+    };
+    const json = bodies.get(h.id);
+    if (json === undefined) { out.push(head); continue; }
     let raw: unknown = [];
-    try { raw = JSON.parse(r.opsJson); } catch { continue; }
-    const removes = cleanOps(raw).filter((o) => o.action === 'remove');
-    if (!removes.length) continue;
+    try { raw = JSON.parse(json); } catch { continue; }
+    const ops = cleanOps(raw);
+    if (!ops.length) continue;
     out.push({
-      id: r.id, sentAt: r.sentAt, receivedAt: r.receivedAt, by: r.sentBy || '', reason: removes.find((o) => o.reason)?.reason ?? '',
-      pending: r.status === 'pending', ackedBy: r.ackedBy || '', ackedAt: r.ackedAt || null,   // ยังไม่รับทราบ = '' ในตาราง
-      items: removes.map((o) => ({ bl: o.bl, customer: o.customer, date: o.transportDate, source: o.source, boxes: o.boxes }))
+      ...head, reason: ops.find((o) => o.reason)?.reason ?? '',
+      items: ops.map((o) => ({
+        action: o.action, bl: o.bl, prevBl: o.prevBl ?? '', customer: o.customer, date: o.transportDate, fromDate: o.fromDate,
+        source: o.source, boxes: o.boxes, fields: o.fields
+      }))
     });
   }
   return out.sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
+}
+
+/** หน้าที่เปิดค้างไว้จากกระดิ่งรุ่นแรก (เข้าใจแต่คำขอยกเลิก) — เฉพาะรายการลด ไม่งั้นรอบเพิ่มแพลนจะขึ้นเป็น "ขอยกเลิก" */
+export function cancelOnly(list: KolaNotice[]): KolaNotice[] {
+  return list.map((n) => ({ ...n, items: (n.items ?? []).filter((i) => i.action === 'remove') })).filter((n) => n.items.length);
 }
 
 /** คีย์ของรายการลดที่ต้องยืนยัน (BL + วันลาก) — หน้าเว็บส่งกลับมาใน force */

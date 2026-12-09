@@ -1,9 +1,9 @@
-import { and, asc, desc, eq, gte, inArray, like } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, like, ne } from 'drizzle-orm';
 import { db } from '@/db';
 import { kolaPlanRounds, transportRecords } from '@/db/schema';
 import { kolaDenied, renameBl } from './kola-transport';
 import { planDropBl, planFollowBl } from './kola-round-plan';
-import { cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
+import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
 import { planReschedule } from './plan-reschedule';
 import { blKeyOf, hasCosts, text } from './transport-clean';
 import { runTransportImport } from './transport-records';
@@ -71,24 +71,36 @@ const recordOf = async (bl: string, transportDate: string) => (await db.select()
   .where(and(eq(transportRecords.blKey, blKeyOf(bl)), eq(transportRecords.transportDate, transportDate))).limit(1))[0];
 
 const NOTICE_DAYS = 14;
+const NOTICE_MAX = 30;
 
-/** กระดิ่ง / pop-up "ERP KOLA ขอยกเลิกแพลน" — รอบที่มีรายการลดใน 14 วันล่าสุด ทั้งที่รอและรับทราบแล้ว (ใหม่ก่อน ไม่เกิน 50) */
-async function recentNotices() {
+/**
+ * กระดิ่ง / pop-up การเปลี่ยนแพลนจาก ERP KOLA — รอบของ 14 วันล่าสุด ทั้งที่รอและรับทราบแล้ว (ใหม่ก่อน ไม่เกิน 30)
+ * ถามทุก 30 วินาที: หัวของรอบ (สถานะ) ทุกครั้ง · opsJson (มีแถวของ BL — ใหญ่) ดึงเฉพาะรอบที่เบราว์เซอร์นั้นยังไม่มี (known)
+ * known = null: หน้าที่เปิดค้างจากกระดิ่งรุ่นแรก (ไม่ส่ง known) — คำขอยกเลิกแบบเดิมเท่านั้น
+ */
+async function recentNotices(known: Set<string> | null) {
   const since = new Date(Date.now() - NOTICE_DAYS * 86_400_000).toISOString();
-  const rows = await db.select({
+  const heads = await db.select({
     id: kolaPlanRounds.id, sentAt: kolaPlanRounds.sentAt, sentBy: kolaPlanRounds.sentBy, receivedAt: kolaPlanRounds.receivedAt,
-    status: kolaPlanRounds.status, ackedAt: kolaPlanRounds.ackedAt, ackedBy: kolaPlanRounds.ackedBy, opsJson: kolaPlanRounds.opsJson
+    status: kolaPlanRounds.status, ackedAt: kolaPlanRounds.ackedAt, ackedBy: kolaPlanRounds.ackedBy
   }).from(kolaPlanRounds)
-    .where(and(gte(kolaPlanRounds.receivedAt, since), like(kolaPlanRounds.opsJson, '%"remove"%')))
-    .orderBy(desc(kolaPlanRounds.sentAt)).limit(80);
-  return noticesOf(rows).slice(0, 50);
+    .where(and(gte(kolaPlanRounds.receivedAt, since), ne(kolaPlanRounds.opsJson, '[]'),
+      known ? undefined : like(kolaPlanRounds.opsJson, '%"remove"%')))
+    .orderBy(desc(kolaPlanRounds.sentAt)).limit(NOTICE_MAX);
+  const need = heads.map((h) => h.id).filter((id) => !known?.has(id));
+  const bodies = need.length
+    ? await db.select({ id: kolaPlanRounds.id, opsJson: kolaPlanRounds.opsJson }).from(kolaPlanRounds).where(inArray(kolaPlanRounds.id, need))
+    : [];
+  const list = noticesOf(heads, new Map(bodies.map((b) => [b.id, b.opsJson])));
+  return known ? list : cancelOnly(list);
 }
 
 /**
  * หน้าแพลนงาน → รอบที่รอรับทราบ (เก่าก่อน) · รายการลดที่แถวกรอกค่าใช้จ่ายแล้วติด costly ให้ติ๊กยืนยัน
  * notices = รายการของกระดิ่งแจ้งเตือนที่หัวหน้า (ถามทุก 30 วินาทีจากทุกเมนู — kola-notices.js)
+ *   body.known   = รอบที่เบราว์เซอร์นั้นจำรายการไว้แล้ว (ส่งแค่สถานะ) · body.notices = false: แถบในหน้าแพลนงาน ไม่ต้องการกระดิ่ง
  */
-export async function kolaRoundsPending(): Promise<ApiResult> {
+export async function kolaRoundsPending(body: ApiBody = {}): Promise<ApiResult> {
   const rounds = await pendingRounds();
   const out = [];
   for (const r of rounds) {
@@ -103,7 +115,10 @@ export async function kolaRoundsPending(): Promise<ApiResult> {
     }
     out.push({ id: r.id, sentAt: r.sentAt, sentBy: r.sentBy, receivedAt: r.receivedAt, ops });
   }
-  return { ok: true, rounds: out, notices: await recentNotices() };
+  if (body.notices === false) return { ok: true, rounds: out };
+  const known = Array.isArray(body.known)
+    ? new Set(body.known.slice(0, 100).map((v: unknown) => text(v, 60)).filter(Boolean)) : null;
+  return { ok: true, rounds: out, notices: await recentNotices(known) };
 }
 
 const THAI_ERROR: Record<string, string> = {

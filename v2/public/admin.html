@@ -1653,7 +1653,7 @@ function enterApp(){
     : (isAccount ? 'invoice' : (isManager ? 'checkin' : 'dash')));
   if(isAccount) return;    // loadAll() ยิง action ที่ฝ่ายบัญชีไม่มีสิทธิ์ จะได้ forbidden เต็มหน้าจอ
   loadAll();
-  kolaNoticesStart();      // กระดิ่ง + pop-up + เสียง "ERP KOLA ขอยกเลิกแพลน" ที่หัวหน้า (kola-rounds.js · kola-notices.js)
+  kolaNoticesStart();      // กระดิ่ง + pop-up + เสียง ทุกการเปลี่ยนแพลนจาก ERP KOLA ที่หัวหน้า (kola-rounds.js · kola-notices.js)
 }
 
 // ---------- NAV ----------

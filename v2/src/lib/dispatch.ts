@@ -477,7 +477,7 @@ const handlers: Record<string, Handler> = {
   // หน้าแพลนงาน: ดูรอบที่ค้าง + กด "รับทราบและปรับแพลน" (ผู้จัดการ / admin)
   kolaRoundsPending: async (body) => {
     const session = await guard(body, PLAN_ROLES);
-    return session.error || kolaRoundsPending();
+    return session.error || kolaRoundsPending(body);
   },
   // ปุ่ม "แพลนลากตู้ KOLA" บนขวาของหน้าแพลนงาน — ลิงก์จาก env ส่งให้เฉพาะผู้ที่ล็อกอินแล้ว (kola-board-link.ts)
   kolaBoardLink: async (body) => {
