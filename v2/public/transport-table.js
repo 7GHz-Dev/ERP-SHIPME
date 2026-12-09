@@ -383,6 +383,8 @@
       }
       if(st.canEdit && rows.some(function(r){ return r.system; }))
         head+='<br>✏️ <b>ADMIN</b>: คลิกช่องเพื่อแก้ — Enter หรือคลิกที่อื่น = บันทึก • Esc ยกเลิก • เลขตู้/หมายเหตุ ขึ้นบรรทัดใหม่ได้ (Ctrl+Enter บันทึก) (ค่านายตรวจ / ER / น็อคตู้ / ยางเกิน / สำแดงเท็จ / เลขที่ใบแจ้งหนี้ ดึงอัตโนมัติ แก้ไม่ได้)';
+      if(rows.some(function(r){ return Number(r.otDuty)>0; }))
+        head+='<br><span style="background:#fca5a5;color:#7f1d1d;font-weight:700;padding:0 6px;border-radius:4px">ค่าล่วงเวลาพื้นแดง</span> = มีเวรขอล่วงเวลา (ไม่รวมปิดบัญชี · เมนูแพลนงาน) — ชี้ที่ช่องดูยอดแยกกับใบปิดบัญชี';
       info(head+'<span class="tt-msg"></span>');
       var back=$('.tt-back'); if(back) back.addEventListener('click',function(e){ e.preventDefault(); $('.tt-q').value=''; load({ source:st.source, sheet:st.sheet }); });
       if(!rows.length){
@@ -396,7 +398,7 @@
       rows.forEach(function(r,i){
         var at=st.rows.indexOf(r), ed=st.canEdit && r.system;
         var kc=(r.kola && r.kola.cols) || [];
-        html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){
+        html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){ return otDutyMark(c, r, (function(){
           if(c.t==='docs') return docsCell(r, at);
           var h=cell(c,r);
           // ยอดจาก ERP KOLA — กดดูแยกรายการ (ไม่ใช่ช่องแก้)
@@ -413,13 +415,28 @@
           if(!ed || !EDIT[c.k]) return h;
           var attr=' data-i="'+at+'" data-k="'+c.k+'" title="คลิกเพื่อแก้"';
           return /^<td class="/.test(h) ? h.replace('<td class="', '<td'+attr+' class="ed ') : h.replace('<td', '<td'+attr+' class="ed"');
-        }).join('')+'</tr>';
+        })()); }).join('')+'</tr>';
       });
       html+='</tbody><tfoot><tr><td></td>'+cols.map(function(c,i){
         if(c.k in totals) return '<td class="n">'+(c.t==='qty'?Math.round(totals[c.k]).toLocaleString('en-US'):money(totals[c.k]))+'</td>';
         return i===0?'<td>รวม '+rows.length+' BL</td>':'<td></td>';
       }).join('')+'</tr></tfoot></table>';
       $('.tt-wrap').innerHTML=html;
+    }
+
+    /**
+     * ค่าล่วงเวลาที่มาจากเวรขอล่วงเวลา (ไม่รวมปิดบัญชี) — พื้นแดงให้เด่น แยกจากค่าล่วงเวลาในใบปิดบัญชีชิปปิ้ง (ผู้ใช้กำหนด 9 ธ.ค. 69)
+     * r.otDuty = ยอดเวรขอล่วงเวลาของแถว (systemRows) · ยอดในช่อง = ใบปิดบัญชี + เวรขอล่วงเวลา
+     */
+    function otDutyMark(c, r, h){
+      var duty=Number(r.otDuty)||0;
+      if(c.k!=='overtime' || !(duty>0)) return h;
+      var rest=Math.max(0, (Number(r.overtime)||0)-duty);
+      var tip='เวรขอล่วงเวลา '+money(duty)+' บาท'+(rest>0?' + ใบปิดบัญชี '+money(rest)+' บาท':'');
+      var style='background:#fca5a5;color:#7f1d1d;font-weight:700;-webkit-print-color-adjust:exact;print-color-adjust:exact';
+      if(/^<td[^>]*\stitle="/.test(h)) h=h.replace(/(^<td[^>]*\stitle=")([^"]*)"/, function(m, a, t){ return a+esc(tip)+' · '+t+'"'; });
+      else h=h.replace(/^<td/, '<td title="'+esc(tip)+'"');
+      return h.replace(/^<td/, '<td style="'+style+'"');
     }
 
     function msg(text, ok){
