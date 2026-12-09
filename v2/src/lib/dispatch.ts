@@ -88,6 +88,8 @@ export type { ApiBody, ApiResult };
 
 /** แพลนงาน / ชิปปิ้งประจำท่า / รูปแผนที่นัดหมาย */
 const PLAN_ROLES = ['admin', 'manager'];
+/** ฝ่ายบัญชี: แก้ได้เฉพาะ คชจ. อื่นๆ ของตารางขนส่ง (updateTransportRecord field otherCosts) */
+const OTHER_COST_EDIT_ROLES = ['manager-account', 'employee-account'];
 /** ประสานงานคนขับ — ชิปปิ้งเห็นเฉพาะชุดของตัวเอง ผู้จัดการ/admin ดูของทุกคน */
 const COORD_STAFF = ['employee-shipping', 'admin', 'manager'];
 // พาร์ทเนอร์หาคนขับ (หน้า /partner) — ผู้ดูแล/ผู้จัดการเข้าได้ด้วย
@@ -534,6 +536,8 @@ const handlers: Record<string, Handler> = {
     // ค่าใช้จ่าย (DEM … คชจ. อื่นๆ) ฝ่ายบัญชี + ADMIN เห็นเท่านั้น — ตัดที่ transportTable ตาม role
     const res = await transportTable(body, session.user.role);
     if (res.ok && session.user.role === 'admin') Object.assign(res, { canEdit: true, shippers: await editableShippers() });
+    // ฝ่ายบัญชีใส่ คชจ. อื่นๆ (หัวข้อ + รายการย่อย) ได้ — ช่องอื่นยังเป็นของ ADMIN (ผู้ใช้กำหนด 9 ธ.ค. 69)
+    if (res.ok && OTHER_COST_EDIT_ROLES.includes(session.user.role)) Object.assign(res, { canEditOther: true });
     return res;
   },
   // ติ๊ก "มีใบขน" เอง — แพลนงาน (ADMIN/ผู้จัดการ) + ตารางขนส่งของแผนกที่ไม่ใช่บัญชี (doc-status.ts) — ชิปปิ้งไม่เห็นตารางขนส่งแล้ว
@@ -542,7 +546,8 @@ const handlers: Record<string, Handler> = {
     return session.error || setDeclFlag(body, session.user);
   },
   updateTransportRecord: async (body) => {
-    const session = await guard(body, ['admin']);
+    const session = await guard(body, ['admin', ...OTHER_COST_EDIT_ROLES]);
+    if (!session.error && session.user.role !== 'admin' && body.field !== 'otherCosts') return { ok: false, error: 'forbidden' };
     return session.error || updateTransportRecord(body, session.user);
   },
   // Transport Request (ส่วน 1 ของตารางขนส่งของระบบ) — นำเข้าที่เมนูแพลนงาน

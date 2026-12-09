@@ -253,7 +253,7 @@
           return;
         }
         st.tabs=res.tabs||[]; st.rows=res.rows||[];
-        st.canEdit=!!res.canEdit; st.shippers=res.shippers||[]; st.costsHidden=!!res.costsHidden;
+        st.canEdit=!!res.canEdit; st.canEditOther=!!res.canEditOther; st.shippers=res.shippers||[]; st.costsHidden=!!res.costsHidden;
         if(res.q){ st.searching=true; st.q=res.q; st.truncated=!!res.truncated; }
         else { st.searching=false; st.q=''; st.source=res.source; st.sheet=res.sheet; st.system=!!res.system; }
         st.ship=''; st.day='';
@@ -420,9 +420,11 @@
         html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){ return otDutyMark(c, r, (function(){
           if(c.t==='docs') return docsCell(r, at);
           // คชจ. อื่นๆ ที่ ADMIN เพิ่มเป็นหัวข้อ + รายการย่อย — แสดงทุกหัวข้อในช่อง (ผู้ใช้กำหนด 9 ธ.ค. 69)
-          if(c.k==='otherFee' && r.system && (r.otherCosts||[]).length) return otherCell(r, at, ed);
+          // ADMIN + ฝ่ายบัญชี (canEditOther) ใส่ คชจ. อื่นๆ ได้
+          var oed=(st.canEdit || st.canEditOther) && r.system;
+          if(c.k==='otherFee' && r.system && (r.otherCosts||[]).length) return otherCell(r, at, oed);
           var h=cell(c,r);
-          if(c.k==='otherFee' && r.system && ed) h=h.replace('</td>', '<div><button type="button" class="tt-ob" data-i="'+at+'" title="เพิ่มหัวข้อค่าใช้จ่ายอื่น ๆ พร้อมรายการย่อย">＋ ค่าใช้จ่ายอื่น</button></div></td>');
+          if(c.k==='otherFee' && oed) h=h.replace('</td>', '<div><button type="button" class="tt-ob" data-i="'+at+'" title="เพิ่มหัวข้อค่าใช้จ่ายอื่น ๆ พร้อมรายการย่อย">＋ ค่าใช้จ่ายอื่น</button></div></td>');
           // ยอดจาก ERP KOLA — กดดูแยกรายการ (ไม่ใช่ช่องแก้)
           if(kc.indexOf(c.k)>=0){
             // แลก DO จาก KOLA ที่มีแค่ค่า DO (ไม่มีค่าแลก DO ล่าช้า) ไม่ต้องเน้นสีแดง (ผู้ใช้กำหนด 3 ธ.ค. 69)
@@ -633,7 +635,7 @@
     root.querySelector('.tt-wrap').addEventListener('scroll', closePop);
     root.addEventListener('click',function(e){
       var ob=e.target.closest&&e.target.closest('.tt-ob');
-      if(ob){ var orow=st.rows[+ob.getAttribute('data-i')]; if(orow && st.canEdit) openOtherCosts(orow); return; }
+      if(ob){ var orow=st.rows[+ob.getAttribute('data-i')]; if(orow && (st.canEdit || st.canEditOther)) openOtherCosts(orow); return; }
       var kb=e.target.closest&&e.target.closest('.tt-kb');
       if(kb){ openPop(kb); return; }
       var kv=e.target.closest&&e.target.closest('td.kv');
