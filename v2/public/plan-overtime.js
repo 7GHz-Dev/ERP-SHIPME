@@ -112,6 +112,8 @@ function otLoad(){
     if(!res.ok){ $('ot-body').innerHTML='<div class="err">'+esc(otErr(res.error))+'</div>'; return; }
     ot.data=res; ot.date=res.date;
     if(ot.editId && !otList(ot.editId)){ ot.editId=''; ot.picked={}; }
+    // ชิปปิ้งที่ตั้งไว้กับวันที่ไปขอ (ตั้งค่าระบบ → เวรขอล่วงเวลา) — เลือกให้เลย (รายการใหม่ที่ยังไม่ได้เลือกเอง)
+    if(!ot.editId && !ot.user && res.dutyUser) ot.user=res.dutyUser;
     otRender();
   }).catch(function(){ $('ot-body').innerHTML='<div class="err">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</div>'; });
 }
@@ -152,6 +154,13 @@ function otRender(){
   }
   // ฟอร์มสร้าง / แก้ไข
   var editing=ot.editId?otList(ot.editId):null;
+  // วันที่ไปขอที่ตั้งไว้แล้ว — กดเปลี่ยนวันได้เลย
+  if((d.rules||[]).length){
+    html+='<div class="ot-dates"><span style="font-weight:600">วันที่ตั้งไว้</span>'+d.rules.map(function(r){
+      return '<button type="button" class="btn btn-'+(r.request===d.date?'primary':'ghost')+' btn-sm" data-a="goreq" data-d="'+esc(r.request)+'">'+
+        esc(otDayName(r.request))+(r.username?' · '+esc(otShipperName(r.username)):'')+' → '+esc(r.dates.map(function(x){ return otDmy(x).slice(0,5); }).join(', '))+'</button>';
+    }).join('')+'</div>';
+  }
   html+='<div class="ot-form"><h4>'+(editing?'✏️ แก้ไขรายการของ '+esc(editing.shipperName||editing.username):'➕ สร้างรายการขอล่วงเวลา')+
     ' <span class="muted" style="font-weight:400">วันที่ไปขอ '+esc(otDayName(d.date))+'</span></h4>'+
     // วันตรวจปล่อยของวันที่ไปขอ — ค่าเริ่มต้นวันถัดไป · เพิ่ม / เอาออกได้ที่นี่ (จำไว้กับวันที่ไปขอ — เหมือนตั้งที่ ตั้งค่าระบบ → เวรขอล่วงเวลา)
@@ -161,7 +170,8 @@ function otRender(){
       }).join('')+
       '<input type="date" id="ot-add-day" value="'+esc(otdNext(d.dates[d.dates.length-1]||d.date))+'" min="'+esc(otdNext(d.date))+'" aria-label="วันตรวจปล่อยที่จะเพิ่ม">'+
       '<button type="button" class="btn btn-ghost btn-sm" data-a="aday">＋ เพิ่มวันตรวจปล่อย</button>'+
-      '<span class="muted">'+(d.customDates?'':'(ค่าเริ่มต้น = วันถัดไป)')+'</span></div>';
+      '<span class="muted">'+(d.customDates?'':'(ค่าเริ่มต้น = วันถัดไป)')+'</span></div>'+
+    (d.dutyUser?'<div class="ot-dates"><span style="font-weight:600">ชิปปิ้งที่ไปขอ (ตั้งไว้)</span><span class="otd-chip" style="padding-right:12px">'+esc(otShipperName(d.dutyUser))+'</span></div>':'');
   var keys={};
   d.sets.forEach(function(s){ keys[otSetKey(s.date, s.key)]=1; });
   // ของเดิมในรายการที่แก้แต่ไม่อยู่ในแพลนแล้ว — ยังแสดงให้เอาออกได้
@@ -266,6 +276,7 @@ function otOnClick(e){
     if(ot.data.dates.indexOf(v)>=0){ toast('มีวันนี้อยู่แล้ว'); return; }
     return otSaveDays(ot.data.dates.concat([v]));
   }
+  if(a==='goreq'){ $('ot-date').value=b.getAttribute('data-d'); otLoad(); return; }
   if(a==='dday') return otSaveDays(ot.data.dates.filter(function(x){ return x!==b.getAttribute('data-d'); }));
   if(a==='cancel'){ ot.editId=''; ot.picked={}; ot.user=''; otRender(); return; }
   if(!l) return;
@@ -298,9 +309,9 @@ function otSaveDays(days){
   if(ot.busy) return;
   var req=ot.data.date;
   days=days.slice().sort();
-  if(days.length===1 && days[0]===otdNext(req)) days=[];
+  if(days.length===1 && days[0]===otdNext(req) && !ot.data.dutyUser) days=[];
   ot.busy=true;
-  api({ action:'overtimeDatesSave', token:state.token, request:req, dates:days }).then(function(res){
+  api({ action:'overtimeDatesSave', token:state.token, request:req, dates:days, username:ot.data.dutyUser||'' }).then(function(res){
     ot.busy=false;
     if(!guard(res)) return;
     if(!res.ok){ toast(otErr(res.error), 4000); return; }
@@ -415,7 +426,7 @@ function otShowImage(l){
 }
 
 // ---------------- ตั้งค่าระบบ → เวรขอล่วงเวลา: วันที่ไปขอ → วันตรวจปล่อย ----------------
-var otd = { ready:false, rules:[], dates:[], busy:false };
+var otd = { ready:false, rules:[], dates:[], shippers:[], busy:false };
 
 function initOtDates(){
   otCss();
@@ -424,13 +435,14 @@ function initOtDates(){
     $('sub-otdates').innerHTML =
       '<h3 class="sec">เวรขอล่วงเวลา — วันที่ไปขอ → วันตรวจปล่อย</h3>'+
       '<p class="muted" style="margin:0 0 14px">ปกติไปขอล่วงเวลาก่อนวันตรวจปล่อย 1 วัน <b>(ไม่ต้องตั้ง)</b> · ไปขอครั้งเดียวสำหรับหลายวัน '+
-      'เช่น <b>ขอวันศุกร์ที่ 4 สำหรับตรวจปล่อยเสาร์ที่ 5 และจันทร์ที่ 7</b> → ตั้งที่นี่ แล้วเมนู แพลนงาน → ⏰ เวรขอล่วงเวลา จะดึงงานของทุกวันตรวจปล่อยที่ตั้งไว้</p>'+
+      'เช่น <b>ขอวันศุกร์ที่ 4 สำหรับตรวจปล่อยเสาร์ที่ 5 และจันทร์ที่ 7</b> + เลือกชิปปิ้งที่ไปขอ → ตั้งที่นี่ แล้วเมนู แพลนงาน → ⏰ เวรขอล่วงเวลา จะดึงงานของทุกวันตรวจปล่อย และเลือกชิปปิ้งที่ตั้งไว้ให้เลย</p>'+
       '<div class="otd-form">'+
         '<div class="otd-row"><label style="font-weight:600">วันที่ไปขอ <input type="date" id="otd-req"></label><span id="otd-req-day" class="muted"></span></div>'+
+        '<div class="otd-row"><label style="font-weight:600">ชิปปิ้งที่ไปขอ <select id="otd-user" style="min-height:40px;min-width:180px"><option value="">— ไม่ระบุ —</option></select></label></div>'+
         '<div class="otd-row"><span style="font-weight:600">วันตรวจปล่อย</span><span id="otd-chips" style="display:flex;gap:6px;flex-wrap:wrap"></span></div>'+
         '<div class="otd-row"><input type="date" id="otd-add-date" aria-label="วันตรวจปล่อยที่จะเพิ่ม"><button id="otd-add" class="btn btn-ghost btn-sm">＋ เพิ่มวันตรวจปล่อย</button></div>'+
         '<div class="otd-row"><button id="otd-save" class="btn btn-primary">💾 บันทึก</button>'+
-          '<button id="otd-reset" class="btn btn-ghost btn-sm" title="ลบค่าที่ตั้งของวันนี้ — กลับเป็นวันถัดไป">↺ กลับเป็นวันถัดไป</button>'+
+          '<button id="otd-reset" class="btn btn-ghost btn-sm" title="ลบค่าที่ตั้งของวันนี้ (วันตรวจปล่อย + ชิปปิ้ง) — กลับเป็นวันถัดไป">↺ ลบค่าที่ตั้ง</button>'+
           '<span id="otd-msg" class="muted" aria-live="polite"></span></div>'+
       '</div>'+
       '<div id="otd-list"></div>';
@@ -447,20 +459,24 @@ function initOtDates(){
       var b=e.target.closest && e.target.closest('button[data-d]'); if(!b) return;
       otd.dates=otd.dates.filter(function(x){ return x!==b.getAttribute('data-d'); }); otdChips();
     });
-    $('otd-save').addEventListener('click', function(){ otdSave(otd.dates); });
-    $('otd-reset').addEventListener('click', function(){ otdSave([]); });
+    $('otd-save').addEventListener('click', function(){ otdSave(otd.dates, $('otd-user').value); });
+    $('otd-reset').addEventListener('click', function(){ otdSave([], ''); });
     $('otd-list').addEventListener('click', function(e){
       var b=e.target.closest && e.target.closest('button[data-a]'); if(!b) return;
       var r=b.getAttribute('data-r');
       if(b.getAttribute('data-a')==='edit'){ $('otd-req').value=r; otdPick(); $('otd-req').scrollIntoView({ behavior:'smooth', block:'center' }); }
-      if(b.getAttribute('data-a')==='del' && confirm('ลบค่าที่ตั้งของวันที่ไปขอ '+otDayName(r)+'? (กลับเป็นตรวจปล่อยวันถัดไป)')){ $('otd-req').value=r; otdSave([]); }
+      if(b.getAttribute('data-a')==='del' && confirm('ลบค่าที่ตั้งของวันที่ไปขอ '+otDayName(r)+'? (กลับเป็นตรวจปล่อยวันถัดไป)')){ $('otd-req').value=r; otdSave([], ''); }
     });
     $('otd-req').value=otYmd(new Date());
   }
   api({ action:'overtimeDatesLoad', token:state.token }).then(function(res){
     if(!guard(res)) return;
     if(!res.ok){ $('otd-list').innerHTML='<div class="err">'+esc(otErr(res.error))+'</div>'; return; }
-    otd.rules=res.rules||[]; otdList(); otdPick();
+    otd.rules=res.rules||[]; otd.shippers=res.shippers||[];
+    var sel=$('otd-user'), keep=sel.value;
+    sel.innerHTML='<option value="">— ไม่ระบุ —</option>'+otd.shippers.map(function(x){ return '<option value="'+esc(x.username)+'">'+esc(x.name||x.username)+'</option>'; }).join('');
+    sel.value=keep;
+    otdList(); otdPick();
   }).catch(function(){ $('otd-list').innerHTML='<div class="err">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้</div>'; });
 }
 function otdNext(ymd){ var p=ymd.split('-'); var d=new Date(+p[0], +p[1]-1, +p[2]+1); return otYmd(d); }
@@ -470,6 +486,7 @@ function otdPick(){
   $('otd-req-day').textContent=r ? otDayName(r) : '';
   var rule=otd.rules.filter(function(x){ return x.request===r; })[0];
   otd.dates=rule ? rule.dates.slice() : (r ? [otdNext(r)] : []);
+  $('otd-user').value=(rule && rule.username) || '';
   $('otd-add-date').value=r ? otdNext(otd.dates.length ? otd.dates[otd.dates.length-1] : r) : '';
   $('otd-msg').textContent=rule ? 'ตั้งไว้แล้ว — แก้แล้วกดบันทึก' : (r ? 'ยังไม่ได้ตั้ง (ใช้วันถัดไป)' : '');
   otdChips();
@@ -479,26 +496,27 @@ function otdChips(){
     return '<span class="otd-chip">'+esc(otDayName(x))+'<button type="button" data-d="'+esc(x)+'" aria-label="เอาวัน '+esc(otDmy(x))+' ออก">×</button></span>';
   }).join('') : '<span class="muted">— ยังไม่มีวัน —</span>';
 }
+function otdName(u){ var x=(otd.shippers||[]).filter(function(s){ return s.username.toLowerCase()===String(u||'').toLowerCase(); })[0]; return x ? (x.name||x.username) : (u||''); }
 function otdList(){
   if(!otd.rules.length){ $('otd-list').innerHTML='<div class="muted">ยังไม่มีวันที่ตั้งไว้ — ทุกวันใช้ค่าเริ่มต้น (ตรวจปล่อยวันถัดไป)</div>'; return; }
-  $('otd-list').innerHTML='<div class="tbl-wrap" style="max-width:720px"><table class="grid"><thead><tr><th>วันที่ไปขอ</th><th>วันตรวจปล่อย</th><th style="width:150px"></th></tr></thead><tbody>'+
+  $('otd-list').innerHTML='<div class="tbl-wrap" style="max-width:720px"><table class="grid"><thead><tr><th>วันที่ไปขอ</th><th>ชิปปิ้งที่ไปขอ</th><th>วันตรวจปล่อย</th><th style="width:150px"></th></tr></thead><tbody>'+
     otd.rules.map(function(x){
-      return '<tr><td>'+esc(otDayName(x.request))+'</td><td>'+x.dates.map(function(d){ return esc(otDayName(d)); }).join('<br>')+'</td>'+
+      return '<tr><td>'+esc(otDayName(x.request))+'</td><td>'+(x.username?esc(otdName(x.username)):'<span class="muted">—</span>')+'</td><td>'+x.dates.map(function(d){ return esc(otDayName(d)); }).join('<br>')+'</td>'+
         '<td><button class="btn btn-ghost btn-sm" data-a="edit" data-r="'+esc(x.request)+'">✏️ แก้</button> '+
         '<button class="btn btn-ghost btn-sm" data-a="del" data-r="'+esc(x.request)+'" style="color:#b91c1c">🗑 ลบ</button></td></tr>';
     }).join('')+'</tbody></table></div>';
 }
-function otdSave(dates){
+function otdSave(dates, username){
   var r=$('otd-req').value;
   if(!r){ toast('เลือกวันที่ไปขอก่อน'); return; }
   if(otd.busy) return;
   otd.busy=true; $('otd-save').disabled=true;
-  api({ action:'overtimeDatesSave', token:state.token, request:r, dates:dates }).then(function(res){
+  api({ action:'overtimeDatesSave', token:state.token, request:r, dates:dates, username:username||'' }).then(function(res){
     otd.busy=false; $('otd-save').disabled=false;
     if(!guard(res)) return;
     if(!res.ok){ toast(otErr(res.error), 4000); return; }
     otd.rules=res.rules||[]; otdList(); otdPick();
-    toast(dates.length ? 'บันทึกแล้ว' : 'กลับเป็นวันถัดไปแล้ว');
+    toast(dates.length || username ? 'บันทึกแล้ว' : 'ลบค่าที่ตั้งแล้ว (กลับเป็นวันถัดไป)');
     if(ot.ready && ot.date===r) ot.date='';   // หน้าเวรขอล่วงเวลาโหลดวันนั้นใหม่ครั้งหน้า
   }).catch(function(){ otd.busy=false; $('otd-save').disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }

@@ -29,8 +29,8 @@ test('cleanRule keeps inspection days after the request day, sorted and unique',
 
 test('datesFor falls back to the next day when the request day is not set', () => {
   const rules = [{ request: '2026-12-04', dates: ['2026-12-05', '2026-12-07'] }];
-  assert.deepEqual(datesFor(rules, '2026-12-04'), { dates: ['2026-12-05', '2026-12-07'], custom: true });
-  assert.deepEqual(datesFor(rules, '2026-12-31'), { dates: ['2027-01-01'], custom: false });
+  assert.deepEqual(datesFor(rules, '2026-12-04'), { dates: ['2026-12-05', '2026-12-07'], custom: true, username: '' });
+  assert.deepEqual(datesFor(rules, '2026-12-31'), { dates: ['2027-01-01'], custom: false, username: '' });
 });
 
 test('otSort orders by inspection day first, then group', () => {
@@ -42,4 +42,11 @@ test('otSort orders by inspection day first, then group', () => {
 test('itemDate uses the item day, older items fall back to the list day', () => {
   assert.equal(itemDate({ date: '2026-12-13' }, '2026-12-09'), '2026-12-13');
   assert.equal(itemDate({}, '2026-12-10'), '2026-12-10');
+});
+
+test('a rule can carry the shipper who goes to ask; shipper alone means the next day', () => {
+  assert.deepEqual(cleanRule({ request: '2026-12-04', dates: ['2026-12-05', '2026-12-07'], username: ' best ' }),
+    { request: '2026-12-04', dates: ['2026-12-05', '2026-12-07'], username: 'best' });
+  assert.deepEqual(cleanRule({ request: '2026-12-04', dates: [], username: 'best' }), { request: '2026-12-04', dates: ['2026-12-05'], username: 'best' });
+  assert.equal(datesFor([{ request: '2026-12-04', dates: ['2026-12-05'], username: 'best' }], '2026-12-04').username, 'best');
 });

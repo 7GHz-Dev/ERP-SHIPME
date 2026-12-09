@@ -32,7 +32,8 @@ const DATES_KEY = 'overtimeDutyDates';
  * owner / ownerName = ชิปปิ้งของ BL ในแพลนตอนบันทึก (แสดงในวงเล็บท้าย BL ในรูป — หน้าเว็บใช้ของแพลนปัจจุบันก่อน)
  */
 export type OtItem = { bl: string; date?: string; source: string; group: string; slips: number; amount: number; owner?: string; ownerName?: string };
-export type OtDateRule = { request: string; dates: string[] };
+/** username = ชิปปิ้งที่ไปขอวันนั้น (ตั้งไว้ = หน้าเวรขอล่วงเวลาเลือกให้) */
+export type OtDateRule = { request: string; dates: string[]; username?: string };
 
 /** ตารางต้นทางของแพลน → ชื่อกลุ่มในรูป */
 export function otGroup(source: string) {
@@ -65,14 +66,18 @@ export const itemDate = (item: { date?: string }, listDate: string) => cleanDate
 
 // ---------------- ตั้งค่า: วันที่ขอ → วันตรวจปล่อย ----------------
 
-/** ตัวตรวจค่าตั้ง — วันซ้ำ / ผิดรูปแบบทิ้ง · วันตรวจปล่อยต้องหลังวันที่ขอ (ไม่เกิน 14 วัน) · ไม่เหลือวัน = ไม่มีกติกา */
+/** ตัวตรวจค่าตั้ง — วันซ้ำ / ผิดรูปแบบทิ้ง · วันตรวจปล่อยต้องหลังวันที่ขอ (ไม่เกิน 14 วัน)
+ *  ไม่มีวันแต่เลือกชิปปิ้ง = วันถัดไป · ไม่มีทั้งสองอย่าง = ไม่มีกติกา */
 export function cleanRule(input: unknown): OtDateRule | null {
   const request = cleanDate((input as any)?.request);
   if (!request) return null;
   const raw: unknown[] = Array.isArray((input as any)?.dates) ? (input as any).dates : [];
   const dates = [...new Set(raw.map(cleanDate))]
     .filter((d) => !!d && d > request && d <= shiftDay(request, 14)).sort().slice(0, MAX_DATES);
-  return dates.length ? { request, dates } : null;
+  const username = String((input as any)?.username ?? '').trim().slice(0, 60);
+  if (!dates.length && username) dates.push(shiftDay(request, 1));
+  if (!dates.length) return null;
+  return username ? { request, dates, username } : { request, dates };
 }
 
 async function readRules(): Promise<OtDateRule[]> {
@@ -83,20 +88,25 @@ async function readRules(): Promise<OtDateRule[]> {
 /** วันตรวจปล่อยของวันที่ขอ — ตั้งไว้ใช้ที่ตั้ง · ไม่ได้ตั้ง = วันถัดไป */
 export function datesFor(rules: OtDateRule[], request: string) {
   const rule = rules.find((r) => r.request === request);
-  return { dates: rule ? rule.dates : [shiftDay(request, 1)], custom: !!rule };
+  return { dates: rule ? rule.dates : [shiftDay(request, 1)], custom: !!rule, username: rule?.username || '' };
 }
 
 /** หน้าตั้งค่า: กติกาตั้งแต่ 30 วันก่อนวันนี้ */
 export async function overtimeDatesLoad(): Promise<ApiResult> {
   const from = shiftDay(ymd(), -30);
-  return { ok: true, rules: (await readRules()).filter((r) => r.request >= from).sort((a, b) => a.request.localeCompare(b.request)) };
+  const [rules, shippers] = await Promise.all([readRules(), activeShippers()]);
+  return { ok: true, rules: rules.filter((r) => r.request >= from).sort((a, b) => a.request.localeCompare(b.request)), shippers };
 }
 
 /** บันทึก / ลบกติกาของวันที่ขอ 1 วัน — dates ว่าง = ลบ (กลับเป็นวันถัดไป) · เก็บย้อนหลังไม่เกิน 180 วัน */
 export async function overtimeDatesSave(body: ApiBody): Promise<ApiResult> {
   const request = cleanDate(body.request);
   if (!request) return { ok: false, error: 'bad_date' };
-  const rule = cleanRule({ request, dates: body.dates });
+  const username = String(body.username ?? '').trim();
+  if (username && !(await activeShippers()).some((x) => x.username.toLowerCase() === username.toLowerCase())) {
+    return { ok: false, error: 'unknown_shipper' };
+  }
+  const rule = cleanRule({ request, dates: body.dates, username });
   if (!rule && Array.isArray(body.dates) && body.dates.length) return { ok: false, error: 'ot_bad_dates' };
   const keepFrom = shiftDay(ymd(), -180);
   const rules = (await readRules()).filter((r) => r.request !== request && r.request >= keepFrom);
@@ -161,12 +171,15 @@ async function takenFor(dates: string[], exceptId: string) {
 export async function overtimeLoad(body: ApiBody): Promise<ApiResult> {
   const date = cleanDate(body.date);
   if (!date) return { ok: false, error: 'bad_date' };
-  const { dates, custom } = datesFor(await readRules(), date);
+  const rules = await readRules();
+  const { dates, custom, username: dutyUser } = datesFor(rules, date);
+  // วันที่ไปขอที่ตั้งไว้ (ตั้งแต่ 7 วันก่อน) — ปุ่มลัดบนหน้าเวรขอล่วงเวลา
+  const upcoming = rules.filter((r) => r.request >= shiftDay(ymd(), -7)).sort((a, b) => a.request.localeCompare(b.request)).slice(0, 20);
   const [setsByDate, lists, shippers, taken] = await Promise.all([
     Promise.all(dates.map(planSets)), listsOf(date), activeShippers(), takenFor(dates, '')
   ]);
   return {
-    ok: true, date, dates, customDates: custom, sets: setsByDate.flat(), lists, shippers, taken,
+    ok: true, date, dates, customDates: custom, dutyUser, rules: upcoming, sets: setsByDate.flat(), lists, shippers, taken,
     slipsPerSet: OT_SLIPS_PER_SET, slipPrice: OT_SLIP_PRICE
   };
 }
