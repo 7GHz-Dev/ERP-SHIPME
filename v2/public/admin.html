@@ -3880,10 +3880,15 @@ $('invl-excel').addEventListener('click', invAdvExcel);
 
 // ---------- สร้างใบแจ้งหนี้เอง (ไม่อิงใบปิดบัญชี) ----------
 // พิมพ์ชื่อรายการเองได้ทุกบรรทัด (มีชื่อมาตรฐานให้เลือกจาก datalist) — เลขที่ออกให้ตอนบันทึก (V/NV ใช้เลขชุดเดียวกับใบอื่น)
+// หัวข้อเพิ่มสำหรับใบที่สร้างเอง (ผู้ใช้กำหนด 9 ธ.ค. 69) — ต่อท้ายชื่อมาตรฐานของทั้ง V และ NV
+var INV_MANUAL_EXTRA = ['ADV - ค่า Detention', 'ADV - ค่าซ่อมตู้'];
 function invNameOptions(kind){
   var cfg = invState.cfg || {};
-  var list = (kind === 'V' ? cfg.vatItems : cfg.noVatItems) || [];
-  $('inv-item-names').innerHTML = list.map(function(it){ return '<option value="'+esc(it.label)+'">'; }).join('');
+  var list = ((kind === 'V' ? cfg.vatItems : cfg.noVatItems) || []).map(function(it){ return it.label; });
+  INV_MANUAL_EXTRA.forEach(function(l){
+    if(!list.some(function(x){ return String(x).toUpperCase() === l.toUpperCase(); })) list.push(l);
+  });
+  $('inv-item-names').innerHTML = list.map(function(l){ return '<option value="'+esc(l)+'">'; }).join('');
 }
 function manualInvoiceTitle(){
   var saved = invState.editing && invState.editing.saved;

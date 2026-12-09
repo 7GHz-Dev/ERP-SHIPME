@@ -4,7 +4,7 @@ import { invoices, jobPlanItems, overtimeRequests, portAssignments, settlements,
 import { portKey } from './options';
 import type { ApiBody, ApiResult } from './types';
 import { id, nowIso, round2, safeJson } from './utils';
-import { blKeyOf, cleanImport, realDate, text } from './transport-clean';
+import { blKeyOf, cleanImport, cleanOtherCosts, otherCostsTotal, realDate, text, type OtherCostGroup } from './transport-clean';
 import { fetchKolaDoPay, type DoPay, type DoPayCol } from './kola-do-pay';
 
 export { blKeyOf };
@@ -214,14 +214,21 @@ async function settlementParts(recs: { blKey: string; transportDate: string }[])
 }
 
 /** ส่วน 5 — เลขที่ใบแจ้งหนี้ (ใบ V ก่อน ไม่มีใช้ NV) ของ BL */
+/** เลขที่ใบแจ้งหนี้ทุกใบที่ผูกกับ BL (ไม่นับใบที่ยกเลิก) — บรรทัดละใบ เรียง V → NV → อื่น ๆ แล้วตามเลข (ผู้ใช้กำหนด 9 ธ.ค. 69) */
 async function invoiceNumbers(keys: string[]) {
   const out = new Map<string, string>();
   if (!keys.length) return out;
   const rows = await db.select({ number: invoices.number, kind: invoices.kind, bl: invoices.bl }).from(invoices)
     .where(and(inArray(sql`upper(regexp_replace(${invoices.bl}, '\\s+', '', 'g'))`, keys), ne(invoices.status, 'cancelled')));
-  for (const kind of ['NV', 'V']) {
-    for (const r of rows) if (r.kind === kind) out.set(blKeyOf(r.bl), r.number);
+  const rank = (k: string) => (k === 'V' ? 0 : k === 'NV' ? 1 : 2);
+  rows.sort((a, b) => rank(a.kind) - rank(b.kind) || a.number.localeCompare(b.number));
+  const lists = new Map<string, string[]>();
+  for (const r of rows) {
+    const key = blKeyOf(r.bl), list = lists.get(key) || [];
+    if (!list.includes(r.number)) list.push(r.number);
+    lists.set(key, list);
   }
+  for (const [key, list] of lists) out.set(key, list.join('\n'));
   return out;
 }
 
@@ -268,13 +275,16 @@ export async function systemRows(where: any) {
     const kp = kolaPay ? kolaPay.get(String(r.bl).toUpperCase().replace(/[^A-Z0-9]/g, '')) || null : null;
     // คอลัมน์ที่ KOLA มียอด ใช้ยอดของ KOLA (แก้ในตารางไม่ได้) · คอลัมน์อื่นใช้ยอดที่บันทึกในระบบ
     const k: Partial<Record<DoPayCol, number>> = kp?.totals || {};
+    const otherCosts = safeJson<OtherCostGroup[]>(r.otherCostsJson, []);
     return {
       id: r.id, eta: r.eta, transportDate: r.transportDate, customer: r.customer, vessel: r.vessel, bl: r.bl,
       containerNo: containers.join('\n'), quantity: r.quantity || containers.length,
       doFee: k.doFee ?? r.doFee, dem: k.dem ?? r.dem, extraMovement: r.extraMovement, storage: r.storage, liftOn: r.liftOn, liftOff: r.liftOff,
       orderForm: r.orderForm, overtime: r.overtime, otDuty: duty.get(r.id) || 0, sealFee: r.sealFee, prb: r.prb, prbService: r.prbService,
       inspectorFee: p.inspectorFee || 0, er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0,
-      detention: k.detention ?? r.detention, repairFee: r.repairFee, otherFee: k.otherFee ?? 0, note: r.note, port: '', importPort: r.port, docSentDate: r.docSentDate,
+      detention: k.detention ?? r.detention, repairFee: r.repairFee,
+      // คชจ. อื่นๆ = ของ ERP KOLA + ค่าใช้จ่ายอื่น ๆ ที่ ADMIN เพิ่มเอง (otherCosts — แสดงเป็นหัวข้อ/รายการในช่อง)
+      otherFee: round2((k.otherFee ?? 0) + otherCostsTotal(otherCosts)), otherKola: k.otherFee ?? 0, otherCosts, note: r.note, port: '', importPort: r.port, docSentDate: r.docSentDate,
       shipping: who ? (who.code || who.name) : '', username: String(r.username || ''), invoiceNo: invs.get(r.blKey) || '', driver: '', settled: false,
       source: r.source, sheet: monthTabName(r.transportDate.slice(0, 7)), system: true,
       kola: kp ? { jobNo: kp.jobNo, claimedAt: kp.claimedAt, lines: kp.lines, cols: Object.keys(kp.totals) } : null,
@@ -335,6 +345,10 @@ export async function updateTransportRecord(body: ApiBody, actor: { username: st
     const n = Number(String(raw ?? '').trim() || 0);
     if (!Number.isInteger(n) || n < 0 || n > 999) return { ok: false, error: 'bad_number' };
     set.quantity = n;
+  } else if (field === 'otherCosts') {
+    const groups = cleanOtherCosts(raw);
+    if (!groups) return { ok: false, error: 'bad_number' };
+    set.otherCostsJson = JSON.stringify(groups);
   } else if (field === 'shipping') {
     const u = text(raw, 60);
     if (u) {

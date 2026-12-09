@@ -160,6 +160,8 @@ export function hideAccountCosts(row: Record<string, any>) {
   for (const k of ACCOUNT_COST_COLUMNS) out[k] = 0;
   out.doFee = 0;
   out.otDuty = 0;
+  out.otherCosts = [];
+  out.otherKola = 0;
   out.note = (String(row.note || '').match(/\*/g) || []).join('');
   out.kola = null;
   delete out.kolaDo;

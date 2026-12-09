@@ -401,6 +401,8 @@ export const transportRecords = pgTable('transport_records', {
   detention: doublePrecision('detention').notNull().default(0),
   repairFee: doublePrecision('repair_fee').notNull().default(0),
   orderForm: doublePrecision('order_form').notNull().default(0),   // ค่า ORDER FORM — เขียนจากใบแจ้งหนี้ ADV (NV)
+  // ค่าใช้จ่ายอื่น ๆ ที่ ADMIN เพิ่มเอง (ผู้ใช้กำหนด 9 ธ.ค. 69) [{ topic, items:[{ label, amount }] }] — รวมเข้าช่อง คชจ. อื่นๆ
+  otherCostsJson: text('other_costs_json').notNull().default('[]'),
   note: text('note').notNull().default(''),
   docSentDate: text('doc_sent_date').notNull().default(''),
   importedFrom: text('imported_from').notNull().default(''),  // import | kola

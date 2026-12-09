@@ -51,8 +51,37 @@ export function cleanImport(input: unknown) {
 export function hasCosts(r: {
   doFee: number; dem: number; extraMovement: number; storage: number; liftOn: number; liftOff: number; overtime: number;
   sealFee: number; prb: number; prbService: number; detention: number; repairFee: number; note: string; docSentDate: string;
-  orderForm?: number;
+  orderForm?: number; otherCostsJson?: string;
 }): boolean {
   const money = [r.doFee, r.dem, r.extraMovement, r.storage, r.liftOn, r.liftOff, r.overtime, r.sealFee, r.prb, r.prbService, r.detention, r.repairFee, r.orderForm ?? 0];
-  return money.some((v) => Number(v) !== 0) || Boolean(String(r.note ?? '').trim()) || Boolean(String(r.docSentDate ?? '').trim());
+  return money.some((v) => Number(v) !== 0) || Boolean(String(r.note ?? '').trim()) || Boolean(String(r.docSentDate ?? '').trim())
+    || /\S/.test(String(r.otherCostsJson ?? '').replace(/^\s*\[\s*\]\s*$/, ''));
 }
+
+/**
+ * ค่าใช้จ่ายอื่น ๆ ของแถวตารางขนส่ง (ADMIN เพิ่มเอง — ผู้ใช้กำหนด 9 ธ.ค. 69) — หัวข้อ + รายการย่อย
+ * เช่น SHOULD BE: ค่าธรรมเนียม 1,000 · ค่านายตรวจ 500 → ช่อง คชจ. อื่นๆ แสดงทุกหัวข้อ ยอดรวมเข้าช่องนี้
+ * ทิ้งรายการว่าง (ไม่มีชื่อและยอด 0) · หัวข้อที่ไม่มีชื่อและไม่มีรายการ · ยอดติดลบ / ไม่ใช่ตัวเลข = ใช้ไม่ได้ (คืน null)
+ */
+export type OtherCostGroup = { topic: string; items: { label: string; amount: number }[] };
+export function cleanOtherCosts(input: unknown): OtherCostGroup[] | null {
+  if (!Array.isArray(input)) return null;
+  const out: OtherCostGroup[] = [];
+  for (const g of input.slice(0, 20)) {
+    const topic = String((g as any)?.topic ?? '').trim().slice(0, 80);
+    const items: OtherCostGroup['items'] = [];
+    for (const it of (Array.isArray((g as any)?.items) ? (g as any).items : []).slice(0, 30)) {
+      const label = String(it?.label ?? '').trim().slice(0, 80);
+      const raw = String(it?.amount ?? '').replace(/,/g, '').trim();
+      const amount = raw === '' ? 0 : Number(raw);
+      if (!Number.isFinite(amount) || amount < 0 || amount > 1e9) return null;
+      if (!label && !amount) continue;
+      items.push({ label, amount: Math.round(amount * 100) / 100 });
+    }
+    if (!topic && !items.length) continue;
+    out.push({ topic, items });
+  }
+  return out;
+}
+export const otherCostsTotal = (groups: OtherCostGroup[]) =>
+  Math.round(groups.reduce((a, g) => a + g.items.reduce((b, it) => b + it.amount, 0), 0) * 100) / 100;

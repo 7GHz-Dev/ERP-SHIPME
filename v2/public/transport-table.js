@@ -51,8 +51,8 @@
     { k:'port', h:'ท่าส่งออก', g:B },
     { k:'importPort', h:'ท่านำเข้า', g:B },
     { k:'shipping', h:'ชิปปิ้ง', g:B },
-    { k:'invoiceNo', h:'เลขที่ใบแจ้งหนี้', g:B },
-    { k:'settled', h:'ปิดบัญชีแล้ว', t:'bool', g:B }
+    // เลขที่ใบแจ้งหนี้ทุกใบของ BL บรรทัดละใบ · คอลัมน์ "ปิดบัญชีแล้ว" เอาออก (ผู้ใช้กำหนด 9 ธ.ค. 69)
+    { k:'invoiceNo', h:'เลขที่ใบแจ้งหนี้', t:'stack', g:B }
   ];
   var SOURCE_COL = { k:'_where', h:'ไฟล์ / เดือน', g:B };
   // มุมมอง = ชุดคอลัมน์ที่แสดง (ลำดับตาม COLS) — ผู้ใช้กำหนด 2 ธ.ค. 69
@@ -61,7 +61,7 @@
     { id:'plan', label:'แพลนงาน', keys:['eta','transportDate','customer','vessel','bl','containerNo','quantity','doFee','dem','note','port','importPort','shipping'] },
     { id:'account', label:'บัญชี', keys:['transportDate','customer','vessel','bl','containerNo','quantity','doFee','dem','extraMovement','storage',
       'liftOn','liftOff','orderForm','overtime','sealFee','prb','prbService','inspectorFee','er','knock','tire','falseDecl','detention','repairFee',
-      'otherFee','note','port','importPort','shipping','invoiceNo','settled'] },
+      'otherFee','note','port','importPort','shipping','invoiceNo'] },
     { id:'dest', label:'แจ้งปลายทาง', keys:['transportDate','customer','vessel','bl','containerNo','quantity'] },
     { id:'custom', label:'กำหนดเอง', keys:null }
   ];
@@ -127,6 +127,23 @@
     + '.tt td.kv{cursor:pointer;text-decoration:underline dotted #047857;text-underline-offset:3px}'
     + '.tt td.kv:hover{background:#ecfdf5}'
     + '.tt-kb{font:inherit;font-size:11px;font-weight:600;margin-left:6px;padding:2px 8px;border:1px solid #047857;border-radius:999px;background:#ecfdf5;color:#065f46;cursor:pointer;white-space:nowrap;vertical-align:middle}'
+    + '.tt td.oc{text-align:left;white-space:nowrap;min-width:150px;line-height:1.35}'
+    + '.tt-oc-g+.tt-oc-g{margin-top:4px}'
+    + '.tt-oc-t{margin-top:3px;font-weight:700;border-top:1px dashed #cbd5e1;padding-top:2px}'
+    + '.tt-ob{font:inherit;font-size:11px;font-weight:600;margin-top:4px;padding:2px 8px;border:1px solid #1f3a5f;border-radius:999px;background:#eef2f7;color:#1f3a5f;cursor:pointer;white-space:nowrap}'
+    + '.tt-ob:hover{background:#dbe4ef}.tt-ob:focus-visible{outline:2px solid #1f3a5f;outline-offset:1px}'
+    + '.tt-ocm-back{position:fixed;inset:0;z-index:1000;background:rgba(15,23,42,.5);display:flex;align-items:center;justify-content:center;padding:16px}'
+    + '.tt-ocm{background:#fff;border-radius:14px;width:min(560px,100%);max-height:100%;overflow:auto;padding:16px;box-shadow:0 20px 50px rgba(0,0,0,.3)}'
+    + '.tt-ocm h4{margin:0 0 4px;font-size:16px}.tt-ocm .m{font-size:12.5px;color:#64748b;margin-bottom:12px}'
+    + '.tt-ocm .g{border:1px solid #e2e8f0;border-radius:10px;padding:10px;margin-bottom:10px;background:#f8fafc}'
+    + '.tt-ocm .gh,.tt-ocm .it{display:flex;gap:6px;align-items:center;margin-bottom:6px}'
+    + '.tt-ocm input{padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;font:inherit;min-height:40px;min-width:0}'
+    + '.tt-ocm .gh input{flex:1;font-weight:700}.tt-ocm .it input.l{flex:1}.tt-ocm .it input.a{width:120px;text-align:right}'
+    + '.tt-ocm .it{padding-left:14px}'
+    + '.tt-ocm button{font:inherit;border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:6px 12px;cursor:pointer;min-height:40px}'
+    + '.tt-ocm button.x{color:#b91c1c;min-width:40px}.tt-ocm button.pri{background:#1f3a5f;border-color:#1f3a5f;color:#fff;font-weight:700}'
+    + '.tt-ocm .ft{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:12px}.tt-ocm .ft b{flex:1}'
+    + '.tt-ocm .err{color:#b91c1c;font-size:13px;min-height:18px}'
     + '.tt-kb:hover{background:#d1fae5}.tt-kb:focus-visible{outline:2px solid #047857;outline-offset:1px}'
     + '.tt-pop td .c{display:block;font-size:11px;color:#64748b}'
     + '.tt-pop{position:fixed;z-index:50;background:#fff;border:1px solid #cbd5e1;border-radius:10px;box-shadow:0 10px 30px rgba(15,23,42,.18);padding:10px 12px;min-width:240px;max-width:340px;font-size:13px;color:#0f172a}'
@@ -146,6 +163,8 @@
 
   function esc(s){ return String(s==null?'':s).replace(/[&<>"']/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];}); }
   function money(n){ return Number(n||0).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2}); }
+  /** ยอดในรายการค่าใช้จ่ายอื่น ๆ — ไม่มีสตางค์ไม่ต้องแสดง .00 (1,000 · 1,000.50) */
+  function money0(n){ return Number(n||0).toLocaleString('en-US',{maximumFractionDigits:2}); }
   function dmy(v){ var m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(String(v||'')); return m ? (+m[3])+'/'+(+m[2])+'/'+m[1] : String(v||''); }
   function stamp(iso){
     var d=new Date(iso); if(isNaN(d)) return '';
@@ -400,7 +419,10 @@
         var kc=(r.kola && r.kola.cols) || [];
         html+='<tr><td class="ix">'+(i+1)+'</td>'+cols.map(function(c){ return otDutyMark(c, r, (function(){
           if(c.t==='docs') return docsCell(r, at);
+          // คชจ. อื่นๆ ที่ ADMIN เพิ่มเป็นหัวข้อ + รายการย่อย — แสดงทุกหัวข้อในช่อง (ผู้ใช้กำหนด 9 ธ.ค. 69)
+          if(c.k==='otherFee' && r.system && (r.otherCosts||[]).length) return otherCell(r, at, ed);
           var h=cell(c,r);
+          if(c.k==='otherFee' && r.system && ed) h=h.replace('</td>', '<div><button type="button" class="tt-ob" data-i="'+at+'" title="เพิ่มหัวข้อค่าใช้จ่ายอื่น ๆ พร้อมรายการย่อย">＋ ค่าใช้จ่ายอื่น</button></div></td>');
           // ยอดจาก ERP KOLA — กดดูแยกรายการ (ไม่ใช่ช่องแก้)
           if(kc.indexOf(c.k)>=0){
             // แลก DO จาก KOLA ที่มีแค่ค่า DO (ไม่มีค่าแลก DO ล่าช้า) ไม่ต้องเน้นสีแดง (ผู้ใช้กำหนด 3 ธ.ค. 69)
@@ -437,6 +459,91 @@
       if(/^<td[^>]*\stitle="/.test(h)) h=h.replace(/(^<td[^>]*\stitle=")([^"]*)"/, function(m, a, t){ return a+esc(tip)+' · '+t+'"'; });
       else h=h.replace(/^<td/, '<td title="'+esc(tip)+'"');
       return h.replace(/^<td/, '<td style="'+style+'"');
+    }
+
+    /** ช่อง คชจ. อื่นๆ ที่มีหัวข้อ: หัวข้อตัวหนา + "- รายการ ยอด" · ยอดจาก ERP KOLA เป็นปุ่มดูแยกรายการ · หลายบรรทัดมียอดรวมท้าย */
+    function otherCell(r, at, ed){
+      var groups=r.otherCosts||[], kola=Number(r.otherKola)||0, h='';
+      groups.forEach(function(g){
+        h+='<div class="tt-oc-g">'+(g.topic?'<b>'+esc(g.topic)+'</b>':'')+(g.items||[]).map(function(it){
+          return '<div>- '+esc(it.label||'')+(Number(it.amount)>0?' '+money0(it.amount):'')+'</div>';
+        }).join('')+'</div>';
+      });
+      if(kola>0) h+='<div><button type="button" class="tt-kb" style="margin:4px 0 0" data-i="'+at+'" data-bd="otherFee" title="ยอดจาก ERP KOLA — กดดูแยกรายการ">ERP KOLA '+money0(kola)+'</button></div>';
+      var n=groups.reduce(function(a,g){ return a+(g.items||[]).filter(function(it){ return Number(it.amount)>0; }).length; },0)+(kola>0?1:0);
+      if(n>1) h+='<div class="tt-oc-t">รวม '+money(r.otherFee)+'</div>';
+      if(ed) h+='<div><button type="button" class="tt-ob" data-i="'+at+'">✏️ แก้ค่าใช้จ่ายอื่น</button></div>';
+      return '<td class="oc">'+h+'</td>';
+    }
+    /** หน้าต่างเพิ่ม / แก้ค่าใช้จ่ายอื่น ๆ (ADMIN) — หัวข้อ + รายการย่อย → API updateTransportRecord field otherCosts */
+    function openOtherCosts(row){
+      closePop();
+      var back=document.createElement('div'); back.className='tt-ocm-back';
+      back.innerHTML='<div class="tt-ocm" role="dialog" aria-modal="true" aria-label="ค่าใช้จ่ายอื่น ๆ">'+
+        '<h4>ค่าใช้จ่ายอื่น ๆ — '+esc(row.bl)+'</h4>'+
+        '<div class="m">ใส่หัวข้อ (เช่น SHOULD BE · ยกเลิกใบขน) แล้วกรอกรายการย่อยของหัวข้อนั้น — ยอดรวมเข้าช่อง คชจ. อื่นๆ'+
+          (Number(row.otherKola)>0?' (รวมกับยอดจาก ERP KOLA '+money0(row.otherKola)+')':'')+'</div>'+
+        '<div class="gs"></div><button type="button" data-a="addg">＋ เพิ่มหัวข้อ</button>'+
+        '<div class="ft"><b class="sum"></b><button type="button" data-a="cancel">ยกเลิก</button><button type="button" class="pri" data-a="save">💾 บันทึก</button></div>'+
+        '<div class="err" aria-live="polite"></div></div>';
+      document.body.appendChild(back);
+      var box=back.querySelector('.gs');
+      function itemHtml(it){
+        return '<div class="it"><input class="l" placeholder="รายการ เช่น ค่าธรรมเนียม" maxlength="80" value="'+esc(it.label||'')+'">'+
+          '<input class="a" inputmode="decimal" placeholder="ยอด" value="'+(Number(it.amount)>0?esc(String(it.amount)):'')+'">'+
+          '<button type="button" class="x" data-a="deli" aria-label="ลบรายการ">×</button></div>';
+      }
+      function groupHtml(g){
+        return '<div class="g"><div class="gh"><input class="t" placeholder="หัวข้อ เช่น SHOULD BE" maxlength="80" value="'+esc(g.topic||'')+'">'+
+          '<button type="button" class="x" data-a="delg" aria-label="ลบหัวข้อ">ลบหัวข้อ</button></div>'+
+          '<div class="its">'+((g.items&&g.items.length?g.items:[{}]).map(itemHtml).join(''))+'</div>'+
+          '<button type="button" data-a="addi">＋ รายการย่อย</button></div>';
+      }
+      box.innerHTML=((row.otherCosts&&row.otherCosts.length)?row.otherCosts:[{ topic:'', items:[{}] }]).map(groupHtml).join('');
+      function num(v){ var s=String(v||'').replace(/,/g,'').trim(); return s===''?0:Number(s); }
+      function collect(){
+        return [].map.call(box.querySelectorAll('.g'), function(g){
+          return { topic:g.querySelector('.t').value.trim(), items:[].map.call(g.querySelectorAll('.it'), function(it){
+            return { label:it.querySelector('.l').value.trim(), amount:it.querySelector('.a').value };
+          }) };
+        });
+      }
+      function bad(){
+        return [].some.call(box.querySelectorAll('.it .a'), function(a){ var n=num(a.value); return !isFinite(n) || n<0; });
+      }
+      function sum(){
+        var t=0; [].forEach.call(box.querySelectorAll('.it .a'), function(a){ var n=num(a.value); if(isFinite(n)&&n>0) t+=n; });
+        back.querySelector('.sum').textContent='รวม '+money0(t)+' บาท'+(Number(row.otherKola)>0?' (+ ERP KOLA '+money0(row.otherKola)+')':'');
+      }
+      sum();
+      function close(){ back.remove(); document.removeEventListener('keydown', onKey); }
+      function onKey(e){ if(e.key==='Escape') close(); }
+      document.addEventListener('keydown', onKey);
+      back.addEventListener('input', sum);
+      back.addEventListener('click', function(e){
+        if(e.target===back) return close();
+        var b=e.target.closest && e.target.closest('button[data-a]'); if(!b) return;
+        var a=b.getAttribute('data-a');
+        if(a==='cancel') return close();
+        if(a==='addg'){ box.insertAdjacentHTML('beforeend', groupHtml({ items:[{}] })); var ts=box.querySelectorAll('.g .t'); ts[ts.length-1].focus(); return; }
+        if(a==='delg'){ b.closest('.g').remove(); sum(); return; }
+        if(a==='addi'){ var its=b.closest('.g').querySelector('.its'); its.insertAdjacentHTML('beforeend', itemHtml({})); var ls=its.querySelectorAll('.l'); ls[ls.length-1].focus(); return; }
+        if(a==='deli'){ b.closest('.it').remove(); sum(); return; }
+        if(a==='save'){
+          var err=back.querySelector('.err');
+          if(bad()){ err.textContent='ยอดต้องเป็นตัวเลขไม่ติดลบ'; return; }
+          b.disabled=true; err.textContent='';
+          opts.api({ action:'updateTransportRecord', token:opts.token, id:row.id, field:'otherCosts', value:collect() }).then(function(res){
+            b.disabled=false;
+            if(!res || !res.ok){ err.textContent='บันทึกไม่สำเร็จ: '+(EDIT_ERR[res&&res.error]||(res&&res.error)||'ไม่ทราบสาเหตุ'); return; }
+            var i=st.rows.indexOf(row);
+            if(res.hidden){ if(i>=0) st.rows.splice(i,1); }
+            else if(i>=0) st.rows[i]=Object.assign({}, row, res.row);
+            close(); render(); msg('บันทึกค่าใช้จ่ายอื่นแล้ว', true);
+          }).catch(function(){ b.disabled=false; err.textContent='เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ยังไม่บันทึก'; });
+        }
+      });
+      var first=box.querySelector('.t'); if(first) first.focus();
     }
 
     function msg(text, ok){
@@ -525,6 +632,8 @@
     document.addEventListener('click',function(e){ if(picker && !picker.contains(e.target) && !(e.target.closest && e.target.closest('.tt-cols'))) closePicker(); });
     root.querySelector('.tt-wrap').addEventListener('scroll', closePop);
     root.addEventListener('click',function(e){
+      var ob=e.target.closest&&e.target.closest('.tt-ob');
+      if(ob){ var orow=st.rows[+ob.getAttribute('data-i')]; if(orow && st.canEdit) openOtherCosts(orow); return; }
       var kb=e.target.closest&&e.target.closest('.tt-kb');
       if(kb){ openPop(kb); return; }
       var kv=e.target.closest&&e.target.closest('td.kv');
