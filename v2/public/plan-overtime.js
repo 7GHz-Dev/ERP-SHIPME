@@ -49,7 +49,8 @@ function otCss(){
       +'.ot-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:12px}'
       +'.ot-row select{min-height:40px;min-width:200px}'
       +'.ot-grp{margin:0 0 12px}'
-      +'.ot-dates{margin:-4px 0 12px;font-size:14px}'
+      +'.ot-dates{margin:-4px 0 12px;font-size:14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}'
+      +'.ot-dates input[type=date]{min-height:40px}'
       +'.ot-day{font-weight:700;font-size:15px;color:#0f766e;margin:14px 0 8px;padding-bottom:4px;border-bottom:2px solid #99f6e4}'
       +'.otd-form{border:1px solid #e2e8f0;border-radius:12px;background:#fff;padding:14px;margin-bottom:14px;max-width:720px}'
       +'.otd-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px}'
@@ -80,7 +81,7 @@ function initPlanOvertime(){
     $('tab-ot').innerHTML =
       '<h3 class="sec">⏰ เวรขอล่วงเวลา <span class="muted" style="font-weight:400">(ไม่รวมปิดบัญชี)</span></h3>'+
       '<p class="muted" style="margin:0 0 14px">เลือก<b>วันที่ไปขอ</b> → ติ๊กชุดงานจากแพลนของวันตรวจปล่อยที่ผูกกับวันนั้น — <b>1 ชุด (1 BL) = 2 ใบ ใบละ 200 บาท = 400 บาท</b> '+
-      '→ เลือกชิปปิ้งที่ไปขอล่วงเวลา → บันทึก แล้วระบบสร้างรูปไว้ส่งไลน์ · วันที่ขอ → วันตรวจปล่อย ตั้งได้ที่ <b>ตั้งค่าระบบ → เวรขอล่วงเวลา</b> (ไม่ได้ตั้ง = วันถัดไป)<br>'+
+      '→ เลือกชิปปิ้งที่ไปขอล่วงเวลา → บันทึก แล้วระบบสร้างรูปไว้ส่งไลน์ · วันตรวจปล่อยขึ้น<b>วันถัดไป</b>ให้ก่อน กด <b>＋ เพิ่มวันตรวจปล่อย</b> ได้หลายวัน (จำไว้กับวันที่ไปขอ · ดู / แก้รวมได้ที่ ตั้งค่าระบบ → เวรขอล่วงเวลา)<br>'+
       'บันทึกแล้วยอดลงช่อง <b>ค่าล่วงเวลา</b> ของ BL ในตารางขนส่งด้วย (รวมกับค่าล่วงเวลาจากใบปิดบัญชี) · แก้ / ลบรายการ ตารางปรับตาม</p>'+
       '<div class="toolbar">'+
         '<label class="muted" style="display:flex;align-items:center;gap:8px;font-weight:600">วันที่ไปขอล่วงเวลา <input type="date" id="ot-date"></label>'+
@@ -153,8 +154,14 @@ function otRender(){
   var editing=ot.editId?otList(ot.editId):null;
   html+='<div class="ot-form"><h4>'+(editing?'✏️ แก้ไขรายการของ '+esc(editing.shipperName||editing.username):'➕ สร้างรายการขอล่วงเวลา')+
     ' <span class="muted" style="font-weight:400">วันที่ไปขอ '+esc(otDayName(d.date))+'</span></h4>'+
-    '<div class="ot-dates">ตรวจปล่อย: <b>'+d.dates.map(function(x){ return esc(otDayName(x)); }).join(' · ')+'</b> '+
-    '<span class="muted">'+(d.customDates?'(ตั้งไว้ที่ ตั้งค่าระบบ → เวรขอล่วงเวลา)':'(ค่าเริ่มต้น = วันถัดไป · เปลี่ยนได้ที่ ตั้งค่าระบบ → เวรขอล่วงเวลา)')+'</span></div>';
+    // วันตรวจปล่อยของวันที่ไปขอ — ค่าเริ่มต้นวันถัดไป · เพิ่ม / เอาออกได้ที่นี่ (จำไว้กับวันที่ไปขอ — เหมือนตั้งที่ ตั้งค่าระบบ → เวรขอล่วงเวลา)
+    '<div class="ot-dates"><span style="font-weight:600">วันตรวจปล่อย</span>'+
+      d.dates.map(function(x){
+        return '<span class="otd-chip">'+esc(otDayName(x))+(d.dates.length>1?'<button type="button" data-a="dday" data-d="'+esc(x)+'" aria-label="เอาวัน '+esc(otDmy(x))+' ออก">×</button>':'')+'</span>';
+      }).join('')+
+      '<input type="date" id="ot-add-day" value="'+esc(otdNext(d.dates[d.dates.length-1]||d.date))+'" min="'+esc(otdNext(d.date))+'" aria-label="วันตรวจปล่อยที่จะเพิ่ม">'+
+      '<button type="button" class="btn btn-ghost btn-sm" data-a="aday">＋ เพิ่มวันตรวจปล่อย</button>'+
+      '<span class="muted">'+(d.customDates?'':'(ค่าเริ่มต้น = วันถัดไป)')+'</span></div>';
   var keys={};
   d.sets.forEach(function(s){ keys[otSetKey(s.date, s.key)]=1; });
   // ของเดิมในรายการที่แก้แต่ไม่อยู่ในแพลนแล้ว — ยังแสดงให้เอาออกได้
@@ -252,6 +259,14 @@ function otOnClick(e){
   if(!b) return;
   var a=b.getAttribute('data-a'), l=otList(b.getAttribute('data-id'));
   if(a==='save') return otSave();
+  if(a==='aday'){
+    var v=$('ot-add-day').value;
+    if(!v){ toast('เลือกวันตรวจปล่อยก่อน'); return; }
+    if(v<=ot.data.date){ toast('วันตรวจปล่อยต้องอยู่หลังวันที่ไปขอ'); return; }
+    if(ot.data.dates.indexOf(v)>=0){ toast('มีวันนี้อยู่แล้ว'); return; }
+    return otSaveDays(ot.data.dates.concat([v]));
+  }
+  if(a==='dday') return otSaveDays(ot.data.dates.filter(function(x){ return x!==b.getAttribute('data-d'); }));
   if(a==='cancel'){ ot.editId=''; ot.picked={}; ot.user=''; otRender(); return; }
   if(!l) return;
   if(a==='img') return otShowImage(l);
@@ -276,6 +291,22 @@ function otOnClick(e){
       ot.data.lists=res.lists; if(res.taken) ot.data.taken=res.taken; otRender(); toast('ลบแล้ว'+otTableMsg(res.table), 4500);
     }).catch(function(){ toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
   }
+}
+
+/** เพิ่ม / เอาวันตรวจปล่อยออกจากหน้านี้ → จำไว้กับวันที่ไปขอ (overtimeDatesSave) แล้วโหลดงานใหม่ · เหลือแค่วันถัดไป = กลับเป็นค่าเริ่มต้น */
+function otSaveDays(days){
+  if(ot.busy) return;
+  var req=ot.data.date;
+  days=days.slice().sort();
+  if(days.length===1 && days[0]===otdNext(req)) days=[];
+  ot.busy=true;
+  api({ action:'overtimeDatesSave', token:state.token, request:req, dates:days }).then(function(res){
+    ot.busy=false;
+    if(!guard(res)) return;
+    if(!res.ok){ toast(otErr(res.error), 4000); return; }
+    if(otd.ready){ otd.rules=res.rules||[]; }
+    otLoad();
+  }).catch(function(){ ot.busy=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }
 
 function otSave(){
