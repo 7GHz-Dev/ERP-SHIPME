@@ -166,7 +166,7 @@ function otRender(){
           (s.gone?'<br><span class="ot-sub" style="color:#b45309">ไม่อยู่ในแพลนแล้ว</span>':'')+'</span>'+
         '<span class="ot-sub ot-hide">'+esc(s.customer||'')+'</span>'+
         '<span class="ot-sub ot-hide">'+(s.containers?s.containers+' ตู้':'')+'</span>'+
-        '<span class="ot-sub ot-hide">'+esc(s.port||'')+'</span>'+
+        '<span class="ot-sub ot-hide">'+esc(s.port||'')+(s.username?' · '+esc(otShipperName(s.username)):'')+'</span>'+
       '</label>';
     });
     html+='</div>';
@@ -274,6 +274,12 @@ function otSave(){
   }).catch(function(){ ot.busy=false; $('ot-save').disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }
 
+/** ชิปปิ้งของ BL ในแพลน — แพลนปัจจุบันของวันนั้นก่อน ไม่มีแล้วใช้ที่เก็บไว้ตอนบันทึก */
+function otOwner(it){
+  var k=otKey(it.bl), set=((ot.data&&ot.data.sets)||[]).filter(function(s){ return s.key===k; })[0];
+  if(set && ot.data.date===ot.date) return set.username ? otShipperName(set.username) : '';
+  return it.ownerName || (it.owner ? otShipperName(it.owner) : '');
+}
 /** บรรทัดข้อความของรายการ (ใช้ทั้งรูปและคัดลอกข้อความ) — kind: title | sub | gap | group | bl | total */
 function otLines(l){
   var out=[{ t:'ขอล่วงเวลาวันที่ '+otDmy(l.date), k:'title' }, { t:'ชิปปิ้ง : '+(l.shipperName||l.username), k:'sub' }, { t:'', k:'gap' }];
@@ -282,9 +288,8 @@ function otLines(l){
     var items=l.items.filter(function(it){ return (it.group||'อื่น ๆ')===g; });
     if(!items.length) return;
     var slips=items.reduce(function(a, it){ return a+(it.slips||0); }, 0), amt=items.reduce(function(a, it){ return a+(it.amount||0); }, 0);
-    if(n) out.push({ t:'', k:'gap' });
-    out.push({ t:g+' '+slips+' ใบ = '+otMoney(amt)+' บาท', k:'group' });
-    items.forEach(function(it){ n++; out.push({ t:n+'. BL : '+otShowBl(it.bl), k:'bl' }); });
+    out.push({ t:g+' '+slips+' ใบ = '+otMoney(amt)+' บาท', k:'group', next:n>0 });
+    items.forEach(function(it){ n++; var who=otOwner(it); out.push({ t:n+'. BL : '+otShowBl(it.bl)+(who?' ('+who+')':''), k:'bl' }); });
   });
   out.push({ t:'', k:'gap' });
   out.push({ t:'รวม '+l.sets+' BL '+l.slips+' ใบ '+otMoney(l.amount)+' บาท', k:'total' });
@@ -311,7 +316,7 @@ function otDraw(l){
     var lines=otLines(l), probe=document.createElement('canvas').getContext('2d'), w=0, h=0;
     function font(ctx, st){ ctx.font=(st.b?'700 ':'400 ')+st.s+'px '+FONT; }
     lines.forEach(function(x){
-      var st=ST[x.k]; h+=st.h;
+      var st=ST[x.k]; h+=st.h+(x.next?6:0);
       if(x.t){ font(probe, st); w=Math.max(w, probe.measureText(x.t).width + (x.k==='total'?24:0)); }
     });
     var W=Math.ceil(w+PAD*2), H=Math.ceil(h+PAD*2-8);
@@ -323,6 +328,7 @@ function otDraw(l){
     var y=PAD-4;
     lines.forEach(function(x){
       var st=ST[x.k];
+      if(x.next) y+=6;   // เว้นเล็กน้อยก่อนกลุ่มถัดไป (ไม่ใช่บรรทัดว่าง)
       if(x.k==='total'){
         ctx.fillStyle='#ecfdf5'; ctx.fillRect(PAD-12, y+2, W-PAD*2+24, st.h-4);
         ctx.fillStyle='#10b981'; ctx.fillRect(PAD-12, y+2, 4, st.h-4);

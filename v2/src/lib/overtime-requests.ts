@@ -22,7 +22,8 @@ export const OT_SLIPS_PER_SET = 2;
 export const OT_SLIP_PRICE = 200;
 const MAX_SETS = 100;
 
-export type OtItem = { bl: string; source: string; group: string; slips: number; amount: number };
+/** owner / ownerName = ชิปปิ้งของ BL ในแพลนตอนบันทึก (แสดงในวงเล็บท้าย BL ในรูป — หน้าเว็บใช้ของแพลนปัจจุบันก่อน) */
+export type OtItem = { bl: string; source: string; group: string; slips: number; amount: number; owner?: string; ownerName?: string };
 
 /** ตารางต้นทางของแพลน → ชื่อกลุ่มในรูป */
 export function otGroup(source: string) {
@@ -48,7 +49,7 @@ async function planSets(date: string) {
     const key = blKeyOf(row.bl);
     if (!key) continue;
     const cur = sets.get(key);
-    if (cur) { cur.containers += 1; continue; }
+    if (cur) { cur.containers += 1; if (!cur.username && row.username) cur.username = String(row.username); continue; }
     sets.set(key, {
       bl: row.bl.trim(), key, source: row.source, group: otGroup(row.source), customer: row.customer,
       port: row.port, containers: 1, username: String(row.username || '')
@@ -92,7 +93,9 @@ export async function overtimeSave(body: ApiBody, user: { username: string }): P
   if (!wanted.length) return { ok: false, error: 'ot_no_sets' };
   if (wanted.length > MAX_SETS) return { ok: false, error: 'ot_too_many' };
   const username = String(body.username || '').trim();
-  const shipper = (await activeShippers()).find((s) => s.username.toLowerCase() === username.toLowerCase());
+  const shippers = await activeShippers();
+  const nameOf = (u: string) => shippers.find((s) => s.username.toLowerCase() === u.toLowerCase())?.name || u;
+  const shipper = shippers.find((s) => s.username.toLowerCase() === username.toLowerCase());
   if (!shipper) return { ok: false, error: 'unknown_shipper' };
 
   const [sets, lists] = await Promise.all([planSets(date), listsOf(date)]);
@@ -116,9 +119,11 @@ export async function overtimeSave(body: ApiBody, user: { username: string }): P
     // BL ต้องอยู่ในแพลนของวันนั้น (ของเดิมในรายการที่แก้ เก็บไว้ได้แม้แพลนเปลี่ยนแล้ว)
     if (!set && !prev) return { ok: false, error: 'ot_not_in_plan', detail: bl };
     const source = set?.source ?? prev!.source;
+    const owner = set ? set.username : prev?.owner || '';
     items.push({
       bl: set?.bl ?? prev!.bl, source, group: otGroup(source),
-      slips: prev?.slips ?? OT_SLIPS_PER_SET, amount: prev?.amount ?? OT_SLIPS_PER_SET * OT_SLIP_PRICE
+      slips: prev?.slips ?? OT_SLIPS_PER_SET, amount: prev?.amount ?? OT_SLIPS_PER_SET * OT_SLIP_PRICE,
+      owner, ownerName: owner ? nameOf(owner) : (set ? '' : prev?.ownerName || '')
     });
   }
   const sorted = otSort(items);
