@@ -1,6 +1,6 @@
 import { and, eq, gte, inArray, lte } from 'drizzle-orm';
 import { db } from '@/db';
-import { settlements, transportRecords } from '@/db/schema';
+import { overtimeRequests, settlements, transportRecords } from '@/db/schema';
 import { pickRecord } from './invoice-transport';
 import { blKeyOf } from './transport-clean';
 import { SYSTEM_FROM } from './transport-table';
@@ -13,6 +13,8 @@ import { nowIso, round2, safeJson } from './utils';
  *   แถวตาราง = วันเดียวกับวันตรวจปล่อยของใบก่อน ไม่มีใช้แถวที่ใกล้ที่สุดภายใน 30 วัน (pickRecord — กติกาเดียวกับใบแจ้งหนี้)
  *   ยอดของแถว = ผลรวมจากทุกใบปิดบัญชีที่ชี้มาแถวเดียวกัน (BL เดียวกันหลายใบ / หลายคน) — แก้ใบแล้วยอดลด ตารางลดตาม · ไม่มีในใบ = 0
  * ใบปิดบัญชีเป็นต้นทางของ 2 คอลัมน์นี้ ค่าที่พิมพ์เองในตารางจะถูกแทนเมื่อใบของงานนั้นถูกบันทึก
+ * ค่าล่วงเวลา = ใบปิดบัญชี + เวรขอล่วงเวลา (ไม่รวมปิดบัญชี — overtime-requests.ts, ผู้ใช้กำหนด 9 ธ.ค. 69: 400 บาท/BL)
+ *   บันทึก / แก้ / ลบ ทั้งสองฝั่งเรียกฟังก์ชันนี้ คิดยอดใหม่จากทั้งสองแหล่งทุกครั้ง จึงไม่ทับกัน
  * ไม่ทำให้การบันทึกใบล้ม: ผิดพลาด = คืน error
  */
 
@@ -47,10 +49,12 @@ export async function settlementExtrasToTransport(jobs: { bl: string; date: stri
     const keys = [...new Set(mine.map((j) => blKeyOf(j.bl)))];
     const dates = mine.map((j) => j.date).sort();
     const from = [shift(dates[0], -60), SYSTEM_FROM].sort()[1], to = shift(dates[dates.length - 1], 60);
-    const [recs, sheets] = await Promise.all([
+    const [recs, sheets, otLists] = await Promise.all([
       db.select().from(transportRecords).where(and(inArray(transportRecords.blKey, keys), gte(transportRecords.transportDate, SYSTEM_FROM))),
       db.select({ inspectDate: settlements.inspectDate, rowsJson: settlements.rowsJson }).from(settlements)
-        .where(and(gte(settlements.inspectDate, from), lte(settlements.inspectDate, to)))
+        .where(and(gte(settlements.inspectDate, from), lte(settlements.inspectDate, to))),
+      db.select({ inspectDate: overtimeRequests.inspectDate, itemsJson: overtimeRequests.itemsJson }).from(overtimeRequests)
+        .where(and(gte(overtimeRequests.inspectDate, from), lte(overtimeRequests.inspectDate, to)))
     ]);
     // ยอดรวมต่อแถวตาราง จากทุกใบปิดบัญชีที่ชี้มาแถวนั้น
     const sums = new Map<string, { overtime: number; seal: number }>();
@@ -61,6 +65,17 @@ export async function settlementExtrasToTransport(jobs: { bl: string; date: stri
         if (!rec) continue;
         const cur = sums.get(rec.id) || { overtime: 0, seal: 0 };
         sums.set(rec.id, { overtime: round2(cur.overtime + v.overtime), seal: round2(cur.seal + v.seal) });
+      }
+    }
+    // เวรขอล่วงเวลา → บวกเข้าค่าล่วงเวลาของแถวเดียวกัน
+    for (const list of otLists) {
+      for (const item of safeJson<{ bl?: unknown; amount?: unknown }[]>(list.itemsJson, [])) {
+        const key = blKeyOf(item?.bl);
+        if (!key || !keys.includes(key)) continue;
+        const rec = pickRecord(recs, key, list.inspectDate);
+        if (!rec) continue;
+        const cur = sums.get(rec.id) || { overtime: 0, seal: 0 };
+        sums.set(rec.id, { overtime: round2(cur.overtime + num(item?.amount)), seal: cur.seal });
       }
     }
     const at = nowIso(), missing: string[] = [], changes: ExtraChange[] = [], done = new Set<string>();

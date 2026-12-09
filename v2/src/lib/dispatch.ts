@@ -3,6 +3,7 @@ import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
 import { kolaRoundAck, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
 import { kolaBoardLink } from './kola-board-link';
+import { overtimeDelete, overtimeLoad, overtimeSave } from './overtime-requests';
 import { sheetCheck } from './sheet-check';
 import { transportRequestPush } from './transport-request-erp2';
 import {
@@ -482,6 +483,19 @@ const handlers: Record<string, Handler> = {
   kolaBoardLink: async (body) => {
     const session = await guard(body, PLAN_ROLES);
     return session.error || kolaBoardLink();
+  },
+  // แพลนงาน → เวรขอล่วงเวลา (ไม่รวมปิดบัญชี) — overtime-requests.ts
+  overtimeLoad: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || overtimeLoad(body);
+  },
+  overtimeSave: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || overtimeSave(body, session.user);
+  },
+  overtimeDelete: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || overtimeDelete(body, session.user);
   },
   kolaRoundAck: async (body) => {
     const session = await guard(body, PLAN_ROLES);

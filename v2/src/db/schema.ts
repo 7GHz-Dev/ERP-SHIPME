@@ -574,6 +574,26 @@ export const jobPlanItems = pgTable('job_plan_items', {
   index('job_plan_items_user_idx').on(t.username, t.inspectDate)
 ]);
 
+/**
+ * เวรขอล่วงเวลา (ไม่รวมปิดบัญชี) — ผู้จัดการเลือกชุดงาน (BL) จากแพลนของวันนั้น + ชิปปิ้งที่ไปขอล่วงเวลา
+ * 1 ชุด = 2 ใบ ใบละ 200 บาท (เก็บยอดไว้ในรายการ ราคาเปลี่ยนภายหลังไม่กระทบรายการเก่า) — overtime-requests.ts
+ * 1 BL อยู่ได้รายการเดียวต่อวัน
+ */
+export const overtimeRequests = pgTable('overtime_requests', {
+  id: text('id').primaryKey(),
+  inspectDate: text('inspect_date').notNull(),
+  username: citext('username').notNull(),                       // ชิปปิ้งที่ไปขอล่วงเวลา
+  shipperName: text('shipper_name').notNull().default(''),
+  itemsJson: text('items_json').notNull().default('[]'),       // [{ bl, source, group, slips, amount }]
+  sets: integer('sets').notNull().default(0),
+  slips: integer('slips').notNull().default(0),
+  amount: doublePrecision('amount').notNull().default(0),
+  createdBy: citext('created_by').notNull().default(''),
+  createdAt: text('created_at').notNull(),
+  updatedBy: citext('updated_by').notNull().default(''),
+  updatedAt: text('updated_at').notNull()
+}, (t) => [index('overtime_requests_date_idx').on(t.inspectDate)]);
+
 /** รูปแผนที่นัดหมายคนขับรถ (แผนที่ + รูปหน้างานจริง รวมเป็นไฟล์เดียว) — ผูกท่าไว้เพื่อเลือกให้อัตโนมัติ */
 export const meetingMaps = pgTable('meeting_maps', {
   id: text('id').primaryKey(),
