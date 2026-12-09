@@ -7,6 +7,7 @@ import { AUTO_MIN_CONTAINERS, SETTLE_COST_COLUMNS, TRANSPORT_SOURCE_STYLE } from
 import { env } from './env';
 import { appOptionsPayload } from './options';
 import { settleRates } from '@/db/schema';
+import { settlementExtrasToTransport } from './settlement-transport';
 import { checkStoredSlip, employeeSlipNames, getSlip } from './slip';
 import { createSignedUpload, fileExists, removeStale, replaceDataImage } from './storage';
 import type { ApiResult } from './types';
@@ -552,6 +553,11 @@ export async function saveSettlement(
       if (message.includes('settlements_slip_txn_idx')) return { ok: false, error: 'slip_txn_duplicate' };
       throw error;
     }
+    // ค่าล่วงเวลา + ค่าตะกั่ว → ตารางขนส่ง (งานตั้งแต่ ธ.ค. 69) — รวม BL / วันเดิมก่อนแก้ ให้ยอดของแถวเดิมถูกคิดใหม่ด้วย
+    await settlementExtrasToTransport([
+      ...(rows as SettleRow[]).map((row) => ({ bl: row.bl, date: inspectDate })),
+      ...safeJson<{ bl?: string }[]>(old.rowsJson, []).map((row) => ({ bl: String(row?.bl || ''), date: old.inspectDate }))
+    ], user.username);
     return { ok: true, mode: 'updated', record: { ...record, updated: now, money: settlementMoney(record) } };
   }
 
@@ -598,6 +604,7 @@ export async function saveSettlement(
     if (message.includes('settlements_slip_txn_idx')) return { ok: false, error: 'slip_txn_duplicate' };
     throw error;
   }
+  await settlementExtrasToTransport((rows as SettleRow[]).map((row) => ({ bl: row.bl, date: inspectDate })), user.username);
   return { ok: true, mode: 'created', record: { ...record, created: now, updated: now, money: settlementMoney(record) } };
 }
 

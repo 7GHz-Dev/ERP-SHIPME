@@ -22,6 +22,7 @@ export async function saveInvoicePairs(body: ApiBody, actor: { username: string;
   const seen = new Set<string>();
   // ใบหัก ณ ที่จ่ายกระทำการแทนของแต่ละ BL — บันทึกพร้อมใบแจ้งหนี้ในธุรกรรมเดียวกัน
   const whtTargets: { settlementId: string; bl: string; certs: WhtCert[] }[] = [];
+  const prbService = new Map<string, number>();   // "BL|settlementId" → ค่าบริการ พรบ. ที่กรอกในหน้าออกใบ
   for (const target of body.targets) {
     const settlementId = clean(target.settlementId, 60), bl = clean(target.bl, 120);
     const wht = cleanWhtCerts(target.wht);
@@ -31,6 +32,11 @@ export async function saveInvoicePairs(body: ApiBody, actor: { username: string;
     // เก็บ seq ของ V ไว้แล้วบังคับให้ NV ตรงกัน ไม่งั้นคู่ที่ออกพร้อมกันจะได้คนละเลข
     let pairSeq = 0;
     let issuedForTarget = 0;
+    // ค่าบริการ พรบ. — กรอกที่หน้าออกใบเมื่อติ๊ก ADV ค่าพรบ. ลงตารางขนส่งอย่างเดียว ไม่อยู่ในใบ / ไม่ถูกคิดยอด (ผู้ใช้กำหนด 9 ธ.ค. 69)
+    const prbSvc = Number(target?.prbService);
+    if (target?.prbService != null && target.prbService !== '' && Number.isFinite(prbSvc) && prbSvc >= 0 && prbSvc <= 1e9) {
+      prbService.set(`${bl.toUpperCase()}|${settlementId}`, prbSvc);
+    }
     // D = ใบค่ามัดจำตู้ ใช้เลขรันเดียวกับ V/NV ของ BL นี้ (NV20261005-D)
     for (const kind of ['V', 'NV', 'D']) {
       const input = target.items?.[kind];
@@ -168,6 +174,7 @@ export async function saveInvoicePairs(body: ApiBody, actor: { username: string;
   }
   if (!result.ok) return result;
   // งานตั้งแต่ ธ.ค. 69: เขียนยอดในใบลงตารางขนส่ง (ยกเว้น DO/DEM/Detention/ค่าซ่อมตู้) — ดู invoice-transport.ts
-  const transportTable = await invoicesToTransport(prepared.filter((e) => e.kind !== 'D'), actor.username);
+  const transportTable = await invoicesToTransport(prepared.filter((e) => e.kind !== 'D')
+    .map((e) => ({ bl: e.bl, settlementId: e.settlementId, prbService: prbService.get(`${e.bl.toUpperCase()}|${e.settlementId}`) })), actor.username);
   return { ...result, transportTable };
 }

@@ -15,6 +15,7 @@ import { nowIso, round2, safeJson } from './utils';
  *      NV: ค่าแลก DO / ค่าแลก DO ล่าช้า / DEM / DETENTION / ค่าอื่นๆ = ยอดที่ตั้งเบิกแล้วใน ERP KOLA (เหมือนคอลัมน์ในตาราง)
  *          ค่าซ่อมตู้ / ORDER FORM = ยอดในตาราง
  *    ฐานยอดในตาราง = ฐานเดียวกับชีตงานขนส่งเดิม: LIFT ON 1,040 → ใบ V 1,000 · ค่าพรบ 401.25 → ใบ V 375
+ * 1.1) ช่อง "ค่าบริการ พรบ." ในหน้าออกใบ (ขึ้นเมื่อติ๊ก ADV - ค่าพรบ.) — ลงคอลัมน์ ค่าบริการ พรบ. ของตารางอย่างเดียว ไม่อยู่ในใบแจ้งหนี้
  * 2) บันทึก/แก้ใบแล้ว → เขียนยอดในใบ (V + NV ของงานนั้นรวมกัน) กลับลงตาราง (คูณกลับเป็นฐานของตาราง)
  *    ยกเว้น DO / DEM / Detention / ค่าซ่อมตู้ — มาจาก ERP KOLA ไม่เขียนทับ
  *    หัวข้อที่ไม่มีคอลัมน์ในตาราง (RELOCATION, X-RAY …) ไม่เขียน
@@ -161,6 +162,7 @@ export async function applyTableCosts(rows: { bl: string; inspectDate: string; c
     const rec = pickRecord(recs, blKeyOf(row.bl), row.inspectDate);
     const kp = kola ? kola.get(kolaKey(row.bl)) || null : null;
     row.invoiceItems = tableInvoiceItems(rec, kp, row.costs || {});
+    row.prbService = money(rec?.prbService);   // ช่อง "ค่าบริการ พรบ." ในหน้าออกใบ — ค่าที่อยู่ในตารางตอนนี้
     row.costSource = { table: true, record: rec ? rec.transportDate : '', kola: kola ? 'ok' : 'unknown' };
   }
 }
@@ -170,7 +172,7 @@ export async function applyTableCosts(rows: { bl: string; inspectDate: string; c
  * คิดจากใบ V + NV ทั้งหมดที่ยังไม่ยกเลิกของงานนั้น (BL + ใบปิดบัญชีเดียวกัน) — แก้ใบเดียวก็คิดใหม่ทั้งงาน
  * ไม่ทำให้การบันทึกใบล้ม: ผิดพลาด = คืน error ไว้แจ้งเตือน
  */
-export async function invoicesToTransport(refs: { bl: string; settlementId: string }[], actor: string) {
+export async function invoicesToTransport(refs: { bl: string; settlementId: string; prbService?: number }[], actor: string) {
   try {
     const uniq = [...new Map(refs.filter((r) => r.settlementId && blKeyOf(r.bl))
       .map((r) => [`${blKeyOf(r.bl)}|${r.settlementId}`, r] as const)).values()];
@@ -199,6 +201,8 @@ export async function invoicesToTransport(refs: { bl: string; settlementId: stri
         .map((d) => ({ kind: d.kind, items: safeJson<any[]>(d.itemsJson, []) }));
       if (!mine.length) continue;
       const values = invoiceTableValues(mine);
+      // ค่าบริการ พรบ. ที่กรอกในหน้าออกใบ (ไม่อยู่ในใบ) — ยอดตามที่กรอก ไม่คูณ VAT · ไม่ได้ส่งมา = ไม่แตะคอลัมน์นี้
+      if (job.prbService != null) values.prbService = money(job.prbService);
       await db.update(transportRecords).set({ ...values, updatedBy: actor, updatedAt: at })
         .where(eq(transportRecords.id, rec.id));
       updated++;

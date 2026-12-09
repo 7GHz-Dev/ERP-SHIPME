@@ -174,8 +174,37 @@ function renderInlineInvoiceItems(row,index,kind){
     var id='inv-cost-'+index+'-'+kind+'-'+i;
     return '<div class="inv-cost-row"><input id="'+id+'" type="checkbox" class="inv-cost"'+attrs+(item.selected?' checked':'')+' aria-label="เลือก '+esc(item.label)+'">'
       +(item.custom?'<input type="text" class="inv-cost"'+attrs+' value="'+esc(item.label)+'" placeholder="ชื่อรายการ" aria-label="ชื่อรายการ '+kind+'">':'<label for="'+id+'">'+esc(item.label)+invSrcTag(item.src)+'</label>')
-      +'<input type="number" min="0" max="1000000000" step="0.01" class="inv-cost"'+attrs+' value="'+item.amount+'" aria-label="'+esc(item.label)+' ยอดก่อน VAT"></div>';
+      +'<input type="number" min="0" max="1000000000" step="0.01" class="inv-cost"'+attrs+' value="'+item.amount+'" aria-label="'+esc(item.label)+' ยอดก่อน VAT"></div>'
+      +(kind==='V'&&invIsPrb(item)&&invPrbTable(row)?invPrbServiceRow(row,index,item.selected,locked):'');
   }).join('')+'</div><button class="btn btn-ghost btn-sm inv-add-inline" data-row="'+index+'" data-kind="'+kind+'"'+locked+' style="margin-top:10px">+ เพิ่มรายการ '+(kind==='V'?'VAT':'NON VAT')+'</button><div class="inv-cost-total" id="inv-total-'+index+'-'+kind+'"></div>';
+}
+/**
+ * ช่อง "ค่าบริการ พรบ." ใต้รายการ ADV - ค่าพรบ. (ผู้ใช้กำหนด 9 ธ.ค. 69) — ขึ้นเมื่อติ๊กค่าพรบ.
+ * ยอดนี้ลงคอลัมน์ ค่าบริการ พรบ. ของตารางขนส่งอย่างเดียว ไม่อยู่ในใบแจ้งหนี้ ไม่ถูกคิดรวม / VAT / หัก ณ ที่จ่าย
+ * เฉพาะงานที่ยอดมาจากตารางขนส่งและพบแถวของ BL (งานตั้งแต่ ธ.ค. 69) — เดือนที่ยังเป็นชีตไม่มีช่องนี้
+ */
+function invIsPrb(item){ return !item.custom && (item.code==='Ins' || String(item.label||'').trim()==='ADV - ค่าพรบ.'); }
+function invPrbTable(row){ return !!(row.costSource && row.costSource.table && row.costSource.record); }
+function invPrbServiceRow(row,index,show,locked){
+  var v=Number(row.prbService);
+  return '<div class="inv-cost-row inv-prbsvc-row" id="inv-prbsvc-row-'+index+'"'+(show?'':' style="display:none"')+'>'
+    +'<input type="checkbox" disabled aria-hidden="true" style="visibility:hidden">'
+    +'<label for="inv-prbsvc-'+index+'">ค่าบริการ พรบ. <span title="ลงคอลัมน์ ค่าบริการ พรบ. ในตารางขนส่งเมื่อบันทึกใบ — ไม่แสดงและไม่ถูกคิดยอดในใบแจ้งหนี้" style="font-size:10px;padding:0 5px;border-radius:8px;border:1px solid #f59e0b;color:#92400e;background:#fffbeb;white-space:nowrap">ลงตารางขนส่ง · ไม่ขึ้นในใบ</span></label>'
+    +'<input type="number" min="0" max="1000000000" step="0.01" class="inv-prbsvc" id="inv-prbsvc-'+index+'" data-row="'+index+'"'+locked
+    +' value="'+(row.prbService!==''&&row.prbService!=null&&Number.isFinite(v)&&v>0?v:'')+'" placeholder="0.00" aria-label="ค่าบริการ พรบ. (ลงตารางขนส่ง ไม่ขึ้นในใบแจ้งหนี้)"></div>';
+}
+/**
+ * ค่าที่ส่งไปกับการบันทึกใบ — ไม่ติ๊กค่าพรบ. = ไม่ส่ง (ไม่แตะคอลัมน์ในตาราง)
+ * ไม่ได้แตะช่อง = ส่งเฉพาะเมื่อมียอดเดิมจากตาราง · พิมพ์แล้วลบจนว่าง = 0 (ล้างยอดในตาราง)
+ */
+function invPrbPayload(row){
+  if(!invPrbTable(row)) return undefined;
+  var on=((row.invoiceItems||{}).V||[]).some(function(item){ return item.selected&&invIsPrb(item); });
+  if(!on) return undefined;
+  var blank=row.prbService===''||row.prbService==null, v=blank?0:Number(row.prbService);
+  if(!Number.isFinite(v)||v<0) return undefined;
+  if(!row.prbServiceTouched&&!(v>0)) return undefined;
+  return Math.round(v*100)/100;
 }
 function updateInlineInvoiceTotal(row,index,kind){
   var list=inlineInvoiceItems(row,kind);
@@ -226,12 +255,20 @@ function renderInvoiceSources(){
   $('inv-src-body').querySelectorAll('.inv-cost').forEach(function(input){
     input.addEventListener(input.type==='checkbox'?'change':'input',function(){
       var row=rows[Number(input.dataset.row)],item=row.invoiceItems[input.dataset.kind][Number(input.dataset.item)];
-      if(input.type==='checkbox') item.selected=input.checked;
+      if(input.type==='checkbox'){
+        item.selected=input.checked;
+        // ติ๊ก / เอาติ๊กค่าพรบ. ออก = แสดง / ซ่อนช่องค่าบริการ พรบ.
+        var prbRow=input.dataset.kind==='V'&&invIsPrb(item)?$('inv-prbsvc-row-'+input.dataset.row):null;
+        if(prbRow) prbRow.style.display=item.selected?'':'none';
+      }
       else if(input.type==='text') item.label=input.value;
       else item.amount=input.value===''?NaN:Number(input.value);
       updateInlineInvoiceTotal(row,Number(input.dataset.row),input.dataset.kind);
       if(input.dataset.kind==='V') invWhtRefresh(Number(input.dataset.row));
     });
+  });
+  $('inv-src-body').querySelectorAll('.inv-prbsvc').forEach(function(input){
+    input.addEventListener('input',function(){ var row=rows[Number(input.dataset.row)]; row.prbService=input.value===''?'':Number(input.value); row.prbServiceTouched=true; });
   });
   // แก้เลขที่ใบแจ้งหนี้เองได้รายแถว — normalize ให้เป็นรูปแบบเดียวกับที่เซิร์ฟเวอร์รับ
   $('inv-src-body').querySelectorAll('.inv-number-edit').forEach(function(input){
@@ -466,7 +503,7 @@ async function runInvoicePair(save,rows){
         // ส่งเฉพาะฝั่งที่มีจริง — BL ที่ไม่มีค่า NON VAT จะมีแค่ใบ V
         var numbers={},items={};
         pair.forEach(function(doc){numbers[doc.kind]=doc.number;items[doc.kind]=doc.items;});
-        return {settlementId:row.settlementId,bl:row.bl,numbers:numbers,items:items,wht:invWhtPayload(row)};
+        return {settlementId:row.settlementId,bl:row.bl,numbers:numbers,items:items,wht:invWhtPayload(row),prbService:invPrbPayload(row)};
       })});
       if(!res.ok){
         if(res.error==='invoice_number_used') throw new Error('เลขใบแจ้งหนี้ซ้ำ: '+(res.numbers||[]).join(', ')+' — กด "โหลดใหม่" แล้วเปลี่ยนเลขเริ่มต้น');
