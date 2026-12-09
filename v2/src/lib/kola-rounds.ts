@@ -1,8 +1,8 @@
-import { and, asc, eq, inArray } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, like } from 'drizzle-orm';
 import { db } from '@/db';
 import { kolaPlanRounds, transportRecords } from '@/db/schema';
 import { kolaDenied, renameBl } from './kola-transport';
-import { cleanOps, emptyResult, kolaPokeUrl, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
+import { cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
 import { planReschedule } from './plan-reschedule';
 import { blKeyOf, hasCosts, text } from './transport-clean';
 import { runTransportImport } from './transport-records';
@@ -68,7 +68,24 @@ const pendingRounds = () => db.select().from(kolaPlanRounds).where(eq(kolaPlanRo
 const recordOf = async (bl: string, transportDate: string) => (await db.select().from(transportRecords)
   .where(and(eq(transportRecords.blKey, blKeyOf(bl)), eq(transportRecords.transportDate, transportDate))).limit(1))[0];
 
-/** หน้าแพลนงาน → รอบที่รอรับทราบ (เก่าก่อน) · รายการลดที่แถวกรอกค่าใช้จ่ายแล้วติด costly ให้ติ๊กยืนยัน */
+const NOTICE_DAYS = 14;
+
+/** กระดิ่ง / pop-up "ERP KOLA ขอยกเลิกแพลน" — รอบที่มีรายการลดใน 14 วันล่าสุด ทั้งที่รอและรับทราบแล้ว (ใหม่ก่อน ไม่เกิน 50) */
+async function recentNotices() {
+  const since = new Date(Date.now() - NOTICE_DAYS * 86_400_000).toISOString();
+  const rows = await db.select({
+    id: kolaPlanRounds.id, sentAt: kolaPlanRounds.sentAt, sentBy: kolaPlanRounds.sentBy, receivedAt: kolaPlanRounds.receivedAt,
+    status: kolaPlanRounds.status, ackedAt: kolaPlanRounds.ackedAt, ackedBy: kolaPlanRounds.ackedBy, opsJson: kolaPlanRounds.opsJson
+  }).from(kolaPlanRounds)
+    .where(and(gte(kolaPlanRounds.receivedAt, since), like(kolaPlanRounds.opsJson, '%"remove"%')))
+    .orderBy(desc(kolaPlanRounds.sentAt)).limit(80);
+  return noticesOf(rows).slice(0, 50);
+}
+
+/**
+ * หน้าแพลนงาน → รอบที่รอรับทราบ (เก่าก่อน) · รายการลดที่แถวกรอกค่าใช้จ่ายแล้วติด costly ให้ติ๊กยืนยัน
+ * notices = รายการของกระดิ่งแจ้งเตือนที่หัวหน้า (ถามทุก 30 วินาทีจากทุกเมนู — kola-notices.js)
+ */
 export async function kolaRoundsPending(): Promise<ApiResult> {
   const rounds = await pendingRounds();
   const out = [];
@@ -78,13 +95,13 @@ export async function kolaRoundsPending(): Promise<ApiResult> {
       const rec = op.action === 'remove' ? await recordOf(op.bl, op.transportDate) : undefined;
       ops.push({
         action: op.action, bl: op.bl, prevBl: op.prevBl || '', source: op.source, transportDate: op.transportDate, fromDate: op.fromDate,
-        customer: op.customer, boxes: op.boxes, fields: op.fields,
+        customer: op.customer, boxes: op.boxes, fields: op.fields, reason: op.reason || '',
         costly: Boolean(rec && rec.importedFrom === 'kola' && hasCosts(rec)), key: removeKey(op.bl, op.transportDate)
       });
     }
     out.push({ id: r.id, sentAt: r.sentAt, sentBy: r.sentBy, receivedAt: r.receivedAt, ops });
   }
-  return { ok: true, rounds: out };
+  return { ok: true, rounds: out, notices: await recentNotices() };
 }
 
 const THAI_ERROR: Record<string, string> = {

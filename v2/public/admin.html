@@ -409,6 +409,7 @@
 <script src="/table-image.js"></script>
 <script src="/transport-table.js"></script>
 <script src="/transport-import.js"></script>
+<script src="/kola-notices.js"></script>
 <script src="/kola-rounds.js"></script>
 <script src="/sheet-check.js"></script>
 <script src="/wht-records.js"></script>
@@ -1648,6 +1649,7 @@ function enterApp(){
     : (isAccount ? 'invoice' : (isManager ? 'checkin' : 'dash')));
   if(isAccount) return;    // loadAll() ยิง action ที่ฝ่ายบัญชีไม่มีสิทธิ์ จะได้ forbidden เต็มหน้าจอ
   loadAll();
+  kolaNoticesStart();      // กระดิ่ง + pop-up + เสียง "ERP KOLA ขอยกเลิกแพลน" ที่หัวหน้า (kola-rounds.js · kola-notices.js)
 }
 
 // ---------- NAV ----------

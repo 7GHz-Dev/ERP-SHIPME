@@ -4,8 +4,30 @@
  * จนกว่าจะกด "รับทราบและปรับแพลน" ที่แถบนี้ — ระบบปรับตามทุกรอบที่ค้าง (เก่าก่อน) แล้วบอก KOLA ว่าใครรับทราบเมื่อไร
  * รายการลดที่แถวกรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว ต้องติ๊กยืนยันจึงลบ (ไม่ติ๊ก = คงแถวไว้)
  * เซิร์ฟเวอร์: src/lib/kola-rounds.ts (kolaRoundsPending · kolaRoundAck) • ใช้ $, api, state, esc, toast จาก admin.html
+ * คำขอยกเลิก (Request Cancellation ของหน้ากลาง KOLA) เด้ง pop-up + เสียง + กระดิ่งที่หัวหน้าทุกเมนู — kolaNoticesStart / kola-notices.js (9 ธ.ค. 69)
  */
 var kolaRounds = { loading:false, rounds:[], busy:false, last:null };
+var kolaNotices = null;
+
+/** กระดิ่งแจ้งเตือน "ERP KOLA ขอยกเลิกแพลน" — ผู้จัดการ / admin (คนที่กดรับทราบได้) · ถามทุก 30 วินาทีจากทุกเมนู */
+function kolaNoticesStart(){
+  if(kolaNotices || !window.KolaNotices || !state.user || ['admin','manager'].indexOf(state.user.role)<0 || !$('who')) return;
+  kolaNotices = KolaNotices.mount({
+    system:'shipme', user: state.user.username || state.user.name || 'user', anchor: $('who'),
+    load: function(){
+      return api({ action:'kolaRoundsPending', token:state.token }).then(function(res){
+        if(!res || !res.ok) throw new Error((res && res.error) || 'kolaRoundsPending');
+        return res.notices || [];
+      });
+    },
+    goLabel: 'ไปเมนูแพลนงาน (กดรับทราบ)',
+    go: function(){
+      switchTab('plan');
+      setTimeout(function(){ var b=$('kola-rounds'); if(b && !b.classList.contains('hidden')) b.scrollIntoView({ block:'start', behavior:'smooth' }); }, 700);
+    },
+    hint: 'ตารางขนส่ง / แพลนงานของ SHIPME ยังไม่เปลี่ยนจนกว่าผู้จัดการ / admin กด "รับทราบและปรับแพลน" ที่เมนูแพลนงาน · แถวที่กรอกค่าใช้จ่ายแล้วต้องติ๊กยืนยันจึงลบ'
+  });
+}
 
 var KR_ACTION = { add:['🟢 เพิ่ม','#dcfce7','#166534'], edit:['✏️ แก้','#fef9c3','#854d0e'], move:['📅 ย้ายวัน','#dbeafe','#1e40af'], remove:['❌ ลด','#fee2e2','#991b1b'] };
 var KR_FIELD = { bl:'เลข BL', transportDate:'วันลาก', source:'ไฟล์งาน', containers:'ตู้', quantity:'จำนวนตู้', eta:'ETA', port:'ท่า', customer:'ชิปเปอร์', vessel:'สายเรือ', vesselName:'เรือ' };
@@ -37,9 +59,10 @@ function krOpHtml(op){
   var costly = op.action==='remove' && op.costly
     ? '<label style="display:block;margin-top:3px;color:#991b1b;font-weight:600"><input type="checkbox" class="kr-force" value="'+esc(op.key)+'"> '
       + 'แถวนี้กรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว — ติ๊กเพื่อลบทิ้ง (ไม่ติ๊ก = คงแถวไว้)</label>' : '';
+  var why = op.action==='remove' && op.reason ? '<div style="margin-top:2px;color:#991b1b;font-weight:600">เหตุผลที่ขอยกเลิก: '+esc(op.reason)+'</div>' : '';
   return '<li style="margin:4px 0"><span class="badge" style="background:'+a[1]+';color:'+a[2]+'">'+a[0]+'</span> '
     + '<b style="font-family:ui-monospace,Menlo,monospace">'+esc(op.bl)+'</b>'+(op.customer?' · '+esc(op.customer):'')
-    + ' <span class="muted">· '+esc(detail.join(' · '))+'</span>'+costly+'</li>';
+    + ' <span class="muted">· '+esc(detail.join(' · '))+'</span>'+why+costly+'</li>';
 }
 
 function kolaRoundsRender(){
@@ -99,6 +122,7 @@ function kolaRoundsAck(){
     }
     kolaRounds.rounds=[];
     kolaRoundsLoad();
+    if(kolaNotices) kolaNotices.refresh();   // กระดิ่งเปลี่ยนเป็น "รับทราบแล้ว" ทันที
     // แพลนงานของวันที่เปิดอยู่ดึงใหม่ให้เห็นงานที่เพิ่ม / ลด
     if(typeof plan!=='undefined' && plan.date && typeof plOpen==='function'){
       if(plan.dirty) toast('แพลนที่เปิดอยู่ยังไม่ได้บันทึก — บันทึกแล้วกด "ดึงงาน" เพื่อดูงานที่เพิ่ม / ลด', 6000);

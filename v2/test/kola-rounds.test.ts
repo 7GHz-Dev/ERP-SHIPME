@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cleanOps, emptyResult, kolaPokeUrl, removeKey, summaryOf } from '../src/lib/kola-round-rules';
+import { cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf } from '../src/lib/kola-round-rules';
 
 /** รอบการส่งแพลนลากตู้จาก ERP-KOLA ที่รอรับทราบ — ตัวตรวจรายการของรอบ + สรุปผลที่ส่งกลับ KOLA */
 
@@ -55,4 +55,38 @@ test('kolaPokeUrl points at the KOLA plan hub on the same site as the other KOLA
   assert.equal(kolaPokeUrl({ KOLA_SPECIALS_URL: 'not a url' }), 'https://erp-kola.vercel.app/api/tr/poke');
   assert.equal(kolaPokeUrl({ KOLA_SPECIALS_URL: '  ' }), 'https://erp-kola.vercel.app/api/tr/poke');
   assert.equal(kolaPokeUrl({ KOLA_SPECIALS_URL: 'ftp://kola.example.com/x' }), 'https://erp-kola.vercel.app/api/tr/poke');
+});
+
+test('cleanOps keeps the Request Cancellation reason on remove only', () => {
+  const [rm, add] = cleanOps([op({ action: 'remove', row: undefined, reason: '  ลูกค้า\n  เลื่อนเรือ  ' }), op({ reason: 'ไม่ใช่การยกเลิก' })]);
+  assert.equal(rm.reason, 'ลูกค้า เลื่อนเรือ');
+  assert.equal(add.reason, undefined);
+  assert.equal(cleanOps([op({ action: 'remove', row: undefined, reason: 'ก'.repeat(300) })])[0].reason?.length, 200);
+  assert.equal('reason' in cleanOps([op({ action: 'remove', row: undefined, reason: '   ' })])[0], false);
+});
+
+/** แถวของ kola_plan_rounds แบบที่ drizzle คืนมา */
+const dbRound = (over: Record<string, unknown> = {}) => ({
+  id: 'TRB-NEW', sentAt: '2026-12-09T03:00:00.000Z', sentBy: 'NAMKANG', receivedAt: '2026-12-09T03:00:05.000Z',
+  status: 'pending', ackedAt: null as string | null, ackedBy: '', opsJson: '[]', ...over
+});
+
+test('noticesOf: only rounds that cancel something, newest first, with reason and the cancelled BLs', () => {
+  const list = noticesOf([
+    dbRound({ id: 'TRB-ADD', opsJson: JSON.stringify([op()]) }),
+    dbRound({ id: 'TRB-OLD', sentAt: '2026-12-08T01:00:00.000Z', receivedAt: '2026-12-08T01:00:02.000Z', status: 'acked',
+      ackedAt: '2026-12-08T02:00:00.000Z', ackedBy: 'สมชาย', opsJson: JSON.stringify([op({ action: 'remove', row: undefined, bl: 'B1', boxes: 2 })]) }),
+    dbRound({ opsJson: JSON.stringify([op(), op({ action: 'remove', row: undefined, bl: 'B2', customer: 'XYZ CO.', boxes: 1, reason: 'ลูกค้ายกเลิก' })]) }),
+    dbRound({ id: 'TRB-BAD', opsJson: 'not json' })
+  ]);
+  assert.deepEqual(list.map((n) => n.id), ['TRB-NEW', 'TRB-OLD']);
+  assert.deepEqual(list[0], {
+    id: 'TRB-NEW', sentAt: '2026-12-09T03:00:00.000Z', receivedAt: '2026-12-09T03:00:05.000Z', by: 'NAMKANG', reason: 'ลูกค้ายกเลิก',
+    pending: true, ackedBy: '', ackedAt: null,
+    items: [{ bl: 'B2', customer: 'XYZ CO.', date: '2026-12-08', source: 'MAESOT FREEZONE', boxes: 1 }]   // เฉพาะรายการยกเลิก ไม่รวมรายการเพิ่ม
+  });
+  assert.equal(list[1].pending, false);
+  assert.equal(list[1].ackedBy, 'สมชาย');
+  assert.equal(list[1].ackedAt, '2026-12-08T02:00:00.000Z');
+  assert.equal(list[1].reason, '');
 });

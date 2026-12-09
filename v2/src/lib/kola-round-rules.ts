@@ -18,6 +18,8 @@ export type RoundOp = {
   fields: Record<string, [string, string]>; customer: string; boxes: number;
   /** เลข BL เดิม เมื่องาน KOLA แก้เลข BL หลังส่ง */
   prevBl?: string;
+  /** เหตุผลขอยกเลิก (เฉพาะรายการลดจากปุ่ม Request Cancellation ของหน้ากลาง KOLA) — แสดงใน pop-up / กระดิ่ง / แถบรอรับทราบ */
+  reason?: string;
   row?: RoundRow;
 };
 
@@ -40,10 +42,12 @@ export function cleanOps(input: unknown): RoundOp[] {
       if (Array.isArray(v)) fields[text(k, 40)] = [text(v[0], 300), text(v[1], 300)];
     }
     const prevBl = text(o?.prevBl, 120);
+    const reason = action === 'remove' ? text(o?.reason, 1000).replace(/\s+/g, ' ').slice(0, 200) : '';
     out.push({
       action, bl, source: text(o?.source, 40), transportDate, fromDate, fields,
       customer: text(o?.customer, 200), boxes: Math.max(0, Math.round(Number(o?.boxes) || 0)),
       ...(prevBl && blKeyOf(prevBl) !== blKeyOf(bl) ? { prevBl } : {}),
+      ...(reason ? { reason } : {}),
       ...(action !== 'remove' ? {
         row: {
           transportDate, eta: text(r.eta, 10), customer: text(r.customer, 200), quantity: Math.max(0, Math.round(Number(r.quantity) || 0)),
@@ -77,6 +81,36 @@ export function summaryOf(r: RoundResult): string {
     r.kept.length ? `คงไว้เพราะกรอกค่าใช้จ่ายแล้ว ${r.kept.length} (${few(r.kept)})` : '',
     r.errors.length ? `ทำไม่ได้ ${r.errors.length} (${few(r.errors)})` : ''
   ].filter(Boolean).join(' · ') || 'ไม่มีอะไรต้องปรับ';
+}
+
+/**
+ * กระดิ่ง / pop-up "ERP KOLA ขอยกเลิกแพลน" (public/kola-notices.js) — ผู้ใช้กำหนด 9 ธ.ค. 69
+ * 1 รอบที่มีรายการลด = 1 การแจ้งเตือน (KOLA กด Request Cancellation 1 ครั้ง = 1 รอบ) · เฉพาะ BL ที่ขอยกเลิก · ใหม่ก่อน
+ */
+export type KolaNotice = {
+  id: string; sentAt: string; receivedAt: string; by: string; reason: string;
+  /** ยังรอทีม SHIPME กดรับทราบ */
+  pending: boolean; ackedBy: string; ackedAt: string | null;
+  items: { bl: string; customer: string; date: string; source: string; boxes: number }[];
+};
+type NoticeRound = {
+  id: string; sentAt: string; sentBy: string; receivedAt: string; status: string; ackedAt: string | null; ackedBy: string; opsJson: string;
+};
+
+export function noticesOf(rounds: NoticeRound[]): KolaNotice[] {
+  const out: KolaNotice[] = [];
+  for (const r of rounds) {
+    let raw: unknown = [];
+    try { raw = JSON.parse(r.opsJson); } catch { continue; }
+    const removes = cleanOps(raw).filter((o) => o.action === 'remove');
+    if (!removes.length) continue;
+    out.push({
+      id: r.id, sentAt: r.sentAt, receivedAt: r.receivedAt, by: r.sentBy || '', reason: removes.find((o) => o.reason)?.reason ?? '',
+      pending: r.status === 'pending', ackedBy: r.ackedBy || '', ackedAt: r.ackedAt || null,   // ยังไม่รับทราบ = '' ในตาราง
+      items: removes.map((o) => ({ bl: o.bl, customer: o.customer, date: o.transportDate, source: o.source, boxes: o.boxes }))
+    });
+  }
+  return out.sort((a, b) => Date.parse(b.sentAt) - Date.parse(a.sentAt));
 }
 
 /** คีย์ของรายการลดที่ต้องยืนยัน (BL + วันลาก) — หน้าเว็บส่งกลับมาใน force */
