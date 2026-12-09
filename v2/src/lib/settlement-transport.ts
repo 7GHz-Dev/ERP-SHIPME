@@ -53,8 +53,9 @@ export async function settlementExtrasToTransport(jobs: { bl: string; date: stri
       db.select().from(transportRecords).where(and(inArray(transportRecords.blKey, keys), gte(transportRecords.transportDate, SYSTEM_FROM))),
       db.select({ inspectDate: settlements.inspectDate, rowsJson: settlements.rowsJson }).from(settlements)
         .where(and(gte(settlements.inspectDate, from), lte(settlements.inspectDate, to))),
-      db.select({ inspectDate: overtimeRequests.inspectDate, itemsJson: overtimeRequests.itemsJson }).from(overtimeRequests)
-        .where(and(gte(overtimeRequests.inspectDate, from), lte(overtimeRequests.inspectDate, to)))
+      // วันที่ขอมาก่อนวันตรวจปล่อย — ดูย้อนเพิ่ม 14 วัน · แต่ละรายการจับคู่ด้วยวันตรวจปล่อยของตัวเอง (items[].date)
+      db.select({ requestDate: overtimeRequests.requestDate, itemsJson: overtimeRequests.itemsJson }).from(overtimeRequests)
+        .where(and(gte(overtimeRequests.requestDate, shift(from, -14)), lte(overtimeRequests.requestDate, to)))
     ]);
     // ยอดรวมต่อแถวตาราง จากทุกใบปิดบัญชีที่ชี้มาแถวนั้น
     const sums = new Map<string, { overtime: number; seal: number }>();
@@ -69,10 +70,10 @@ export async function settlementExtrasToTransport(jobs: { bl: string; date: stri
     }
     // เวรขอล่วงเวลา → บวกเข้าค่าล่วงเวลาของแถวเดียวกัน
     for (const list of otLists) {
-      for (const item of safeJson<{ bl?: unknown; amount?: unknown }[]>(list.itemsJson, [])) {
+      for (const item of safeJson<{ bl?: unknown; amount?: unknown; date?: unknown }[]>(list.itemsJson, [])) {
         const key = blKeyOf(item?.bl);
         if (!key || !keys.includes(key)) continue;
-        const rec = pickRecord(recs, key, list.inspectDate);
+        const rec = pickRecord(recs, key, /^\d{4}-\d{2}-\d{2}$/.test(String(item?.date ?? '')) ? String(item.date) : list.requestDate);
         if (!rec) continue;
         const cur = sums.get(rec.id) || { overtime: 0, seal: 0 };
         sums.set(rec.id, { overtime: round2(cur.overtime + num(item?.amount)), seal: cur.seal });

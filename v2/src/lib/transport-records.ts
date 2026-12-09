@@ -243,16 +243,18 @@ async function overtimeDuty(recs: (typeof transportRecords.$inferSelect)[]) {
   const DAY = 864e5, t = (d: string) => Date.parse(`${d}T00:00:00Z`);
   const shift = (d: string, n: number) => new Date(t(d) + n * DAY).toISOString().slice(0, 10);
   const dates = recs.map((r) => r.transportDate).sort();
-  const lists = await db.select({ date: overtimeRequests.inspectDate, itemsJson: overtimeRequests.itemsJson }).from(overtimeRequests)
-    .where(and(gte(overtimeRequests.inspectDate, shift(dates[0], -30)), lte(overtimeRequests.inspectDate, shift(dates[dates.length - 1], 30))));
+  // วันที่ขอมาก่อนวันตรวจปล่อย (ดูย้อนเพิ่ม 14 วัน) · แต่ละรายการจับคู่ด้วยวันตรวจปล่อยของตัวเอง (items[].date — รายการเก่า = วันที่ของรายการ)
+  const lists = await db.select({ date: overtimeRequests.requestDate, itemsJson: overtimeRequests.itemsJson }).from(overtimeRequests)
+    .where(and(gte(overtimeRequests.requestDate, shift(dates[0], -44)), lte(overtimeRequests.requestDate, shift(dates[dates.length - 1], 30))));
   for (const list of lists) {
-    for (const item of safeJson<{ bl?: unknown; amount?: unknown }[]>(list.itemsJson, [])) {
+    for (const item of safeJson<{ bl?: unknown; amount?: unknown; date?: unknown }[]>(list.itemsJson, [])) {
       const key = blKeyOf(item?.bl), amount = Number(item?.amount) || 0;
       if (!key || amount <= 0) continue;
+      const day = /^\d{4}-\d{2}-\d{2}$/.test(String(item?.date ?? '')) ? String(item.date) : list.date;
       const mine = recs.filter((r) => r.blKey === key);
-      const rec = mine.find((r) => r.transportDate === list.date)
-        || mine.filter((r) => Math.abs(t(r.transportDate) - t(list.date)) <= 30 * DAY)
-          .sort((a, b) => Math.abs(t(a.transportDate) - t(list.date)) - Math.abs(t(b.transportDate) - t(list.date)))[0];
+      const rec = mine.find((r) => r.transportDate === day)
+        || mine.filter((r) => Math.abs(t(r.transportDate) - t(day)) <= 30 * DAY)
+          .sort((a, b) => Math.abs(t(a.transportDate) - t(day)) - Math.abs(t(b.transportDate) - t(day)))[0];
       if (rec) out.set(rec.id, round2((out.get(rec.id) || 0) + amount));
     }
   }

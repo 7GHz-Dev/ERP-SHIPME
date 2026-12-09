@@ -577,16 +577,17 @@ export const jobPlanItems = pgTable('job_plan_items', {
 ]);
 
 /**
- * เวรขอล่วงเวลา (ไม่รวมปิดบัญชี) — ผู้จัดการเลือกชุดงาน (BL) จากแพลนของวันนั้น + ชิปปิ้งที่ไปขอล่วงเวลา
+ * เวรขอล่วงเวลา (ไม่รวมปิดบัญชี) — ผู้จัดการเลือกชุดงาน (BL) จากแพลนของวันตรวจปล่อย + ชิปปิ้งที่ไปขอล่วงเวลา
  * 1 ชุด = 2 ใบ ใบละ 200 บาท (เก็บยอดไว้ในรายการ ราคาเปลี่ยนภายหลังไม่กระทบรายการเก่า) — overtime-requests.ts
- * 1 BL อยู่ได้รายการเดียวต่อวัน
+ * BL + วันตรวจปล่อยเดียวกันอยู่ได้รายการเดียว
  */
 export const overtimeRequests = pgTable('overtime_requests', {
   id: text('id').primaryKey(),
-  inspectDate: text('inspect_date').notNull(),
+  // วันที่ไปขอล่วงเวลา (ครอบคลุมได้หลายวันตรวจปล่อย — items_json[].date) · คอลัมน์ชื่อเดิม inspect_date
+  requestDate: text('inspect_date').notNull(),
   username: citext('username').notNull(),                       // ชิปปิ้งที่ไปขอล่วงเวลา
   shipperName: text('shipper_name').notNull().default(''),
-  itemsJson: text('items_json').notNull().default('[]'),       // [{ bl, source, group, slips, amount }]
+  itemsJson: text('items_json').notNull().default('[]'),       // [{ bl, date (วันตรวจปล่อย), source, group, slips, amount, owner, ownerName }]
   sets: integer('sets').notNull().default(0),
   slips: integer('slips').notNull().default(0),
   amount: doublePrecision('amount').notNull().default(0),
@@ -594,7 +595,7 @@ export const overtimeRequests = pgTable('overtime_requests', {
   createdAt: text('created_at').notNull(),
   updatedBy: citext('updated_by').notNull().default(''),
   updatedAt: text('updated_at').notNull()
-}, (t) => [index('overtime_requests_date_idx').on(t.inspectDate)]);
+}, (t) => [index('overtime_requests_date_idx').on(t.requestDate)]);
 
 /** รูปแผนที่นัดหมายคนขับรถ (แผนที่ + รูปหน้างานจริง รวมเป็นไฟล์เดียว) — ผูกท่าไว้เพื่อเลือกให้อัตโนมัติ */
 export const meetingMaps = pgTable('meeting_maps', {

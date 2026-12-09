@@ -615,10 +615,14 @@
         <button class="subbtn" data-sub="settle">ปิดบัญชี</button>
         <button class="subbtn hidden" id="subbtn-sheet" data-sub="sheet">ใบปิดบัญชี (รูป)</button>
         <button class="subbtn" data-sub="portassign">ชิปปิ้งประจำท่า</button>
+        <button class="subbtn" data-sub="otdates">เวรขอล่วงเวลา</button>
         <button class="subbtn" data-sub="maps">แผนที่นัดหมาย / SMS</button>
         <button class="subbtn" data-sub="mpoints">จุดนัดพบ / X-Ray</button>
         <button class="subbtn" data-sub="transport">ตรวจสอบการเชื่อมต่อ</button>
       </div>
+
+      <!-- ตั้งค่า: เวรขอล่วงเวลา — วันที่ไปขอ → วันตรวจปล่อย (plan-overtime.js initOtDates) -->
+      <div id="sub-otdates" class="hidden"></div>
 
       <!-- ตั้งค่า: ชิปปิ้งประจำท่า (รายเดือน) — แพลนงานใช้เลือกชิปปิ้งให้อัตโนมัติ -->
       <div id="sub-portassign" class="hidden">
@@ -1713,7 +1717,7 @@ function switchTab(name){
 }
 
 // ---------- ตั้งค่าระบบ: แท็บย่อย รายการเบิก / ปิดบัญชี / ตรวจสอบการเชื่อมต่อ ----------
-var SETTINGS_SUBS = ['claim','settle','sheet','portassign','maps','mpoints','transport'];
+var SETTINGS_SUBS = ['claim','settle','sheet','portassign','otdates','maps','mpoints','transport'];
 
 Array.prototype.forEach.call(document.querySelectorAll('.subbtn'), function(b){
   b.addEventListener('click', function(){ switchSub(b.getAttribute('data-sub')); });
@@ -1734,6 +1738,7 @@ function switchSub(name){
   });
   SETTINGS_SUBS.forEach(function(s){ $('sub-'+s).classList.toggle('hidden', s!==name); });
   if(name==='portassign') initPortAssign();
+  if(name==='otdates') initOtDates();
   if(name==='maps') initMaps();
   if(name==='mpoints') initMeetingPoints();
 }
