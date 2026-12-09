@@ -1653,8 +1653,15 @@ function enterApp(){
   // ลิงก์จากแจ้งเตือน LINE เปิดแท็บที่ต้องการตรง ๆ (?tab=shipask) — เฉพาะแท็บที่บทบาทนี้เห็น
   var askTab = new URLSearchParams(location.search).get('tab');
   var askBtn = askTab && document.querySelector('.navbtn[data-tab="'+askTab.replace(/[^a-z]/g,'')+'"]');
-  switchTab(askBtn && !askBtn.classList.contains('hidden') ? askBtn.getAttribute('data-tab')
+  // กด refresh / F5 = อยู่หน้าเดิม (แท็บ + เมนูย่อย จำไว้ในแท็บเบราว์เซอร์นี้ — navMemory) · ลิงก์ ?tab= มาก่อน
+  var mem = navMemory();
+  var memBtn = mem.tab && document.querySelector('.navbtn[data-tab="'+String(mem.tab).replace(/[^a-z]/g,'')+'"]');
+  if(mem.psub) window.__planSub = mem.psub;
+  var first = askBtn && !askBtn.classList.contains('hidden') ? askBtn.getAttribute('data-tab')
+    : (memBtn && !memBtn.classList.contains('hidden') ? memBtn.getAttribute('data-tab')
     : (isAccount ? 'invoice' : (isManager ? 'checkin' : 'dash')));
+  switchTab(first);
+  if(first==='settings' && mem.sub) switchSub(mem.sub);
   if(isAccount) return;    // loadAll() ยิง action ที่ฝ่ายบัญชีไม่มีสิทธิ์ จะได้ forbidden เต็มหน้าจอ
   loadAll();
   kolaNoticesStart();      // กระดิ่ง + pop-up + เสียง ทุกการเปลี่ยนแพลนจาก ERP KOLA ที่หัวหน้า (kola-rounds.js · kola-notices.js)
@@ -1667,6 +1674,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.navbtn'), function(t){
 /** แพลนงาน ↔ รับ Transport Request ↔ เวรขอล่วงเวลา */
 function planSub(which){
   window.__planSub = which;
+  navMemory({ psub:which });
   Array.prototype.forEach.call(document.querySelectorAll('#planx .subbtn'), function(b){ b.classList.toggle('active', b.getAttribute('data-psub')===which); });
   $('tab-plan').classList.toggle('hidden', which!=='plan');
   $('tab-tr').classList.toggle('hidden', which!=='tr');
@@ -1689,7 +1697,15 @@ function kolaBoardLoad(){
 Array.prototype.forEach.call(document.querySelectorAll('#planx .subbtn'), function(b){
   b.addEventListener('click', function(){ planSub(b.getAttribute('data-psub')); });
 });
+/** หน้าที่เปิดอยู่ (แท็บหลัก · เมนูย่อยแพลนงาน · เมนูย่อยตั้งค่า) — เก็บใน sessionStorage ให้ F5 กลับมาหน้าเดิม */
+function navMemory(patch){
+  var cur={};
+  try { cur=JSON.parse(sessionStorage.getItem('admNav')||'{}')||{}; } catch(e){ cur={}; }
+  if(patch){ for(var k in patch) cur[k]=patch[k]; try { sessionStorage.setItem('admNav', JSON.stringify(cur)); } catch(e){} }
+  return cur;
+}
 function switchTab(name){
+  navMemory({ tab:name });
   Array.prototype.forEach.call(document.querySelectorAll('.navbtn'), function(t){ t.classList.toggle('active', t.getAttribute('data-tab')===name); });
   ['checkin','dash','attend','claim','settle','plan','shipask','sheetcheck','transport','invoice','wht','whtrec','income','reconcile','ledger','receipt','leave','emp','settings'].forEach(function(s){ $('tab-'+s).classList.toggle('hidden', s!==name); });
   // เมนูย่อยของแพลนงาน — tab-tr ไม่อยู่ในรายการแท็บหลัก จึงซ่อน/แสดงเอง
@@ -1733,6 +1749,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.go-settings'), function
 function switchSub(name){
   if(SETTINGS_SUBS.indexOf(name)<0) name='claim';
   if(name==='sheet' && !canEditSheet()) name='claim';        // หน้าตารูปใบปิดบัญชี = เฉพาะ admin
+  navMemory({ sub:name });
   Array.prototype.forEach.call(document.querySelectorAll('.subbtn'), function(b){
     b.classList.toggle('active', b.getAttribute('data-sub')===name);
   });
