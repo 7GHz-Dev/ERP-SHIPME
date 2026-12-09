@@ -25,6 +25,8 @@ function otYmd(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,
 function otDmy(ymd){ var p=String(ymd||'').split('-'); return p.length===3 ? p[2]+'/'+p[1]+'/'+p[0] : ymd; }
 function otKey(bl){ return String(bl==null?'':bl).toUpperCase().replace(/\s+/g,''); }
 function otMoney(n){ return Number(n||0).toLocaleString('en-US', { maximumFractionDigits:2 }); }
+/** เลข BL ในรูป — แบบ "KG1222026-74557(ONEYTYOGM5970300)" ใช้เลขในวงเล็บ (ตามตัวอย่างของผู้ใช้) */
+function otShowBl(bl){ var m=String(bl||'').match(/\(([^()]+)\)\s*$/); return m ? m[1].trim() : String(bl||'').trim(); }
 function otSetPrice(){ var d=ot.data||{}; return (d.slipsPerSet||2)*(d.slipPrice||200); }
 
 function initPlanOvertime(){
@@ -282,7 +284,7 @@ function otLines(l){
     var slips=items.reduce(function(a, it){ return a+(it.slips||0); }, 0), amt=items.reduce(function(a, it){ return a+(it.amount||0); }, 0);
     if(n) out.push({ t:'', k:'gap' });
     out.push({ t:g+' '+slips+' ใบ = '+otMoney(amt)+' บาท', k:'group' });
-    items.forEach(function(it){ n++; out.push({ t:n+'. BL : '+it.bl, k:'bl' }); });
+    items.forEach(function(it){ n++; out.push({ t:n+'. BL : '+otShowBl(it.bl), k:'bl' }); });
   });
   out.push({ t:'', k:'gap' });
   out.push({ t:'รวม '+l.sets+' BL '+l.slips+' ใบ '+otMoney(l.amount)+' บาท', k:'total' });
