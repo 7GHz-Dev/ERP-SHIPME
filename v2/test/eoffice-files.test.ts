@@ -1,27 +1,45 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from '@/db';
-import { transportDocs, transportRecords } from '@/db/schema';
+import { jobPlanItems, jobPlans, transportDocs, transportRecords } from '@/db/schema';
 import { eofficeFiles, eofficeQuery } from '@/lib/eoffice-files';
 
+const TODAY = '2026-12-10';
+const AT = '2026-12-09T00:00:00Z';
 const doc = (id: string, bl: string, fileName: string, at: string, extra: Partial<typeof transportDocs.$inferInsert> = {}) => ({
   id, bl, blKey: bl.toUpperCase().replace(/[^A-Z0-9]/g, ''), kind: 'EOFFICE', fileName,
   storageKey: `kola-docs/x/${id}.pdf`, size: 1000, current: true, uploadedAt: at, ...extra
 });
+const item = (id: string, date: string, bl: string, port: string) =>
+  ({ id, inspectDate: date, bl, port, createdAt: AT, updatedAt: AT } as any);
+const ids = (res: any) => res.rows.map((r: any) => r.id);
 
 before(async () => {
   await db.delete(transportDocs);
   await db.insert(transportDocs).values([
-    doc('EO1', 'ONEY TYO 1111', 'ONEYTYO1111.pdf', '2026-12-09T01:00:00Z'),
-    doc('EO2', 'MEDU-2222', 'e-office 2222.pdf', '2026-12-09T03:00:00Z'),
+    doc('EO1', 'ONEY TYO 1111', 'ONEYTYO1111.pdf', '2026-12-09T01:00:00Z'),   // แพลนวันนี้ → ยังไม่ปล่อย
+    doc('EO2', 'MEDU-2222', 'e-office 2222.pdf', '2026-12-09T03:00:00Z'),      // แพลนเมื่อวาน + วันนี้ → ล่าสุด = วันนี้
     doc('EO3', 'MEDU-2222', 'old.pdf', '2026-12-08T03:00:00Z', { current: false }),
-    doc('EO4', 'COSU3333', '9988776655.pdf', '2026-12-09T02:00:00Z'),
+    doc('EO4', 'COSU3333', '9988776655.pdf', '2026-12-09T02:00:00Z'),          // แพลนเมื่อวาน → ปล่อยแล้ว
+    doc('EO5', 'HLCU4444', 'HLCU4444.pdf', '2026-12-09T05:00:00Z'),            // ไม่อยู่ในแพลน → ยังไม่ปล่อย (ท้าย)
+    doc('EO6', 'ZIMU5555', 'ZIMU5555.pdf', '2026-12-09T00:30:00Z'),            // แพลนพรุ่งนี้
     doc('DC1', 'COSU3333', 'COSU3333.pdf', '2026-12-09T04:00:00Z', { kind: 'DECL' })
+  ]);
+  await db.delete(jobPlanItems);
+  await db.delete(jobPlans);
+  await db.insert(jobPlans).values(['2026-12-09', '2026-12-10', '2026-12-11'].map((d) => ({ inspectDate: d, createdAt: AT, updatedAt: AT } as any)));
+  await db.insert(jobPlanItems).values([
+    item('P1', '2026-12-10', 'ONEYTYO1111', 'A0'),
+    item('P2', '2026-12-09', 'MEDU2222', 'B5'),
+    item('P3', '2026-12-10', 'MEDU 2222', ''),        // วันล่าสุดไม่มีท่า → ใช้ท่าของวันก่อน
+    item('P4', '2026-12-09', 'COSU3333', 'C1C2'),
+    item('P5', '2026-12-11', 'ZIMU5555', '')          // ไม่มีท่าในแพลน → ใช้ของตารางขนส่ง
   ]);
   await db.delete(transportRecords);
   await db.insert(transportRecords).values([
-    { id: 'TR1', transportDate: '2026-12-10', customer: 'ACME', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: '2026-12-09T00:00:00Z', updatedAt: '2026-12-09T00:00:00Z' } as any,
-    { id: 'TR2', transportDate: '2026-12-12', customer: 'ACME2', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: '2026-12-09T00:00:00Z', updatedAt: '2026-12-09T00:00:00Z' } as any
+    { id: 'TR1', transportDate: '2026-12-10', customer: 'ACME', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: AT, updatedAt: AT } as any,
+    { id: 'TR2', transportDate: '2026-12-12', customer: 'ACME2', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: AT, updatedAt: AT } as any,
+    { id: 'TR3', transportDate: '2026-12-11', customer: 'Z', bl: 'ZIMU5555', blKey: 'ZIMU5555', port: 'KERRY', createdAt: AT, updatedAt: AT } as any
   ]);
 });
 
@@ -30,23 +48,34 @@ test('eofficeQuery strips to A-Z0-9 (no LIKE wildcards)', () => {
   assert.equal(eofficeQuery(''), '');
 });
 
-test('lists current E-Office files only, newest first, with transport info', async () => {
-  const res: any = await eofficeFiles({});
+test('pending tab: plan today or later (nearest first), then not in plan; with port', async () => {
+  const res: any = await eofficeFiles({}, TODAY);
   assert.equal(res.ok, true);
-  assert.deepEqual(res.rows.map((r: any) => r.id), ['EO2', 'EO4', 'EO1']);
-  const r2 = res.rows[0];
-  assert.equal(r2.transportDate, '2026-12-12');
-  assert.equal(r2.customer, 'ACME2');
-  assert.equal(res.more, false);
+  assert.equal(res.tab, 'pending');
+  assert.deepEqual(res.counts, { pending: 4, released: 1 });
+  assert.deepEqual(ids(res), ['EO2', 'EO1', 'EO6', 'EO5']);
+  const by = Object.fromEntries(res.rows.map((r: any) => [r.id, r]));
+  assert.equal(by.EO1.port, 'A0');
+  assert.equal(by.EO2.port, 'B5');
+  assert.equal(by.EO2.inspectDate, '2026-12-10');
+  assert.equal(by.EO2.transportDate, '2026-12-12');
+  assert.equal(by.EO2.customer, 'ACME2');
+  assert.equal(by.EO6.port, 'KERRY');
+  assert.equal(by.EO5.port, '');
+  assert.equal(by.EO5.inspectDate, '');
 });
 
-test('search by BL ignores spaces/dashes; also matches file name', async () => {
-  const a: any = await eofficeFiles({ q: 'oneytyo 1111' });
-  assert.deepEqual(a.rows.map((r: any) => r.id), ['EO1']);
-  const b: any = await eofficeFiles({ q: 'MEDU2222' });
-  assert.deepEqual(b.rows.map((r: any) => r.id), ['EO2']);
-  const c: any = await eofficeFiles({ q: '998877' });   // ชื่อไฟล์เป็นเลข ไม่ตรง BL
-  assert.deepEqual(c.rows.map((r: any) => r.id), ['EO4']);
-  const d: any = await eofficeFiles({ q: 'NOPE' });
-  assert.equal(d.rows.length, 0);
+test('released tab: plan before today', async () => {
+  const res: any = await eofficeFiles({ tab: 'released' }, TODAY);
+  assert.deepEqual(ids(res), ['EO4']);
+  assert.equal(res.rows[0].port, 'C1C2');
+});
+
+test('search by BL ignores spaces/dashes; also matches file name; counts per tab', async () => {
+  assert.deepEqual(ids(await eofficeFiles({ q: 'oneytyo 1111' }, TODAY)), ['EO1']);
+  assert.deepEqual(ids(await eofficeFiles({ q: 'MEDU2222' }, TODAY)), ['EO2']);
+  const c: any = await eofficeFiles({ q: '998877' }, TODAY);   // ชื่อไฟล์เป็นเลข อยู่แท็บปล่อยแล้ว
+  assert.equal(c.rows.length, 0);
+  assert.deepEqual(c.counts, { pending: 0, released: 1 });
+  assert.deepEqual(ids(await eofficeFiles({ q: '998877', tab: 'released' }, TODAY)), ['EO4']);
 });

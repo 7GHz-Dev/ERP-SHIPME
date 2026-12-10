@@ -23,7 +23,24 @@
   .meta { font-size:13px; color:#64748b; margin:2px 2px 10px; }
   .card { display:flex; align-items:center; gap:12px; background:#fff; border-radius:14px; padding:12px 12px 12px 14px; margin-bottom:10px; box-shadow:0 1px 3px rgba(15,23,42,.08); text-decoration:none; color:inherit; min-height:56px; }
   .card:active { background:#eff6ff; }
-  .card .ic { flex:none; width:42px; height:42px; border-radius:10px; background:#fee2e2; color:#b91c1c; font-weight:700; font-size:12px; display:flex; align-items:center; justify-content:center; }
+  .tabs { display:flex; gap:6px; margin-top:10px; background:rgba(255,255,255,.12); border-radius:12px; padding:4px; }
+  .tabs button { flex:1; border:0; border-radius:9px; padding:10px 6px; min-height:44px; background:transparent; color:#fff; font-size:15px; font-weight:600; cursor:pointer; font-family:inherit; }
+  .tabs button.on { background:#fff; color:#1f3a5f; }
+  .tabs button .n { display:inline-block; min-width:22px; margin-left:6px; padding:1px 7px; border-radius:999px; background:rgba(255,255,255,.22); font-size:13px; }
+  .tabs button.on .n { background:#1f3a5f; color:#fff; }
+  /* ท่าเรือ — ป้ายใหญ่ด้านซ้ายของแต่ละไฟล์ */
+  .card .port { flex:none; min-width:64px; max-width:96px; min-height:52px; box-sizing:border-box; padding:6px 8px; border-radius:12px; background:#1d4ed8; color:#fff; display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; }
+  .card .port small { font-size:10px; font-weight:600; opacity:.85; letter-spacing:.3px; }
+  .card .port b { font-size:20px; line-height:1.1; font-weight:800; word-break:break-word; }
+  .card .port b.long { font-size:14px; }
+  .card .port.none { background:#e2e8f0; color:#64748b; }
+  .card .port.none b { font-size:13px; }
+  .card.done .port { background:#475569; }
+  .card .when { display:inline-block; margin-top:4px; font-size:12px; font-weight:600; padding:2px 8px; border-radius:999px; background:#dcfce7; color:#166534; }
+  .card .when.today { background:#fef3c7; color:#92400e; }
+  .card .when.none { background:#f1f5f9; color:#64748b; }
+  .card.done .when { background:#e2e8f0; color:#334155; }
+  .other { display:block; width:100%; margin-top:10px; padding:12px; border:1px dashed #94a3b8; border-radius:12px; background:#fff; color:#1f3a5f; font-size:14px; font-weight:600; cursor:pointer; font-family:inherit; }
   .card .bd { flex:1; min-width:0; }
   .card .bl { font-size:16px; font-weight:700; letter-spacing:.2px; word-break:break-all; }
   .card .bl mark { background:#fde68a; color:inherit; border-radius:3px; }
@@ -48,6 +65,10 @@
     <input id="q" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ค้นหาเลข BL / ชื่อไฟล์" aria-label="ค้นหาเลข BL หรือชื่อไฟล์">
     <button id="clear" type="button" aria-label="ล้างคำค้น" hidden>×</button>
   </div>
+  <div class="tabs" role="tablist">
+    <button type="button" role="tab" data-tab="pending" class="on">ยังไม่ได้ปล่อย<span class="n" id="n-pending">–</span></button>
+    <button type="button" role="tab" data-tab="released">ปล่อยแล้ว<span class="n" id="n-released">–</span></button>
+  </div>
 </header>
 <main id="main"></main>
 <script>
@@ -66,7 +87,8 @@
 
   // ลิงก์เปิดไฟล์อายุ 1 ชม. — เกิน 50 นาทีโหลดรายการใหม่ก่อนเปิด
   var URL_TTL = 50 * 60 * 1000;
-  var st = { q:'', rows:[], more:false, loading:false, at:0, seq:0, err:'' };
+  var TAB_NAME = { pending:'ยังไม่ได้ปล่อย', released:'ปล่อยแล้ว' };
+  var st = { q:'', tab:'pending', counts:null, today:'', rows:[], more:false, loading:false, at:0, seq:0, err:'' };
 
   function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
   function key(s){ return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
@@ -96,7 +118,7 @@
   function load(append){
     var my = ++st.seq;
     st.loading = true; st.err = ''; render();
-    return api({ action:'eofficeFiles', q: st.q, offset: append ? st.rows.length : 0 }).then(function(res){
+    return api({ action:'eofficeFiles', q: st.q, tab: st.tab, offset: append ? st.rows.length : 0 }).then(function(res){
       if(my !== st.seq) return;
       st.loading = false;
       if(!res || !res.ok){
@@ -104,36 +126,68 @@
         render(); return;
       }
       st.rows = append ? st.rows.concat(res.rows) : res.rows;
+      st.counts = res.counts || null; st.today = res.today || '';
       st.more = !!res.more; st.at = Date.now();
       render();
     }).catch(function(){ if(my === st.seq){ st.loading = false; st.err = 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'; render(); } });
   }
   function render(){
-    var q = key(st.q), h = '';
+    var q = key(st.q), h = '', done = st.tab === 'released';
+    Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function(b){
+      var on = b.getAttribute('data-tab') === st.tab;
+      b.classList.toggle('on', on); b.setAttribute('aria-selected', on ? 'true' : 'false');
+    });
+    ['pending', 'released'].forEach(function(t){ document.getElementById('n-' + t).textContent = st.counts ? st.counts[t] : '–'; });
+    var other = done ? 'pending' : 'released', otherN = st.counts ? st.counts[other] : 0;
     if(st.err) h += '<div class="empty err">' + esc(st.err) + '</div>';
     else if(!st.rows.length && st.loading) h += '<div class="empty">กำลังโหลด…</div>';
-    else if(!st.rows.length) h += '<div class="empty">' + (q ? 'ไม่พบไฟล์ที่ตรงกับ "' + esc(st.q) + '"' : 'ยังไม่มีไฟล์ E-Office') + '</div>';
+    else if(!st.rows.length){
+      h += '<div class="empty">' + (q ? 'ไม่พบไฟล์ที่ตรงกับ "' + esc(st.q) + '" ในแท็บ' + TAB_NAME[st.tab] : 'ไม่มีไฟล์ในแท็บ' + TAB_NAME[st.tab]) + '</div>';
+      if(q && otherN) h += '<button class="other" type="button" data-go="' + other + '">พบในแท็บ ' + TAB_NAME[other] + ' ' + otherN + ' ไฟล์ — แตะเพื่อดู</button>';
+    }
     else {
-      h += '<div class="meta">' + (q ? 'ผลค้นหา "' + esc(st.q) + '" · ' : 'ล่าสุดก่อน · ') + st.rows.length + (st.more ? '+' : '') + ' ไฟล์</div>';
+      h += '<div class="meta">' + (q ? 'ผลค้นหา "' + esc(st.q) + '" · ' : (done ? 'ตรวจปล่อยล่าสุดก่อน · ' : 'วันตรวจปล่อยใกล้สุดก่อน · ')) + st.rows.length + (st.more ? '+' : '') + ' ไฟล์</div>';
       st.rows.forEach(function(r, i){
         var sub = [];
-        if(r.transportDate) sub.push('ขนส่ง ' + dmy(r.transportDate));
         if(r.customer) sub.push(esc(r.customer));
+        if(r.transportDate) sub.push('ขนส่ง ' + dmy(r.transportDate));
         sub.push('ส่งมา ' + when(r.uploadedAt));
-        h += '<a class="card' + (r.url ? '' : ' nourl') + '" href="' + esc(r.url || '#') + '" target="_blank" rel="noopener" data-i="' + i + '">'
-          + '<div class="ic">PDF</div>'
+        var whenCls = !r.inspectDate ? ' none' : (r.inspectDate === st.today ? ' today' : '');
+        var whenTxt = !r.inspectDate ? 'ยังไม่อยู่ในแพลน' : 'ตรวจปล่อย ' + dmy(r.inspectDate) + (r.inspectDate === st.today ? ' (วันนี้)' : '');
+        var port = r.port
+          ? '<div class="port"><small>ท่า</small><b' + (r.port.length > 5 ? ' class="long"' : '') + '>' + esc(r.port) + '</b></div>'
+          : '<div class="port none"><small>ท่า</small><b>ไม่ระบุ</b></div>';
+        h += '<a class="card' + (done ? ' done' : '') + (r.url ? '' : ' nourl') + '" href="' + esc(r.url || '#') + '" target="_blank" rel="noopener" data-i="' + i + '">'
+          + port
           + '<div class="bd"><div class="bl">' + mark(r.bl, q) + '</div>'
           + '<div class="fn">' + esc(r.fileName) + ' · ' + size(r.size) + '</div>'
+          + '<span class="when' + whenCls + '">' + whenTxt + '</span>'
           + '<div class="sub">' + sub.join(' · ') + '</div></div>'
           + '<div class="op">เปิด</div></a>';
       });
       if(st.more) h += '<button class="more" id="more" type="button"' + (st.loading ? ' disabled' : '') + '>' + (st.loading ? 'กำลังโหลด…' : 'โหลดเพิ่ม') + '</button>';
+      if(q && otherN) h += '<button class="other" type="button" data-go="' + other + '">พบในแท็บ ' + TAB_NAME[other] + ' อีก ' + otherN + ' ไฟล์ — แตะเพื่อดู</button>';
     }
     main.innerHTML = h;
   }
 
+  function syncUrl(){
+    try { var qs = []; if(fromAdmin) qs.push('from=admin'); if(st.tab === 'released') qs.push('tab=released'); if(st.q) qs.push('q=' + encodeURIComponent(st.q));
+      history.replaceState(null, '', location.pathname + (qs.length ? '?' + qs.join('&') : '')); } catch(e){}
+  }
+  function setTab(t){
+    if(t !== 'pending' && t !== 'released') return;
+    if(t === st.tab && st.rows.length) return;
+    st.tab = t; st.rows = []; st.more = false; syncUrl(); load(false); window.scrollTo(0, 0);
+  }
+  Array.prototype.forEach.call(document.querySelectorAll('.tabs button'), function(b){
+    b.addEventListener('click', function(){ setTab(b.getAttribute('data-tab')); });
+  });
+
   main.addEventListener('click', function(e){
     if(e.target.closest('#more')){ load(true); return; }
+    var go = e.target.closest('[data-go]');
+    if(go){ setTab(go.getAttribute('data-go')); return; }
     var a = e.target.closest('a.card');
     if(!a) return;
     var r = st.rows[+a.getAttribute('data-i')];
@@ -157,8 +211,7 @@
     timer = setTimeout(function(){
       if(v === st.q) return;
       st.q = v;
-      try { var qs = []; if(fromAdmin) qs.push('from=admin'); if(v) qs.push('q=' + encodeURIComponent(v));
-        history.replaceState(null, '', location.pathname + (qs.length ? '?' + qs.join('&') : '')); } catch(e){}
+      syncUrl();
       load(false);
     }, now ? 0 : 350);
   }
@@ -166,8 +219,9 @@
   qEl.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ setQ(qEl.value.trim(), true); qEl.blur(); } });
   clearEl.addEventListener('click', function(){ qEl.value = ''; setQ('', true); qEl.focus(); });
 
-  // ลิงก์ ?q=เลขBL เปิดผลค้นหาตรง ๆ ได้
-  var q0 = new URLSearchParams(location.search).get('q') || '';
+  // ลิงก์ ?q=เลขBL (&tab=released) เปิดผลค้นหาตรง ๆ ได้
+  var sp0 = new URLSearchParams(location.search), q0 = sp0.get('q') || '';
+  if(sp0.get('tab') === 'released') st.tab = 'released';
   qEl.value = q0; clearEl.hidden = !q0; st.q = q0.trim();
   load(false);
 })();
