@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<meta name="theme-color" content="#1f3a5f">
+<title>ไฟล์ E-Office — ERP SHIPME</title>
+<link rel="icon" href="/brand/mark.svg?v=4" type="image/svg+xml">
+<style>
+  html, body { margin:0; background:#f1f5f9; color:#0f172a; font-family:-apple-system,'Segoe UI',Roboto,'Noto Sans Thai',sans-serif; -webkit-text-size-adjust:100%; }
+  header { position:sticky; top:0; z-index:5; background:#1f3a5f; color:#fff; padding:10px 14px 12px; padding-top:max(10px, env(safe-area-inset-top)); }
+  .bar { display:flex; align-items:center; gap:10px; }
+  .bar a { color:#fff; text-decoration:none; background:rgba(255,255,255,.14); border-radius:10px; padding:9px 12px; font-weight:600; font-size:14px; white-space:nowrap; }
+  .bar .t { flex:1; min-width:0; }
+  .bar .t b { display:block; font-size:17px; }
+  .bar .t span { display:block; font-size:12px; opacity:.85; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .search { position:relative; margin-top:10px; }
+  .search input { box-sizing:border-box; width:100%; font-size:17px; padding:12px 44px 12px 14px; border:0; border-radius:12px; text-transform:uppercase; outline:none; }
+  .search input::placeholder { text-transform:none; color:#94a3b8; }
+  .search input:focus { box-shadow:0 0 0 3px #93c5fd; }
+  .search button { position:absolute; right:6px; top:50%; transform:translateY(-50%); width:36px; height:36px; border:0; border-radius:50%; background:#e2e8f0; color:#334155; font-size:18px; line-height:1; cursor:pointer; }
+  main { padding:12px 14px calc(24px + env(safe-area-inset-bottom)); max-width:720px; margin:0 auto; }
+  .meta { font-size:13px; color:#64748b; margin:2px 2px 10px; }
+  .card { display:flex; align-items:center; gap:12px; background:#fff; border-radius:14px; padding:12px 12px 12px 14px; margin-bottom:10px; box-shadow:0 1px 3px rgba(15,23,42,.08); text-decoration:none; color:inherit; min-height:56px; }
+  .card:active { background:#eff6ff; }
+  .card .ic { flex:none; width:42px; height:42px; border-radius:10px; background:#fee2e2; color:#b91c1c; font-weight:700; font-size:12px; display:flex; align-items:center; justify-content:center; }
+  .card .bd { flex:1; min-width:0; }
+  .card .bl { font-size:16px; font-weight:700; letter-spacing:.2px; word-break:break-all; }
+  .card .bl mark { background:#fde68a; color:inherit; border-radius:3px; }
+  .card .fn { font-size:13px; color:#475569; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; margin-top:2px; }
+  .card .sub { font-size:12px; color:#64748b; margin-top:3px; }
+  .card .op { flex:none; background:#1f3a5f; color:#fff; border-radius:10px; padding:10px 12px; font-size:14px; font-weight:600; }
+  .card.nourl .op { background:#cbd5e1; }
+  .more { display:block; width:100%; padding:14px; border:0; border-radius:12px; background:#e2e8f0; color:#1e293b; font-size:15px; font-weight:600; cursor:pointer; }
+  .empty, .gate { background:#fff; border-radius:14px; padding:24px; text-align:center; color:#64748b; box-shadow:0 1px 3px rgba(15,23,42,.08); }
+  .gate b { color:#0f172a; }
+  .gate a { display:inline-block; margin-top:12px; background:#1f3a5f; color:#fff; border-radius:10px; padding:10px 18px; text-decoration:none; font-weight:600; }
+  .err { color:#b91c1c; }
+</style>
+</head>
+<body>
+<header>
+  <div class="bar">
+    <a id="back" href="/">← กลับ</a>
+    <div class="t"><b>ไฟล์ E-Office</b><span id="who">ไฟล์ที่ ERP KOLA ส่งมา</span></div>
+  </div>
+  <div class="search">
+    <input id="q" type="search" inputmode="search" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ค้นหาเลข BL / ชื่อไฟล์" aria-label="ค้นหาเลข BL หรือชื่อไฟล์">
+    <button id="clear" type="button" aria-label="ล้างคำค้น" hidden>×</button>
+  </div>
+</header>
+<main id="main"></main>
+<script>
+(function(){
+  // ใช้ session เดียวกับหน้าที่เปิดมา: หน้าพนักงาน (ci_sess) หรือหน้า admin (admin_sess)
+  var fromAdmin = /[?&]from=admin\b/.test(location.search);
+  function read(key){ try { var s = JSON.parse(localStorage.getItem(key) || 'null'); return s && s.token ? s : null; } catch(e){ return null; } }
+  var sess = fromAdmin ? (read('admin_sess') || read('ci_sess')) : (read('ci_sess') || read('admin_sess'));
+  var main = document.getElementById('main'), qEl = document.getElementById('q'), clearEl = document.getElementById('clear');
+  document.getElementById('back').href = fromAdmin ? '/admin' : '/';
+  if(!sess){
+    main.innerHTML = '<div class="gate"><b>กรุณาเข้าสู่ระบบก่อน</b><div style="margin-top:6px;font-size:14px">เข้าสู่ระบบที่หน้าหลัก แล้วเปิดลิงก์นี้อีกครั้ง</div><a href="/">ไปหน้าเข้าสู่ระบบ</a></div>';
+    return;
+  }
+  if(sess.user && sess.user.name) document.getElementById('who').textContent = sess.user.name + ' • ไฟล์ที่ ERP KOLA ส่งมา';
+
+  // ลิงก์เปิดไฟล์อายุ 1 ชม. — เกิน 50 นาทีโหลดรายการใหม่ก่อนเปิด
+  var URL_TTL = 50 * 60 * 1000;
+  var st = { q:'', rows:[], more:false, loading:false, at:0, seq:0, err:'' };
+
+  function esc(s){ return String(s == null ? '' : s).replace(/[&<>"']/g, function(c){ return { '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[c]; }); }
+  function key(s){ return String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, ''); }
+  function dmy(ymd){ var m = /^(\d{4})-(\d{2})-(\d{2})/.exec(ymd || ''); return m ? (+m[3]) + '/' + (+m[2]) + '/' + m[1] : ''; }
+  function when(iso){
+    if(!iso) return '';
+    var t = new Date(new Date(iso).getTime() + 7 * 3600000), p = function(n){ return (n < 10 ? '0' : '') + n; };
+    return t.getUTCDate() + '/' + (t.getUTCMonth() + 1) + '/' + t.getUTCFullYear() + ' ' + p(t.getUTCHours()) + ':' + p(t.getUTCMinutes());
+  }
+  function size(n){ return n >= 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'; }
+  /** ไฮไลต์ส่วนที่ตรงคำค้นใน BL (เทียบแบบ A-Z0-9 — ข้ามช่องว่าง / ขีดใน BL ได้) */
+  function mark(bl, q){
+    if(!q) return esc(bl);
+    var chars = String(bl), idx = [], k = '';
+    for(var i = 0; i < chars.length; i++){ var c = chars[i].toUpperCase(); if(/[A-Z0-9]/.test(c)){ idx.push(i); k += c; } }
+    var at = k.indexOf(q);
+    if(at < 0) return esc(bl);
+    var s = idx[at], e = idx[at + q.length - 1] + 1;
+    return esc(chars.slice(0, s)) + '<mark>' + esc(chars.slice(s, e)) + '</mark>' + esc(chars.slice(e));
+  }
+
+  function api(payload){
+    payload.token = sess.token;
+    return fetch('/api', { method:'POST', headers:{ 'Content-Type':'application/json;charset=utf-8' }, body: JSON.stringify(payload) })
+      .then(function(r){ return r.json(); });
+  }
+  function load(append){
+    var my = ++st.seq;
+    st.loading = true; st.err = ''; render();
+    return api({ action:'eofficeFiles', q: st.q, offset: append ? st.rows.length : 0 }).then(function(res){
+      if(my !== st.seq) return;
+      st.loading = false;
+      if(!res || !res.ok){
+        st.err = res && /^(invalid_token|session_expired|account_disabled|forbidden)$/.test(res.error) ? 'ไม่มีสิทธิ์ หรือหมดเวลาเข้าสู่ระบบ — เข้าสู่ระบบใหม่ที่หน้าหลัก' : 'โหลดไม่สำเร็จ ลองใหม่อีกครั้ง';
+        render(); return;
+      }
+      st.rows = append ? st.rows.concat(res.rows) : res.rows;
+      st.more = !!res.more; st.at = Date.now();
+      render();
+    }).catch(function(){ if(my === st.seq){ st.loading = false; st.err = 'เชื่อมต่อไม่ได้ ลองใหม่อีกครั้ง'; render(); } });
+  }
+  function render(){
+    var q = key(st.q), h = '';
+    if(st.err) h += '<div class="empty err">' + esc(st.err) + '</div>';
+    else if(!st.rows.length && st.loading) h += '<div class="empty">กำลังโหลด…</div>';
+    else if(!st.rows.length) h += '<div class="empty">' + (q ? 'ไม่พบไฟล์ที่ตรงกับ "' + esc(st.q) + '"' : 'ยังไม่มีไฟล์ E-Office') + '</div>';
+    else {
+      h += '<div class="meta">' + (q ? 'ผลค้นหา "' + esc(st.q) + '" · ' : 'ล่าสุดก่อน · ') + st.rows.length + (st.more ? '+' : '') + ' ไฟล์</div>';
+      st.rows.forEach(function(r, i){
+        var sub = [];
+        if(r.transportDate) sub.push('ขนส่ง ' + dmy(r.transportDate));
+        if(r.customer) sub.push(esc(r.customer));
+        sub.push('ส่งมา ' + when(r.uploadedAt));
+        h += '<a class="card' + (r.url ? '' : ' nourl') + '" href="' + esc(r.url || '#') + '" target="_blank" rel="noopener" data-i="' + i + '">'
+          + '<div class="ic">PDF</div>'
+          + '<div class="bd"><div class="bl">' + mark(r.bl, q) + '</div>'
+          + '<div class="fn">' + esc(r.fileName) + ' · ' + size(r.size) + '</div>'
+          + '<div class="sub">' + sub.join(' · ') + '</div></div>'
+          + '<div class="op">เปิด</div></a>';
+      });
+      if(st.more) h += '<button class="more" id="more" type="button"' + (st.loading ? ' disabled' : '') + '>' + (st.loading ? 'กำลังโหลด…' : 'โหลดเพิ่ม') + '</button>';
+    }
+    main.innerHTML = h;
+  }
+
+  main.addEventListener('click', function(e){
+    if(e.target.closest('#more')){ load(true); return; }
+    var a = e.target.closest('a.card');
+    if(!a) return;
+    var r = st.rows[+a.getAttribute('data-i')];
+    if(!r || !r.url){ e.preventDefault(); alert('เปิดไฟล์นี้ไม่ได้ ลองรีเฟรชหน้า'); return; }
+    if(Date.now() - st.at < URL_TTL) return;    // ลิงก์ยังไม่หมดอายุ — เปิดตามปกติ
+    // ลิงก์หมดอายุ: เปิดแท็บว่างก่อน (กันมือถือบล็อก pop-up) แล้วโหลดลิงก์ใหม่ของไฟล์นี้
+    e.preventDefault();
+    var w = window.open('', '_blank');
+    var id = r.id;
+    load(false).then(function(){
+      var n = st.rows.filter(function(x){ return x.id === id; })[0];
+      if(n && n.url){ if(w) w.location.href = n.url; else location.href = n.url; }
+      else if(w) w.close();
+    });
+  });
+
+  var timer = 0;
+  function setQ(v, now){
+    clearEl.hidden = !v;
+    clearTimeout(timer);
+    timer = setTimeout(function(){
+      if(v === st.q) return;
+      st.q = v;
+      try { var qs = []; if(fromAdmin) qs.push('from=admin'); if(v) qs.push('q=' + encodeURIComponent(v));
+        history.replaceState(null, '', location.pathname + (qs.length ? '?' + qs.join('&') : '')); } catch(e){}
+      load(false);
+    }, now ? 0 : 350);
+  }
+  qEl.addEventListener('input', function(){ setQ(qEl.value.trim()); });
+  qEl.addEventListener('keydown', function(e){ if(e.key === 'Enter'){ setQ(qEl.value.trim(), true); qEl.blur(); } });
+  clearEl.addEventListener('click', function(){ qEl.value = ''; setQ('', true); qEl.focus(); });
+
+  // ลิงก์ ?q=เลขBL เปิดผลค้นหาตรง ๆ ได้
+  var q0 = new URLSearchParams(location.search).get('q') || '';
+  qEl.value = q0; clearEl.hidden = !q0; st.q = q0.trim();
+  load(false);
+})();
+</script>
+</body>
+</html>

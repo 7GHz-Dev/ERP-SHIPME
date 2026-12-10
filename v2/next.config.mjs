@@ -12,13 +12,15 @@ const nextConfig = {
       { source: '/partner', destination: '/partner.html' },
       { source: '/driver', destination: '/driver.html' },
       // ตารางขนส่ง (อ่านอย่างเดียว) — เปิดจากหน้าพนักงาน
-      { source: '/transport', destination: '/transport.html' }
+      { source: '/transport', destination: '/transport.html' },
+      // ไฟล์ E-Office ที่ ERP KOLA ส่งมา (มือถือ · ค้นด้วยเลข BL)
+      { source: '/eoffice', destination: '/eoffice.html' }
     ];
   },
   async headers() {
     return [
       // หน้าเว็บต้องไม่ถูก cache ค้าง ไม่งั้นแก้ฟอร์มแล้วพนักงานยังเห็นของเก่า
-      { source: '/:page(index|admin|staff|driver|partner|transport).html', headers: [{ key: 'cache-control', value: 'no-cache' }] }
+      { source: '/:page(index|admin|staff|driver|partner|transport|eoffice).html', headers: [{ key: 'cache-control', value: 'no-cache' }] }
     ];
   }
 };

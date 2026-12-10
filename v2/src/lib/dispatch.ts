@@ -70,6 +70,7 @@ import { saveDataImage } from './storage';
 import { lookupTransport, transportDiagnostics } from './transport';
 import { pruneTransportSheets, syncTransportSheet, transportSyncStatus } from './transport-sync';
 import { TRANSPORT_VIEW_ROLES, kolaTransportTable, transportTable } from './transport-table';
+import { eofficeFiles } from './eoffice-files';
 import { setDeclFlag } from './doc-status';
 import { releaseBoard, releaseBoardSet, releaseCardsInfo, releaseCardsSend, releaseGroupSet } from './release-cards';
 import {
@@ -539,6 +540,11 @@ const handlers: Record<string, Handler> = {
     // ฝ่ายบัญชีใส่ คชจ. อื่นๆ (หัวข้อ + รายการย่อย) ได้ — ช่องอื่นยังเป็นของ ADMIN (ผู้ใช้กำหนด 9 ธ.ค. 69)
     if (res.ok && OTHER_COST_EDIT_ROLES.includes(session.user.role)) Object.assign(res, { canEditOther: true });
     return res;
+  },
+  // หน้ารวมไฟล์ E-Office (/eoffice มือถือ) — พนักงานทุกแผนก รวมชิปปิ้ง (ไม่รวมพาร์ทเนอร์คนขับ)
+  eofficeFiles: async (body) => {
+    const session = await guard(body, ['admin', 'manager', 'manager-account', 'employee-account', 'employee-office', 'employee-shipping']);
+    return session.error || eofficeFiles(body);
   },
   // ติ๊ก "มีใบขน" เอง — แพลนงาน (ADMIN/ผู้จัดการ) + ตารางขนส่งของแผนกที่ไม่ใช่บัญชี (doc-status.ts) — ชิปปิ้งไม่เห็นตารางขนส่งแล้ว
   setDeclFlag: async (body) => {
