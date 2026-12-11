@@ -419,6 +419,7 @@
 <script src="/doc-badges.js"></script>
 <script src="/job-plan.js"></script>
 <script src="/plan-overtime.js"></script>
+<script src="/xray-forms.js"></script>
 <script src="/shipping-ask.js"></script>
 <script src="/ar-report.js"></script>
 <script src="/service-ar.js"></script>
@@ -593,6 +594,7 @@
       <button class="subbtn active" data-psub="plan">แพลนงาน</button>
       <button class="subbtn" data-psub="tr">📥 รับ Transport Request</button>
       <button class="subbtn" data-psub="ot">⏰ เวรขอล่วงเวลา</button>
+      <button class="subbtn" data-psub="xr">📄 ใบขวาง / X-ray</button>
       <!-- แพลนลากตู้ KOLA (หน้าแพลนรวมรายวันของ ERP-KOLA) — ลิงก์มาจากเซิร์ฟเวอร์หลังล็อกอิน ไม่ฝังในหน้านี้ (kolaBoardLoad) -->
       <a id="kola-board" class="btn btn-primary btn-sm hidden" target="_blank" rel="noopener" title="เปิดหน้าแพลนลากตู้ของ ERP KOLA ในแท็บใหม่"
         style="margin-left:auto;align-self:center;text-decoration:none;white-space:nowrap">🚚 แพลนลากตู้ KOLA ↗</a>
@@ -603,6 +605,8 @@
     <section id="tab-tr" class="hidden"></section>
     <!-- เวรขอล่วงเวลา (ไม่รวมปิดบัญชี) — สร้างจาก plan-overtime.js -->
     <section id="tab-ot" class="hidden"></section>
+    <!-- ใบขวาง / ใบบันทึก / ใบขอ X-ray — กรอกครั้งเดียวได้ 3 ใบ (xray-forms.js) -->
+    <section id="tab-xr" class="hidden"></section>
     <!-- ถามชิปปิ้งทาง LINE ว่างานตรวจปล่อยเสร็จครบหรือยัง (admin + manager) — สร้างจาก shipping-ask.js -->
     <section id="tab-shipask" class="hidden"></section>
     <!-- ตรวจข้อมูลตารางขนส่งของระบบเทียบกับชีต Transport Request ราย BL (admin เท่านั้น) — สร้างจาก sheet-check.js -->
@@ -1680,8 +1684,10 @@ function planSub(which){
   $('tab-plan').classList.toggle('hidden', which!=='plan');
   $('tab-tr').classList.toggle('hidden', which!=='tr');
   $('tab-ot').classList.toggle('hidden', which!=='ot');
+  $('tab-xr').classList.toggle('hidden', which!=='xr');
   if(which==='tr') initTransportImport();
   if(which==='ot') initPlanOvertime();
+  if(which==='xr' && !window.__xrMounted) window.__xrMounted = XrayForms.mount($('tab-xr'), { api: api, token: state.token });
   kolaRoundsLoad();   // แพลนจาก ERP KOLA ที่รอรับทราบ — ถามใหม่ทุกครั้งที่เปิด
   kolaBoardLoad();
 }
@@ -1713,6 +1719,7 @@ function switchTab(name){
   $('planx').classList.toggle('hidden', name!=='plan');
   $('tab-tr').classList.add('hidden');
   $('tab-ot').classList.add('hidden');
+  $('tab-xr').classList.add('hidden');
   $('kola-rounds').classList.add('hidden');
   if(name==='plan'){ initPlanTab(); planSub(window.__planSub||'plan'); }
   if(name==='shipask') initShipAsk();

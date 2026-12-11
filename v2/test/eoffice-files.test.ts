@@ -1,6 +1,7 @@
 import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from '@/db';
+import { inArray } from 'drizzle-orm';
 import { jobPlanItems, jobPlans, transportDocs, transportRecords } from '@/db/schema';
 import { eofficeFiles, eofficeQuery } from '@/lib/eoffice-files';
 
@@ -15,7 +16,8 @@ const item = (id: string, date: string, bl: string, port: string) =>
 const ids = (res: any) => res.rows.map((r: any) => r.id);
 
 before(async () => {
-  await db.delete(transportDocs);
+  // ลบเฉพาะแถวของเทสต์นี้ — ไฟล์เทสต์อื่นรันพร้อมกันบนฐานเดียวกัน
+  await db.delete(transportDocs).where(inArray(transportDocs.id, ['EO1', 'EO2', 'EO3', 'EO4', 'EO5', 'EO6', 'DC1']));
   await db.insert(transportDocs).values([
     doc('EO1', 'ONEY TYO 1111', 'ONEYTYO1111.pdf', '2026-12-09T01:00:00Z'),   // แพลนวันนี้ → ยังไม่ปล่อย
     doc('EO2', 'MEDU-2222', 'e-office 2222.pdf', '2026-12-09T03:00:00Z'),      // แพลนเมื่อวาน + วันนี้ → ล่าสุด = วันนี้
@@ -25,8 +27,8 @@ before(async () => {
     doc('EO6', 'ZIMU5555', 'ZIMU5555.pdf', '2026-12-09T00:30:00Z'),            // แพลนพรุ่งนี้
     doc('DC1', 'COSU3333', 'COSU3333.pdf', '2026-12-09T04:00:00Z', { kind: 'DECL' })
   ]);
-  await db.delete(jobPlanItems);
-  await db.delete(jobPlans);
+  await db.delete(jobPlanItems).where(inArray(jobPlanItems.id, ['P1', 'P2', 'P3', 'P4', 'P5']));
+  await db.delete(jobPlans).where(inArray(jobPlans.inspectDate, ['2026-12-09', '2026-12-10', '2026-12-11']));
   await db.insert(jobPlans).values(['2026-12-09', '2026-12-10', '2026-12-11'].map((d) => ({ inspectDate: d, createdAt: AT, updatedAt: AT } as any)));
   await db.insert(jobPlanItems).values([
     item('P1', '2026-12-10', 'ONEYTYO1111', 'A0'),
@@ -35,7 +37,7 @@ before(async () => {
     item('P4', '2026-12-09', 'COSU3333', 'C1C2'),
     item('P5', '2026-12-11', 'ZIMU5555', '')          // ไม่มีท่าในแพลน → ใช้ของตารางขนส่ง
   ]);
-  await db.delete(transportRecords);
+  await db.delete(transportRecords).where(inArray(transportRecords.id, ['TR1', 'TR2', 'TR3']));
   await db.insert(transportRecords).values([
     { id: 'TR1', transportDate: '2026-12-10', customer: 'ACME', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: AT, updatedAt: AT } as any,
     { id: 'TR2', transportDate: '2026-12-12', customer: 'ACME2', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: AT, updatedAt: AT } as any,

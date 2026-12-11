@@ -319,6 +319,7 @@
         <button id="btn-gohistory" class="btn-link">ประวัติ</button>
         <button id="btn-gotransport" class="btn-link" title="ตารางขนส่ง (ข้อมูลจากชีตงานขนส่ง)">ตารางขนส่ง</button>
         <a id="btn-goeoffice" class="btn-link" href="/eoffice" style="text-decoration:none;display:inline-block;line-height:normal" title="ไฟล์ E-Office ที่ ERP KOLA ส่งมา — ค้นด้วยเลข BL">E-Office</a>
+        <a id="btn-goxray" class="btn-link hidden" href="/xray" style="text-decoration:none;display:inline-block;line-height:normal" title="ใบขวาง / ใบบันทึก / ใบขอ X-ray — กรอกครั้งเดียวได้ 3 ใบ">ใบขวาง / X-ray</a>
         <button id="btn-goreport" class="btn-link hidden">รายงาน</button>
         <button id="btn-logout" class="btn-link">ออก</button>
       </div>
@@ -1002,6 +1003,8 @@ function enterApp(){
   // เมนูการเบิก + ส่งใบเสร็จ — เฉพาะพนักงานจัดส่ง (ปุ่มปิดบัญชีอยู่ในรายการประวัติการเบิก ทีละใบ)
   // ตารางขนส่ง — พนักงานชิปปิ้งไม่เห็นเมนูนี้ (ผู้ใช้กำหนด 3 ธ.ค. 69)
   $('btn-gotransport').classList.toggle('hidden', state.user.role==='employee-shipping');
+  // ใบขวาง / X-ray — ชิปปิ้ง + ออฟฟิศ (ฝ่ายบัญชีไม่ใช้) · API xrayLoad จำกัดสิทธิ์อีกชั้น
+  $('btn-goxray').classList.toggle('hidden', ['employee-shipping','employee-office','manager','admin'].indexOf(state.user.role)<0);
   $('btn-goclaim').classList.toggle('hidden', state.user.role!=='employee-shipping');
   $('btn-goreceipt').classList.toggle('hidden', state.user.role!=='employee-shipping');
   // งานปล่อย (แพลนที่ผู้จัดการ Confirm แล้ว + ส่ง SMS หาคนขับ) — เฉพาะพนักงานจัดส่ง
