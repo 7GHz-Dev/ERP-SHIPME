@@ -13,8 +13,15 @@
     TR: { name:'ผ่านแดน (TRANSIT)', importer:'KOLA SHIPPING', dest:'ด่านศุลกากรแม่สอด' }
   };
   var DESTS = ['เขตปลอดอากร แม่สอดฟรีโซน', 'ด่านศุลกากรแม่สอด', 'ด่านแม่สอด'];
-  // ฝ่ายบริการศุลกากรที่ ตามท่า (จากไฟล์ Excel เดิม) — ท่าอื่นเลือกเองครั้งแรกแล้วระบบจำไว้
-  var OFFICE_BY_TOKEN = { A0:'3', A2:'3', A3:'3', B1:'3', B2:'1', B3:'1', B4:'1', B5:'1', C3:'1', C1:'2', C2:'2', D1:'2' };
+  // ค่าตั้งต้นตามท่า (ผู้ใช้กำหนด 11 ธ.ค. 69 ตามรูป template/xray/<ท่า>.jpg): ฝ่ายบริการศุลกากรที่ · สบศ. · ตราตะกั่ว กศก. · สินค้า
+  // ใช้ทั้งเขตปลอดอากรและผ่านแดน (ไฟล์ผ่านแดน ท่า B2-B5,C3 ก็ใช้ตราตะกั่ว 910) · ท่าอื่นเลือกฝ่ายบริการฯ เองครั้งแรกแล้วระบบจำไว้
+  var CAR = 'รถยนต์เก่าใช้แล้ว';
+  var PORT_GROUPS = [
+    { ports:['A0', 'B1'],                   office:'3', sub:'1', seal:'',    goods:'' },
+    { ports:['A2', 'A3'],                   office:'3', sub:'1', seal:'911', goods:CAR },
+    { ports:['B2', 'B3', 'B4', 'B5', 'C3'], office:'1', sub:'1', seal:'910', goods:CAR },
+    { ports:['C1', 'C2', 'D1', 'D2'],       office:'2', sub:'1', seal:'911', goods:CAR }
+  ];
   var ERR = { forbidden:'ไม่มีสิทธิ์ใช้เมนูนี้', invalid_token:'หมดเวลาเข้าสู่ระบบ — เข้าสู่ระบบใหม่', session_expired:'หมดเวลาเข้าสู่ระบบ — เข้าสู่ระบบใหม่',
     xray_short_query:'พิมพ์เลข BL อย่างน้อย 4 ตัว' };
 
@@ -26,11 +33,25 @@
   function showBl(bl){ var m = String(bl || '').match(/\(([^()]+)\)\s*$/); return m ? m[1].trim() : String(bl || '').trim(); }
   /** C1C2 → C1,C2 (แบบในเอกสารเดิม) */
   function showPort(p){ p = String(p || '').trim(); return /^([A-D]\d)+$/i.test(p) ? p.toUpperCase().match(/[A-D]\d/g).join(',') : p; }
+  /** ค่าตั้งต้นของท่า (C1C2 / C1,C2 → กลุ่มของ C1) · ไม่รู้จัก → null */
+  function presetOf(p){
+    var t = String(p || '').toUpperCase().match(/[A-D]\d/g) || [];
+    for(var i = 0; i < t.length; i++) for(var j = 0; j < PORT_GROUPS.length; j++) if(PORT_GROUPS[j].ports.indexOf(t[i]) >= 0) return PORT_GROUPS[j];
+    return null;
+  }
   function officeOfPort(p){
+    var g = presetOf(p); if(g) return g.office;
     var prefs = loadPrefs(), k = String(p || '').trim().toUpperCase();
-    if(k && prefs.officeByPort && prefs.officeByPort[k]) return prefs.officeByPort[k];
-    var t = k.match(/[A-D]\d/);
-    return t && OFFICE_BY_TOKEN[t[0]] || '';
+    return k && prefs.officeByPort && prefs.officeByPort[k] || '';
+  }
+  /** ใส่ค่าตามท่าลงฟอร์ม · fresh = ชุดงานใหม่จากแพลน (ตามรูปทุกช่อง) · ไม่ fresh = เปลี่ยนท่าในฟอร์ม (สินค้าที่พิมพ์เองไม่ทับ) */
+  function applyPort(f, fresh){
+    var port = f.portRaw || f.port, g = presetOf(port);
+    if(!g){ f.office = officeOfPort(port) || (fresh ? '' : f.office); return false; }
+    f.office = g.office; f.sub = g.sub; f.seal = g.seal;
+    if(!f.unit) f.unit = 'UNITS';
+    if(fresh || !f.goods || f.goods === CAR) f.goods = g.goods;
+    return true;
   }
   function refOf(office){ return 'กค ๐๕๐๙ (๓.' + thaiNum(office || '') + ') /'; }
   function pad(n){ return (n < 10 ? '0' : '') + n; }
@@ -48,13 +69,15 @@
   function loadPrefs(){ return loadJson('xrayPrefs', {}); }
   function savePrefs(f){
     var p = loadPrefs();
-    if(f.seal) p.seal = f.seal;
-    if(f.goods) p.goods = f.goods;
+    var port = String(f.portRaw || f.port || '').trim().toUpperCase(), known = !!presetOf(port);
+    if(!known){   // ท่าที่มีค่าตั้งต้นแล้วไม่ต้องจำ (ค่าตามรูปของท่านั้นชนะเสมอ)
+      if(f.seal) p.seal = f.seal;
+      if(f.goods) p.goods = f.goods;
+      if(f.sub) p.sub = f.sub;
+      if(port && f.office){ p.officeByPort = p.officeByPort || {}; p.officeByPort[port] = f.office; }
+    }
     if(f.unit) p.unit = f.unit;
-    if(f.sub) p.sub = f.sub;
     if(f.country) p.country = f.country;
-    var port = String(f.portRaw || f.port || '').trim().toUpperCase();
-    if(port && f.office){ p.officeByPort = p.officeByPort || {}; p.officeByPort[port] = f.office; }
     saveJson('xrayPrefs', p);
   }
   function drafts(){ return loadJson('xrayDrafts', {}); }
@@ -84,7 +107,7 @@
     f.importer = KIND[f.kind].importer; f.dest = KIND[f.kind].dest;
     f.bl = showBl(s.bl); f.declNo = s.declarationNo || '';
     f.portRaw = s.port || ''; f.port = showPort(s.port);
-    f.office = officeOfPort(s.port);
+    applyPort(f, true);
     if(/^\d{4}-\d{2}-\d{2}$/.test(s.inspectDate || '')){ f.date = s.inspectDate; f.arriveDate = addDay(s.inspectDate, 1); }
     f.rows = (s.containers || []).slice(0, MAX_ROWS).map(function(c){ return { c:c.containerNo || '', plate:c.plate || '', driver:c.driverName || '', phone:c.phone || '' }; });
     if(!f.rows.length) f.rows = emptyRows();
@@ -405,11 +428,22 @@
       return '<label class="xr-fld' + (cls ? ' ' + cls : '') + '">' + label + (hint ? ' <span class="xr-hint">' + hint + '</span>' : '') +
         '<input data-f="' + key + '" value="' + esc(v) + '"' + (attrs || '') + '></label>';
     }
-    function renderForm(){
-      var f = S.f, tr = f.kind === 'TR', msg = q('[data-x="msg"]');
-      msg.innerHTML = S.note === 'draft'
+    function renderMsg(){
+      var f = S.f;
+      q('[data-x="msg"]').innerHTML = S.note === 'draft'
         ? '<div class="xr-msg">โหลดร่างที่กรอกไว้ของ BL นี้แล้ว <button type="button" class="btn btn-ghost btn-sm" data-act="fresh">ใช้ข้อมูลจากแพลนใหม่</button></div>'
         : (f.office ? '' : (f.port || f.portRaw ? '<div class="xr-msg">ท่า ' + esc(f.port || f.portRaw) + ' ยังไม่รู้ว่าเป็นฝ่ายบริการศุลกากรที่เท่าไร — เลือกครั้งเดียว ระบบจำไว้ให้ท่านี้</div>' : ''));
+    }
+    /** อัปเดตช่องที่ค่าตามท่าเปลี่ยน โดยไม่วาดฟอร์มใหม่ (ไม่ให้เคอร์เซอร์หลุดจากช่องท่า) */
+    function syncPortFields(){
+      ['sub', 'seal', 'goods', 'unit'].forEach(function(k){ var el = q('[data-f="' + k + '"]'); if(el) el.value = S.f[k] || ''; });
+      var o = q('select[data-f="office"]'); if(o) o.value = S.f.office || '';
+      var r = q('[data-f="ref"]'); if(r && S.f.refAuto) r.value = refText(S.f);
+      renderMsg();
+    }
+    function renderForm(){
+      var f = S.f, tr = f.kind === 'TR';
+      renderMsg();
       var rows = '';
       f.rows.forEach(function(r, i){
         rows += '<tr><td>' + (i + 1) + '</td>' +
@@ -483,9 +517,15 @@
     root.addEventListener('input', function(e){
       var t = e.target, k = t.getAttribute('data-f'), r = t.getAttribute('data-r');
       if(k){
+        var prevPreset = presetOf(S.f.portRaw || S.f.port);
         if(k === 'ref'){ S.f.ref = t.value; S.f.refAuto = false; }
         else S.f[k] = t.value;
-        if(k === 'port') S.f.portRaw = t.value;
+        if(k === 'port'){
+          S.f.portRaw = t.value;
+          var np = presetOf(t.value);
+          if(np && np !== prevPreset){ applyPort(S.f, false); syncPortFields(); }   // พิมพ์ท่าที่รู้จัก → ฝ่ายบริการฯ / สบศ. / ตราตะกั่ว ตามรูปของท่านั้น
+          else if(!np) renderMsg();
+        }
         if(k === 'date' && t.value){ S.f.arriveDate = addDay(t.value, 1); var a = q('[data-f="arriveDate"]'); if(a) a.value = S.f.arriveDate; }
         changed(false);
       } else if(r != null){
@@ -536,5 +576,5 @@
     return { reload: function(){ load(S.q ? { q: S.q } : { date: S.date }); } };
   }
 
-  window.XrayForms = { mount: mount, docsHtml: docsHtml, _t: { showBl: showBl, showPort: showPort, refOf: refOf, dmy: dmy, thaiNum: thaiNum, officeOfPort: officeOfPort } };
+  window.XrayForms = { mount: mount, docsHtml: docsHtml, _t: { showBl: showBl, showPort: showPort, refOf: refOf, dmy: dmy, thaiNum: thaiNum, officeOfPort: officeOfPort, presetOf: presetOf, fromSet: fromSet, applyPort: applyPort } };
 })();
