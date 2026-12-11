@@ -114,12 +114,22 @@ test('documents: freezone vs transit wording, rows, no stray zeros, escaping', (
   assert.match(fz, /6,750/);
   assert.match(fz, /กค ๐๕๐๙ \(๓\.๒\) \//);
   assert.ok(!fz.includes('<b>x</b>'), 'escaped');
-  assert.ok(!/<td>0<\/td>/.test(fz), 'no stray zeros');
+  assert.ok(!/<span>0<\/span>/.test(fz), 'no stray zeros');
+  assert.ok(!fz.includes('พ.ศ.'), 'reply line has no พ.ศ. (as in template)');
+  assert.match(fz, /Angsana New/);   // ฟอนต์เดียวกับต้นฉบับ (มี Taviraj สำรอง)
+  assert.match(fz, /fonts\/Taviraj-Regular\.ttf/);
   assert.equal((fz.match(/class="page /g) || []).length, 3);
   const tr: string = X.docsHtml({ ...base, kind: 'TR', importer: 'KOLA SHIPPING', dest: 'ด่านศุลกากรแม่สอด',
     rows: Array.from({ length: 11 }, (_, i) => ({ c: 'C' + i, plate: '', driver: '', phone: '' })) }, 'memo', false);
   assert.match(tr, /แจ้งการขนย้ายใบขนสินค้าผ่านแดน/);
   assert.match(tr, /เพื่อไปยังประเทศ/);
   assert.match(tr, /พม่า/);
-  assert.equal((tr.match(/<tr><td>\d+<\/td>/g) || []).length, 12);   // เกิน 10 ตู้ → ตาราง 12 แถว
+  assert.equal((tr.match(/class="t c rn"/g) || []).length, 12);   // เกิน 10 ตู้ → ตาราง 12 แถว
+  assert.equal((X.docsHtml(base, 'memo', false).match(/class="t c rn"/g) || []).length, 10);
+  const kTr: string = X.docsHtml({ ...base, kind: 'TR' }, 'khwang', false);
+  assert.match(kTr, /คลังสินค้าทัณฑ์บนทั่วไป/);
+  assert.ok(kTr.indexOf('class="tick" style="left:41.4mm') > 0, 'transit tick = ช่องสินค้าผ่านแดน');
+  assert.ok(fz.indexOf('class="tick" style="left:103mm') > 0, 'freezone tick = ช่องคลังสินค้าเขตปลอดอากร');
+  const x12: string = X.docsHtml({ ...base, rows: Array.from({ length: 12 }, (_, i) => ({ c: 'C' + i })) }, 'xray', false);
+  assert.match(x12, /๑๒\./);   // เกิน 9 ตู้ → ใบ X-ray 4 คอลัมน์ ครบ 12 ช่อง
 });

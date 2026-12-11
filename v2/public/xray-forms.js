@@ -36,7 +36,6 @@
   function pad(n){ return (n < 10 ? '0' : '') + n; }
   /** yyyy-mm-dd → dd/mm/yy (พ.ศ. 2 หลัก แบบในเอกสารเดิม) */
   function dmy(ymd){ var m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(ymd || ''); return m ? m[3] + '/' + m[2] + '/' + pad((+m[1] + 543) % 100) : ''; }
-  function beYear(ymd){ var m = /^(\d{4})/.exec(ymd || ''); return m ? String(+m[1] + 543) : String(new Date().getFullYear() + 543); }
   function addDay(ymd, n){ var t = Date.parse(ymd + 'T00:00:00Z'); if(isNaN(t)) return ''; return new Date(t + n * 86400000).toISOString().slice(0, 10); }
   function todayYmd(){ var t = new Date(Date.now() + 7 * 3600000); return t.toISOString().slice(0, 10); }
   function num(s){ var n = Number(String(s || '').replace(/,/g, '')); return isFinite(n) && String(s).trim() !== '' ? n : null; }
@@ -97,152 +96,177 @@
   function refText(f){ return f.refAuto ? refOf(f.office) : f.ref; }
 
   // ---------------- เอกสาร (HTML สำหรับพิมพ์) ----------------
-  function F(v, w, cls){ return '<span class="f' + (cls ? ' ' + cls : '') + '"' + (w ? ' style="' + (w === 'grow' ? 'flex:1' : 'min-width:' + w) + '"' : '') + '>' + (v === '' || v == null ? '&nbsp;' : esc(v)) + '</span>'; }
-  function L(s){ return '<span class="l">' + s + '</span>'; }
-  function ln(parts, cls){ return '<div class="ln' + (cls ? ' ' + cls : '') + '">' + parts.join('') + '</div>'; }
-  function sig(label){ return '<div class="sig"><div class="sl">' + (label || '') + '</div><div>(<span class="sb"></span>)</div></div>'; }
-  function officeLine(f){ return 'ฝ่ายบริการศุลกากรที่ ' + F(f.office, '9mm') + ' ส่วนบริการศุลกากร ' + F(f.sub, '9mm') + ' สทบ.'; }
-
-  function docKhwang(f){
-    var rows = filledRows(f), n = rows.length > 10 ? MAX_ROWS : 10, tr = f.kind === 'TR', body = '';
-    for(var i = 0; i < n; i++){
-      var r = rows[i] || {}, first = i === 0, second = i === 1;
-      body += '<tr>' +
-        '<td>' + (first ? esc(f.importer) : '') + '</td>' +
-        '<td>' + (first ? esc(f.declNo) : '') + '</td>' +
-        '<td>' + (first ? esc(f.goods) : '') + '</td>' +
-        '<td>' + (first ? esc(f.packages) : second && f.packages ? esc(f.unit) : '') + '</td>' +
-        '<td>' + (first ? esc(money(f.weight)) : second && f.weight ? 'KGM' : '') + '</td>' +
-        '<td' + (String(r.plate || '').length > 15 ? ' class="sm"' : '') + '>' + esc(r.plate || '') + '</td>' +
-        '<td>' + esc(r.c || '') + '</td>' +
-        '<td>' + (first ? esc(f.seal) : '') + '</td>' +
-        '<td>' + (first ? esc(boxCount(f) || '') : second && f.seal ? 'ดวง' : '') + '</td>' +
-        '<td></td></tr>';
-    }
-    function box(on){ return '<span class="cb' + (on ? ' on' : '') + '"></span>'; }
-    return '<section class="page ls"><div class="rot">' +
-      '<div class="ln right">' + L('หน่วยงาน (ต้นทาง)') + '<span class="u">' + officeLine(f) + '</span>' + L('โทรสาร') + F('', '38mm') + '</div>' +
-      '<div class="ln right">' + L('วันที่') + F(dmy(f.date), '40mm') + '</div>' +
-      '<div class="ln subj">' + L('<b>เรื่อง</b>') + L('แจ้งการขนย้าย') +
-        box(tr) + L('สินค้าผ่านแดน') + box(false) + L('ของเข้านิคมอุตสาหกรรม') +
-        box(!tr) + L(tr ? 'ของเข้า - ออก คลังสินค้าทัณฑ์บนทั่วไป' : 'ของเข้า – ออกคลังสินค้าเขตปลอดอากร') + '</div>' +
-      ln([L('<b>เรียน</b>'), L('หน่วยงาน (ปลายทาง) ='), F(f.dest, '72mm'), L('โทรสาร'), F('', '50mm')]) +
-      '<div class="ln">หน่วยงานต้นทาง ขอแจ้งการ/ขนย้ายสินค้า ตามรายละเอียดดังนี้ (กรณีเนื้อที่ไม่พอลงรายการให้จัดทำใบแนบโดยมีรายละเอียดตามตาราง)</div>' +
-      '<table class="kt' + (n > 10 ? ' r12' : '') + '"><colgroup>' +
-        '<col style="width:13%"><col style="width:13%"><col style="width:14%"><col style="width:6.5%"><col style="width:7.5%">' +
-        '<col style="width:11%"><col style="width:11%"><col style="width:8%"><col style="width:6%"><col style="width:10%"></colgroup>' +
-      '<thead><tr><th rowspan="2">ผู้นำเข้า/ผู้ส่งออก<br>หรือผู้มอบอำนาจ</th><th rowspan="2">เลขที่ใบขน<br>และอื่นๆ</th><th rowspan="2">รายการสินค้า</th>' +
-        '<th colspan="2">ปริมาณ</th><th rowspan="2">เลขทะเบียน<br>ยานพาหนะ</th><th rowspan="2">เลขหมาย<br>ตู้คอนเทนเนอร์</th>' +
-        '<th rowspan="2">เลขหมาย กศก.<br>แถบเหล็ก RTC</th><th rowspan="2">จำนวน<br>ดวงตะกั่ว</th><th rowspan="2">วัน/เวลา<br>ที่ตรวจปล่อย</th></tr>' +
-        '<tr><th>หีบห่อ</th><th>น้ำหนักรวม</th></tr></thead><tbody>' + body + '</tbody></table>' +
-      '<div class="ln ind">จึงแจ้งมาเพื่อโปรดทราบ และเมื่อได้ตรวจสอบรับสินค้าไว้แล้ว โปรดแจ้งกลับหน่วยงานต้นทางทราบทันทีด้วย</div>' +
-      sig() +
-      '<div class="ln">' + L('<b>เรียน</b>') + L('หน่วยงาน ( ต้นทาง )') + '<span class="u">' + officeLine(f) + '</span></div>' +
-      ln([L('&emsp;&emsp;หน่วยงาน ( ปลายทาง )'), F(f.dest, '62mm'), L('ได้ทำการตรวจรับสินค้า ตามรายละเอียดแนบ เรียบร้อยแล้ว เมื่อวันที่'), F('', '14mm'), L('เดือน'), F('', '32mm'), L('พ.ศ. ' + beYear(f.date))]) +
-      '<div class="ln">จึงแจ้งกลับมาเพื่อโปรดทราบ</div>' +
-      '<div class="ln">หมายเหตุ&nbsp; = &nbsp;กรณีที่หน่วยงานต้นทางได้ส่งโทรสารแล้วไม่ได้รับแจ้งกลับ ภายใน 3 วัน ให้หน่วยต้นทางติดตามทันที</div>' +
-      sig() +
-      '</div></section>';
+  // จัดหน้าตามไฟล์ต้นฉบับ template_ใบขวาง.pdf / template_ใบบันทึก.pdf / template_xray.pdf (Excel · ฟอนต์ Angsana New)
+  // ทุกตำแหน่งเป็น mm จากมุมซ้ายบนของกระดาษ (วัดจาก PDF ต้นฉบับ) · y = เส้นบรรทัด (เส้นประใต้ช่อง) — ตัวอักษรวางเหนือเส้นเท่าต้นฉบับ
+  function n2(v){ return Math.round(v * 100) / 100; }
+  function sheet(o){   // o = ระยะจากเส้นบรรทัดถึงขอบล่างกล่องตัวอักษร (mm) ของเอกสารนั้น
+    var h = '', A = {
+      // ข้อความคงที่ (HTML) ชิดซ้ายที่ x
+      t: function(x, y, s){ h += '<div class="t" style="left:' + n2(x) + 'mm;top:' + n2(y - o) + 'mm">' + s + '</div>'; return A; },
+      // ค่าที่กรอก ในช่อง x1–x2 · al: c (กลาง) | l (ชิดซ้ายที่ x1) | r (ชิดขวาที่ x2) — ยาวเกินช่องจะย่อเอง (สคริปต์ fit)
+      v: function(x1, x2, y, val, al, cls){
+        if(val === '' || val == null) return A;
+        h += '<div class="t ' + (al || 'c') + (cls ? ' ' + cls : '') + '" style="left:' + n2(x1) + 'mm;width:' + n2(x2 - x1) + 'mm;top:' + n2(y - o) + 'mm"><span>' + esc(val) + '</span></div>';
+        return A;
+      },
+      d: function(x1, x2, y){ h += '<i class="d" style="left:' + n2(x1) + 'mm;width:' + n2(x2 - x1) + 'mm;top:' + n2(y) + 'mm"></i>'; return A; },
+      f: function(x1, x2, y, val, al, cls){ return A.d(x1, x2, y).v(x1, x2, y, val, al, cls); },
+      hl: function(x1, x2, y){ h += '<i class="hl" style="left:' + n2(x1) + 'mm;width:' + n2(x2 - x1) + 'mm;top:' + n2(y) + 'mm"></i>'; return A; },
+      vl: function(x, y1, y2){ h += '<i class="vl" style="left:' + n2(x) + 'mm;top:' + n2(y1) + 'mm;height:' + n2(y2 - y1) + 'mm"></i>'; return A; },
+      raw: function(s){ h += s; return A; },
+      out: function(){ return h; }
+    };
+    return A;
   }
 
+  function docKhwang(f){
+    var S = sheet(1.02), rows = filledRows(f), n = rows.length > 10 ? MAX_ROWS : 10, tr = f.kind === 'TR';
+    var X = [10.8, 47.1, 85.2, 126.8, 146.1, 165.5, 190.2, 217.6, 240.4, 258.5, 284.2];
+    S.t(79.4, 19.8, 'หน่วยงาน (ต้นทาง)ฝ่ายบริการศุลกากรที่').d(101.9, 240.6, 19.8).v(127.5, 133.4, 19.8, f.office)
+     .t(134.6, 19.8, 'ส่วนบริการศุลกากร').v(158.7, 164.5, 19.8, f.sub).t(166.4, 19.8, 'สทบ. โทรสาร')
+     .t(191.2, 30.6, 'วันที่').f(197.8, 240.4, 30.6, dmy(f.date))
+     .t(13.1, 41.4, 'เรื่อง').t(22.2, 41.4, 'แจ้งการขนย้าย').t(48.0, 41.4, 'สินค้าผ่านแดน').t(72.8, 41.4, 'ของเข้านิคมอุตสาหกรรม')
+     .t(111.0, 41.4, tr ? 'ของเข้า - ออก คลังสินค้าทัณฑ์บนทั่วไป' : 'ของเข้า – ออกคลังสินค้าเขตปลอดอากร');
+    [41.4, 66.1, 103.0].forEach(function(x, i){
+      S.raw('<i class="cb" style="left:' + x + 'mm;top:35.6mm"></i>');
+      if(i === (tr ? 0 : 2)) S.raw('<i class="tick" style="left:' + x + 'mm;top:40.6mm"></i>');   // ✓ แบบต้นฉบับ = เส้นเฉียงจากมุมล่างซ้ายของช่อง
+    });
+    S.t(13.1, 48.0, 'เรียน').t(22.2, 48.0, 'หน่วยงาน (ปลายทาง) =').f(51.8, 116.4, 48.0, f.dest).t(117.2, 48.0, 'โทรสาร').d(126.7, 165.3, 48.0)
+     .t(13.1, 54.7, 'หน่วยงานต้นทาง ขอแจ้งการ/ขนย้ายสินค้า ตามรายละเอียดดังนี้ (กรณีเนื้อที่ไม่พอลงรายการให้จัดทำใบแนบโดยมีรายละเอียดตามตาราง)');
+    // ตาราง: หัว 2 บรรทัด + 10 แถว (เกิน 10 ตู้ → 12 แถวในความสูงเท่าเดิม)
+    var top = 57.2, mid = 63.9, hb = 70.6, end = 134.1, rh = (end - hb) / n;
+    S.hl(X[0], X[10], top).hl(X[3], X[5], mid);
+    for(var i = 0; i <= n; i++) S.hl(X[0], X[10], hb + rh * i);
+    X.forEach(function(x, c){ S.vl(x, c === 4 ? mid : top, end); });
+    function hd(c, a, b){ S.v(X[c], X[c + 1], mid, a).v(X[c], X[c + 1], hb, b); }
+    hd(0, 'ผู้นำเข้า/ผู้ส่งออก', 'หรือผู้มอบอำนาจ'); hd(1, 'เลขที่ใบขน', 'และอื่นๆ');
+    S.v(X[2], X[3], 67.3, 'รายการสินค้า').v(X[3], X[5], mid, 'ปริมาณ').v(X[3], X[4], hb, 'หีบห่อ').v(X[4], X[5], hb, 'น้ำหนักรวม');
+    hd(5, 'เลขทะเบียน', 'ยานพาหนะ'); hd(6, 'เลขหมาย', 'ตู้คอนเทนเนอร์'); hd(7, 'เลขหมาย กศก.', 'แถบเหล็ก RTC'); hd(8, 'จำนวน', 'ดวงตะกั่ว'); hd(9, 'วัน/เวลา', 'ที่ตรวจปล่อย');
+    var y1 = hb + rh, y2 = hb + rh * 2;
+    S.v(X[0], X[1], y1, f.importer).v(X[1], X[2], y1, f.declNo).v(X[2], X[3], y1, f.goods).v(X[3], X[4], y1, f.packages).v(X[4], X[5], y1, money(f.weight))
+     .v(X[7], X[8], y1, f.seal).v(X[8], X[9], y1, boxCount(f) || '')
+     .v(X[3], X[4], y2, f.unit).v(X[4], X[5], y2, 'KGM').v(X[8], X[9], y2, 'ดวง');
+    rows.slice(0, n).forEach(function(r, j){ var y = hb + rh * (j + 1); S.v(X[5], X[6], y, r.plate).v(X[6], X[7], y, r.c); });
+    S.t(36.5, 141.7, 'จึงแจ้งมาเพื่อ โปรดทราบ และเมื่อได้ตรวจสอบรับสินค้าไว้แล้ว โปรดแจ้งกลับหน่วยงานต้นทางทราบทันทีด้วย');
+    sigK(S, 147.7, 154.3, 208.7);
+    S.t(13.1, 161.1, 'เรียน').t(20.7, 161.1, 'หน่วยงาน ( ต้นทาง )').d(47.0, 126.9, 161.1)
+     .t(48.1, 161.1, 'ฝ่ายบริการศุลกากรที่').v(73.2, 77.3, 161.1, f.office).t(78.8, 161.1, 'ส่วนบริการศุลกากร').v(103.4, 107.5, 161.1, f.sub).t(109.6, 161.1, 'สทบ.')
+     .t(22.2, 167.8, 'หน่วยงาน ( ปลายทาง )').f(51.8, 108.7, 167.8, f.dest)
+     .t(109.6, 167.8, 'ได้ทำการตรวจรับสินค้า ตามรายละเอียดแนบ เรียบร้อยแล้ว เมื่อวันที่').d(190.5, 197.9, 167.8).t(198.8, 167.8, 'เดือน').d(205.8, 240.4, 167.8)
+     .t(13.0, 174.3, 'จึงแจ้งกลับมาเพื่อ โปรดทราบ')
+     .t(13.1, 181.0, 'หมายเหตุ&nbsp; =&nbsp; กรณีที่หน่วยงานต้นทางได้ส่งโทรสารแล้วไม่ได้รับแจ้งกลับ ภายใน 3 วัน ให้หน่วยต้นทางติดตามทันที');
+    sigK(S, 181.1, 187.8, 212.2);
+    return '<section class="page ls k"><div class="rot">' + S.out() + '</div></section>';
+  }
+  function sigK(S, y1, y2, xl){ S.d(213.9, 258.7, y1).t(xl, y2, '(').d(213.9, 258.7, y2).t(259.3, y2, ')'); }
+
   function docMemo(f, base){
-    var rows = filledRows(f), n = rows.length > 10 ? MAX_ROWS : 10, tr = f.kind === 'TR', body = '';
-    for(var i = 0; i < n; i++){
-      var r = rows[i] || {};
-      body += '<tr><td>' + (i + 1) + '</td><td>' + esc(r.c || '') + '</td><td>' + esc(r.plate || '') + '</td><td>' + esc(r.driver || '') + '</td><td>' + esc(r.phone || '') + '</td></tr>';
+    var S = sheet(1.37), rows = filledRows(f), n = rows.length > 10 ? MAX_ROWS : 10, tr = f.kind === 'TR', cnt = boxCount(f) || '';
+    S.raw('<img class="garuda" src="' + base + '/brand/garuda.jpg" alt="">')
+     .t(81.5, 44.35, '<b>บันทึกข้อความ</b>').t(140.8, 44.35, '<b>E-OFFICE' + (f.eoffice ? '' : '............................') + '</b>');
+    if(f.eoffice) S.d(156.0, 190.0, 44.35).v(156.5, 190.0, 44.35, f.eoffice, 'l', 'b');
+    S.t(21.8, 65.1, '<b>ส่วนราชการ</b>').d(41.2, 191.6, 65.1).t(42.3, 65.1, 'ฝ่ายบริการศุลกากรที่').v(74.5, 80.7, 65.1, f.office)
+     .t(83.5, 65.1, 'ส่วนบริการศุลกากร').v(112.9, 119.0, 65.1, f.sub).t(122.0, 65.1, 'สทบ.').t(133.1, 65.1, 'โทร.')
+     .t(18.5, 72.2, 'ที่').d(22.7, 91.7, 72.2).v(23.6, 91.7, 72.2, refText(f), 'l').t(92.5, 72.2, 'วันที่').f(100.6, 129.2, 72.2, dmy(f.date))
+     .t(18.5, 79.2, 'เรื่อง').d(25.8, 129.2, 79.2).v(26.8, 129.2, 79.2, tr ? 'แจ้งการขนย้ายใบขนสินค้าผ่านแดน' : 'แจ้งการขนย้ายใบขนสินค้าขาเข้าโดยการมัดลวด', 'l')
+     .t(18.5, 86.2, 'เรียน ' + (tr ? 'สคศ. สทบ. และ' : 'ฝปป. สคศ. สทบ. และ')).d(60.3, 129.2, 86.2).v(61.3, 129.2, 86.2, f.dest, 'l')
+     .t(42.2, 98.2, '๑.ด้วยบริษัท').f(60.3, 174.5, 98.2, f.importer)
+     .t(18.5, 105.3, 'ได้นำสินค้า').f(35.4, 123.9, 105.3, f.goods).t(124.8, 105.3, 'ผ่านมาทางท่าเรือแหลมฉบัง');
+    if(tr) S.t(18.5, 112.3, 'เพื่อไปยังประเทศ').f(42.5, 91.7, 112.3, f.country);
+    else S.t(18.5, 112.3, 'เพื่อไปยัง').f(32.2, 91.7, 112.3, f.dest);
+    S.t(92.5, 112.3, 'ตามใบขนสินค้าขาเข้าเลขที่').f(132.1, 174.5, 112.3, f.declNo)
+     .t(18.6, 119.4, 'จำนวน').d(29.8, 82.5, 119.4).v(29.8, 59.6, 119.4, f.packages, 'r').v(61.2, 82.5, 119.4, f.unit, 'l')
+     .t(83.5, 119.4, 'บรรจุในตู้คอนเทนเนอร์').t(119.8, 119.4, 'จำนวน').f(129.0, 139.8, 119.4, cnt).t(140.8, 119.4, 'ตู้')
+     .t(42.3, 126.4, '๒. สินค้าดังกล่าวได้ตรวจปล่อยจาก').t(93.3, 126.4, 'ฝบศ.').v(101.2, 107.2, 126.4, f.office).t(108.7, 126.4, 'สบศ.').v(117.0, 123.0, 126.4, f.sub)
+     .t(124.8, 126.4, 'ท่า').t(130.4, 126.4, '(').f(132.1, 161.8, 126.4, f.port).t(162.9, 126.4, ')')
+     .t(18.5, 133.5, 'ไปยังด่าน/สำนัก').f(41.2, 91.7, 133.5, f.dest).t(92.5, 133.5, 'โดยประทับตราดวงตะกั่ว').t(131.5, 133.5, 'กศก.').v(138.0, 150.5, 133.5, f.seal)
+     .t(151.2, 133.5, 'จำนวน').f(162.2, 174.5, 133.5, cnt).t(175.3, 133.5, 'ดวง')
+     .t(18.5, 140.5, 'เมื่อวันที่').f(29.8, 82.5, 140.5, dmy(f.date)).t(83.5, 140.5, 'เวลา').f(91.5, 116.2, 140.5, hm(f.departTime)).t(117.0, 140.5, 'น.')
+     .t(122.0, 140.5, 'และคาดว่าจะเดินทางถึงที่ทำการศุลกากร')
+     .t(18.5, 147.6, 'ปลายทางวันที่').f(41.2, 82.5, 147.6, dmy(f.arriveDate)).f(91.5, 116.2, 147.6, hm(f.arriveTime)).t(117.0, 147.6, 'น.')
+     .t(42.2, 154.6, '๓. รายละเอียดการขนย้ายตู้คอนเทนเนอร์');
+    var X = [17.5, 32.2, 91.6, 132.2, 162.0, 191.4], top = 155.9, hb = 163.0, end = 233.3, rh = (end - hb) / n;
+    S.hl(X[0], X[5], top);
+    for(var i = 0; i <= n; i++) S.hl(X[0], X[5], hb + rh * i);
+    X.forEach(function(x){ S.vl(x, top, end); });
+    ['ลำดับที่', 'หมายเลขตู้คอนเทนเนอร์', 'ทะเบียนรถ', 'ชื่อผู้ขับขี่', 'หมายเหตุ'].forEach(function(s, c){ S.v(X[c], X[c + 1], hb, s); });
+    for(var j = 0; j < n; j++){
+      var r = rows[j] || {}, y = hb + rh * (j + 1);
+      S.v(X[0], X[1], y, String(j + 1), 'c', 'rn').v(X[1], X[2], y, r.c).v(X[2], X[3], y, r.plate).v(X[3], X[4], y, r.driver).v(X[4], X[5], y, r.phone);
     }
-    var cnt = boxCount(f) || '';
-    return '<section class="page pt memo">' +
-      '<div class="mh"><img src="' + base + '/brand/garuda.jpg" alt=""><div class="mt">บันทึกข้อความ</div>' +
-        '<div class="eo">E-OFFICE' + (f.eoffice ? ' <span class="f" style="min-width:30mm">' + esc(f.eoffice) + '</span>' : '................................') + '</div></div>' +
-      ln([L('<b class="big">ส่วนราชการ</b>'), L('ฝ่ายบริการศุลกากรที่'), F(f.office, '9mm'), L('ส่วนบริการศุลกากร'), F(f.sub, '9mm'), L('สทบ.'), L('โทร.'), F('', 'grow')]) +
-      ln([L('<b>ที่</b>'), F(refText(f), 'grow', 'left'), L('<b>วันที่</b>'), F(dmy(f.date), '42mm')]) +
-      ln([L('<b>เรื่อง</b>'), F(tr ? 'แจ้งการขนย้ายใบขนสินค้าผ่านแดน' : 'แจ้งการขนย้ายใบขนสินค้าขาเข้าโดยการมัดลวด', 'grow', 'left')]) +
-      ln([L('<b>เรียน</b>'), L(tr ? 'สคศ. สทบ. และ' : 'ฝปป. สคศ. สทบ. และ'), F(f.dest, 'grow', 'left')]) +
-      '<div class="gap"></div>' +
-      ln([L('<span class="ind1">๑.ด้วยบริษัท</span>'), F(f.importer, 'grow')]) +
-      ln([L('ได้นำสินค้า'), F(f.goods, 'grow'), L('ผ่านมาทางท่าเรือแหลมฉบัง')]) +
-      ln(tr ? [L('เพื่อไปยังประเทศ'), F(f.country, '46mm'), L('ตามใบขนสินค้าขาเข้าเลขที่'), F(f.declNo, 'grow')]
-            : [L('เพื่อไปยัง'), F(f.dest, '56mm'), L('ตามใบขนสินค้าขาเข้าเลขที่'), F(f.declNo, 'grow')]) +
-      ln([L('จำนวน'), F([f.packages, f.packages ? f.unit : ''].join(' ').trim(), '42mm'), L('บรรจุในตู้คอนเทนเนอร์'), L('จำนวน'), F(cnt, '16mm'), L('ตู้')]) +
-      ln([L('<span class="ind1">๒. สินค้าดังกล่าวได้ตรวจปล่อยจาก</span>'), L('ฝบศ.'), F(f.office, '9mm'), L('สบศ.'), F(f.sub, '9mm'), L('ท่า'), L('('), F(f.port, '34mm'), L(')')]) +
-      ln([L('ไปยังด่าน/สำนัก'), F(f.dest, '56mm'), L('โดยประทับตราดวงตะกั่ว'), L('กศก.'), F(f.seal, '16mm'), L('จำนวน'), F(cnt, '12mm'), L('ดวง')]) +
-      ln([L('เมื่อวันที่'), F(dmy(f.date), '44mm'), L('เวลา'), F(hm(f.departTime), '26mm'), L('น.'), L('และคาดว่าจะเดินทางถึงที่ทำการศุลกากร')]) +
-      ln([L('ปลายทางวันที่'), F(dmy(f.arriveDate), '44mm'), L('เวลา'), F(hm(f.arriveTime), '26mm'), L('น.')]) +
-      ln([L('<span class="ind1">๓. รายละเอียดการขนย้ายตู้คอนเทนเนอร์</span>')]) +
-      '<table class="mtb' + (n > 10 ? ' r12' : '') + '"><colgroup><col style="width:9%"><col style="width:28%"><col style="width:26%"><col style="width:20%"><col style="width:17%"></colgroup>' +
-        '<thead><tr><th>ลำดับที่</th><th>หมายเลขตู้คอนเทนเนอร์</th><th>ทะเบียนรถ</th><th>ชื่อผู้ขับขี่</th><th>หมายเหตุ</th></tr></thead><tbody>' + body + '</tbody></table>' +
-      '<div class="end">จึงเรียนมาเพื่อโปรดทราบ และพิจารณาดำเนินการในส่วนที่เกี่ยวข้องต่อไป</div>' +
-      sig() +
-      '</section>';
+    S.v(30.0, 191.5, 242.05, 'จึงเรียนมาเพื่อ โปรดทราบ และพิจารณาดำเนินการในส่วนที่เกี่ยวข้องต่อไป')
+     .d(116.2, 161.8, 263.2).t(114.3, 270.2, '(').d(116.2, 161.8, 270.2).t(162.9, 270.2, ')');
+    return '<section class="page pt memo">' + S.out() + '</section>';
   }
 
   function docXray(f){
-    var list = filledRows(f).map(function(r){ return r.c || ''; }), slots = list.length > 9 ? MAX_ROWS : 9, grid = '';
-    for(var i = 0; i < slots; i++) grid += '<div class="xc"><span class="xn">' + thaiNum(i + 1) + '.</span>' + F(list[i] || '', 'grow') + '</div>';
-    var cnt = boxCount(f) || '';
-    function s2(label){ return '<div class="sig2"><div>(ลงชื่อ) <span class="sb"></span> ' + label + '</div><div class="sp">(<span class="sb"></span>) ระบุชื่อ/ตำแหน่ง/วัน เดือน ปี</div></div>'; }
-    return '<section class="page pt xr">' +
-      '<div class="xt">ใบขอนำตู้คอนเทนเนอร์ไปตรวจสอบด้วยเครื่องเอกซเรย์</div>' +
-      '<div class="xb">' +
-        '<div class="ln right">ฝ่ายบริการศุลกากรที่ ' + F(f.office, '8mm') + ' สบศ. ' + F(f.sub, '8mm') + ' สทบ.</div>' +
-        '<div class="xs">(๑) เจ้าหน้าที่ศุลกากร</div>' +
-        ln([L('เรียนผู้จัดการท่า'), F(f.port, '40mm', 'left')]) +
-        ln([L('<span class="ind2">ฝ่ายบริการศุลกากรที่</span>'), F(f.office, '8mm'), L('สบศ.'), F(f.sub, '8mm'), L('ขอให้จัดส่งสินค้าคอนเทนเนอร์หมายเลขดังต่อไปนี้')]) +
-        '<div class="xg">' + grid + '</div>' +
-        ln([L('ผู้นำของเข้า'), F(f.importer, 'grow'), L('ตามใบขนเลขที่'), F(f.declNo, '46mm')]) +
-        ln([L('B/L'), F(f.bl, '40mm'), L('จำนวน'), F(cnt, '10mm'), L('ตู้'), L('เพื่อให้ศุลกากรตรวจสอบด้วยเครื่องเอกซเรย์ ณ ศูนย์เอกซเรย์')]) +
-        '<div class="ln"><b>ขอภาพถ่าย X – RAY เพื่อใช้ในการประกอบพิจารณา</b></div>' +
-        '<div class="sig3"><div>(ลงชื่อ) <span class="sb"></span> เจ้าหน้าที่ศุลกากร</div><div class="sp">(<span class="sb"></span>)</div></div>' +
-        s2('เจ้าหน้าที่ศุลกากร') +
-        '<div class="ln"><b>นอกจากนี้ให้ดำเนินการติดตั้งกุญแจอิเล็กทรอนิกส์ (e-lock) หมายเลขตู้ลำดับที่</b>' + F('', 'grow') + '</div>' +
-        '<div class="sig3"><div>(ลงชื่อ) <span class="sb"></span> เจ้าหน้าที่ศุลกากร</div><div class="sp">(<span class="sb"></span>) ระบุชื่อ/ตำแหน่ง/วัน เดือน ปี</div></div>' +
-        '<div class="xs">(๒) เจ้าหน้าที่ของท่า&emsp;' + F(f.port, '34mm', 'left') + '</div>' +
-        ln([L('เรียนฝ่ายบริการศุลกากรที่'), F(f.office, '10mm')]) +
-        ln([L('<span class="ind2">ได้จัดส่งตู้คอนเทนเนอร์หมายเลขดังกล่าวจำนวน</span>'), F(cnt, '10mm'), L('ตู้'), L('เพื่อนำออกไปตรวจสอบที่ศูนย์เอกซเรย์และได้')]) +
-        ln([L('นำออกไปเมื่อวันที่'), F('', '48mm'), L('เวลา'), F('', '40mm'), L('น.')]) +
-        s2('ผู้จัดการหรือตัวแทน') +
-        '<div class="xs">(๓) เจ้าหน้าที่ตรวจสอบศุลกากร</div>' +
-        '<div class="ln ind2">ผลการตรวจสอบศุลกากร</div>' +
-        '<div class="ln ind2">(&emsp;&ensp;) ปกติ&emsp;&emsp;(&emsp;&ensp;) มีเหตุอันควรสงสัย</div>' +
-        s2('เจ้าหน้าที่ตรวจสอบศุลกากร') +
-        '<div class="xs">(๔) เจ้าหน้าที่ศุลกากร</div>' +
-        '<div class="ln">เรียนผู้จัดการท่า</div>' +
-        ln([L('ได้เอกซเรย์ตู้คอนเทนเนอร์ หมายเลข'), F('', 'grow'), L('จำนวน'), F('', '16mm'), L('ตู้')]) +
-        '<div class="ln wrap">และมีความจำเป็นที่จะต้องนำไปตรวจสอบโดยละเอียดอีกครั้ง โปรดจัดเตรียมพื้นที่ให้ดำเนินการต่อไปด้วยจักขอบคุณยิ่ง</div>' +
-        s2('เจ้าหน้าที่ตรวจสอบศุลกากร') +
-      '</div></section>';
+    var S = sheet(0.85), list = filledRows(f).map(function(r){ return r.c || ''; }), cnt = boxCount(f) || '';
+    var L = { a:11.7, p:19.4, l1:21.2, l2:62.7, b:63.6 }, R = { a:90.0, p:97.8, l1:99.5, l2:141.8, b:142.6 };
+    function sg(P, y, label, note){
+      S.t(P.a, y, '(ลงชื่อ)').d(P.l1, P.l2, y).t(P.b, y, label)
+       .t(P.p, y + 6.35, '(').d(P.l1, P.l2, y + 6.35).t(P.b, y + 6.35, ')' + (note ? ' ระบุชื่อ/ตำแหน่ง/วัน เดือน ปี' : ''));
+    }
+    S.v(6.5, 200.8, 14.1, 'ใบขอนำตู้คอนเทนเนอร์ไปตรวจสอบด้วยเครื่องเอกซเรย์')
+     .raw('<i class="bx" style="left:6.5mm;top:16mm;width:194.3mm;height:262.4mm"></i>')
+     .t(137.3, 22.3, 'ฝ่ายบริการศุลกากรที่').v(166.6, 169.8, 22.3, f.office).t(172.2, 22.3, 'สบศ.').v(181.2, 184.3, 22.3, f.sub).t(187.8, 22.3, 'สทบ.')
+     .t(11.7, 28.6, '<b>(๑) เจ้าหน้าที่ศุลกากร</b>')
+     .t(11.7, 35.0, 'เรียนผู้จัดการท่า').v(33.8, 90.0, 35.0, f.port, 'l')
+     .t(46.7, 41.3, 'ฝ่ายบริการศุลกากรที่').v(74.3, 77.3, 41.3, f.office).t(79.4, 41.3, 'สบศ.').v(88.8, 91.9, 41.3, f.sub)
+     .t(94.6, 41.3, 'ขอให้จัดส่งสินค้าคอนเทนเนอร์หมายเลขดังต่อไปนี้');
+    // เลขตู้ 3 คอลัมน์ × 3 แถว (เกิน 9 ตู้ → 4 คอลัมน์ × 3 แถว = 12)
+    var g4 = list.length > 9, cols = g4 ? 4 : 3, slots = g4 ? MAX_ROWS : 9;
+    var C = g4 ? [[11.7, 16.7, 56.0], [58.0, 63.0, 102.3], [104.3, 109.3, 148.6], [150.6, 155.6, 196.5]]
+               : [[12.4, 16.2, 73.2], [74.2, 78.6, 136.3], [137.8, 141.7, 196.5]];
+    for(var i = 0; i < slots; i++){
+      var c = C[i % cols], y = 49.8 + 6.4 * Math.floor(i / cols);
+      S.t(c[0], y, thaiNum(i + 1) + '.').d(c[1], c[2], y).v(c[1] + 1, c[2], y, list[i], 'l');
+    }
+    S.t(11.8, 71.0, 'ผู้นำของเข้า').d(32.6, 105.0, 71.0).v(33.5, 105.0, 71.0, f.importer, 'l')
+     .t(105.9, 71.0, 'ตามใบขนเลขที่').d(129.8, 196.5, 71.0).v(130.8, 196.5, 71.0, f.declNo, 'l')
+     .t(10.9, 77.3, 'B/L').f(16.2, 78.6, 77.3, f.bl).t(79.5, 77.3, 'จำนวน').f(89.9, 99.5, 77.3, cnt).t(101.2, 77.3, 'ตู้')
+     .t(105.9, 77.3, 'เพื่อให้ศุลกากรตรวจสอบด้วยเครื่องเอกซเรย์ ณ ศูนย์เอกซเรย์')
+     .t(11.7, 83.6, '<b>ขอภาพถ่าย X – RAY เพื่อใช้ในการประกอบพิจารณา</b>');
+    sg(L, 95.3, 'เจ้าหน้าที่ศุลกากร', false);
+    sg(R, 108.1, 'เจ้าหน้าที่ศุลกากร', true);
+    S.t(11.7, 123.6, '<b>นอกจากนี้ให้ดำเนินการติดตั้งกุญแจอิเล็กทรอนิกส์ (e-lock) หมายเลขตู้ลำดับที่</b>').d(122.8, 190.8, 123.6);
+    sg(L, 133.1, 'เจ้าหน้าที่ศุลกากร', true);
+    S.d(10.6, 196.8, 145.8)
+     .t(11.7, 155.25, '<b>(๒) เจ้าหน้าที่ของท่า</b>').v(46.5, 90.0, 155.25, f.port, 'l')
+     .t(11.7, 161.6, 'เรียนฝ่ายบริการศุลกากรที่').v(47.7, 60.0, 161.6, f.office, 'l')
+     .t(22.3, 168.4, 'ได้จัดส่งตู้คอนเทนเนอร์หมายเลขดังกล่าวจำนวน').f(99.5, 105.0, 168.4, cnt).t(109.4, 168.4, 'ตู้')
+     .t(116.5, 168.4, 'เพื่อนำออกไปตรวจสอบที่ศูนย์เอกซเรย์และได้')
+     .t(11.7, 174.8, 'นำออกไปเมื่อวันที่').d(38.2, 78.6, 174.8).t(79.8, 174.8, 'เวลา').d(86.8, 126.5, 174.8).t(127.4, 174.8, 'น.');
+    sg(R, 187.4, 'ผู้จัดการหรือตัวแทน', true);
+    S.d(10.6, 196.5, 200.1).t(11.7, 206.5, '<b>(๓) เจ้าหน้าที่ตรวจสอบศุลกากร</b>').t(28.0, 212.85, 'ผลการตรวจสอบศุลกากร')
+     .t(27.9, 219.2, '(').t(36.4, 219.2, ')').t(39.2, 219.2, 'ปกติ').t(52.2, 219.2, '(').t(60.8, 219.2, ')').t(63.6, 219.2, 'มีเหตุอันควรสงสัย');
+    sg(R, 225.5, 'เจ้าหน้าที่ตรวจสอบศุลกากร', true);
+    S.d(10.6, 196.5, 238.2).t(11.7, 244.6, '<b>(๔) เจ้าหน้าที่ศุลกากร</b>').t(11.7, 250.9, 'เรียนผู้จัดการท่า')
+     .t(11.8, 257.2, 'ได้เอกซเรย์ตู้คอนเทนเนอร์ หมายเลข').d(62.4, 157.2, 257.2).t(158.2, 257.2, 'จำนวน').d(167.9, 185.8, 257.2).t(186.7, 257.2, 'ตู้')
+     .t(11.7, 263.6, 'และมีความจำเป็นที่จะต้องนำไปตรวจสอบโดยละเอียดอีกครั้ง โปรดจัดเตรียมพื้นที่ให้ดำเนินการต่อไปด้วยจักขอบคุณยิ่ง');
+    sg(R, 270.0, 'เจ้าหน้าที่ตรวจสอบศุลกากร', true);
+    return '<section class="page pt xr">' + S.out() + '</section>';
   }
 
+  // ฟอนต์: Angsana New ในเครื่อง (Windows / Office) = ตรงต้นฉบับ · ไม่มี → Taviraj (OFL, ไฟล์ในเว็บ) ย่อขนาดให้กว้างเท่า Angsana
+  // ตั้ง ascent/descent ให้เท่ากันทั้ง 2 ฟอนต์ → เส้นบรรทัดตรงตำแหน่งเดียวกันไม่ว่าเครื่องไหน
+  var FM = 'ascent-override:92%;descent-override:24%;line-gap-override:0%';
+  var FT = 'size-adjust:66%;ascent-override:139.4%;descent-override:36.4%;line-gap-override:0%';
   var DOC_CSS =
-    '@font-face{font-family:XSarabun;font-weight:400;src:url("BASE/fonts/Sarabun-Regular.ttf") format("truetype")}' +
-    '@font-face{font-family:XSarabun;font-weight:700;src:url("BASE/fonts/Sarabun-Bold.ttf") format("truetype")}' +
-    '*{box-sizing:border-box}html,body{margin:0}body{background:#cbd5e1;font-family:XSarabun,"TH Sarabun New",Tahoma,sans-serif;color:#000;padding:12px 0}' +
+    '@font-face{font-family:XAng;font-weight:400;src:local("AngsanaNew"),local("Angsana New"),local("AngsanaUPC");' + FM + '}' +
+    '@font-face{font-family:XAng;font-weight:700;src:local("AngsanaNew-Bold"),local("Angsana New Bold"),local("AngsanaUPC-Bold"),local("AngsanaUPC Bold");' + FM + '}' +
+    '@font-face{font-family:XTav;font-weight:400;src:url("BASE/fonts/Taviraj-Regular.ttf") format("truetype");' + FT + '}' +
+    '@font-face{font-family:XTav;font-weight:700;src:url("BASE/fonts/Taviraj-Bold.ttf") format("truetype");' + FT + '}' +
+    '@font-face{font-family:XSarabun;font-weight:600;src:url("BASE/fonts/Sarabun-SemiBold.ttf") format("truetype")}' +
+    '*{box-sizing:border-box}html,body{margin:0}body{background:#cbd5e1;color:#000;padding:12px 0;font-family:XAng,"Angsana New",XTav,serif}' +
     '.page{background:#fff;margin:0 auto 14px;position:relative;overflow:hidden;box-shadow:0 2px 10px rgba(0,0,0,.25)}' +
-    '.pt{width:210mm;height:297mm;padding:10mm 11mm 8mm 18mm;font-size:12pt;line-height:1.3}' +
-    '.ls{width:297mm;height:210mm;font-size:10pt;line-height:1.3}.ls .rot{width:297mm;height:210mm;padding:9mm 10mm 6mm 12mm}' +
-    '.ln{display:flex;align-items:flex-end;gap:5px;min-height:7.6mm;white-space:nowrap}.ln.right{justify-content:flex-end}' +
-    '.ls .ln{min-height:6.6mm}.l{flex:none}.u{border-bottom:1px dotted #000;padding:0 6px}' +
-    '.f{display:inline-block;border-bottom:1px dotted #000;text-align:center;padding:0 4px;min-height:1.3em;overflow:hidden;flex:none}.f.left{text-align:left}' +
-    '.sig{display:flex;flex-direction:column;align-items:flex-end;margin:5mm 4mm 3mm 0}.sig .sl{width:62mm;border-bottom:1px dotted #000;height:7mm}' +
-    '.sig>div:last-child{margin-top:2mm}.sb{display:inline-block;width:58mm;border-bottom:1px dotted #000;height:1em;vertical-align:baseline}' +
-    // ใบขวาง
-    '.subj{gap:8px}.cb{display:inline-block;width:5mm;height:5mm;border:1.2px solid #000;position:relative;margin-left:10px;flex:none;align-self:center}' +
-    '.cb.on:after{content:"";position:absolute;left:-1mm;top:2.2mm;width:8mm;border-top:1.4px solid #000;transform:rotate(-50deg)}' +
-    '.kt{width:100%;border-collapse:collapse;margin:3mm 0 3mm;table-layout:fixed}.kt th,.kt td{border:1px solid #000;text-align:center;padding:0 2px;height:7.2mm;overflow:hidden;white-space:nowrap;font-size:9.5pt}' +
-    '.kt td.sm{font-size:7.8pt;letter-spacing:-.1px}.kt th{font-weight:400;height:6.5mm;line-height:1.15}.kt.r12 td{height:6.1mm}.ind{padding-left:22mm}' +
-    // ใบบันทึก
-    '.mh{display:flex;align-items:flex-end;height:26mm;margin-bottom:2mm}.mh img{height:24mm;width:auto}' +
-    '.mt{flex:1;text-align:center;font-size:20pt;font-weight:700;margin-left:-20mm}.eo{font-weight:700;font-size:11pt;padding-bottom:2mm}' +
-    '.big{font-size:13pt}.gap{height:4mm}.ind1{padding-left:24mm;display:inline-block}' +
-    '.mtb{width:100%;border-collapse:collapse;margin:3mm 0 5mm;table-layout:fixed}.mtb th,.mtb td{border:1px solid #000;text-align:center;height:7.6mm;padding:0 3px;overflow:hidden;white-space:nowrap;font-size:11pt}' +
-    '.mtb th{font-weight:400}.mtb.r12 td{height:6.8mm}.end{text-align:center;margin-top:4mm}.memo .sig{margin-top:14mm}' +
-    // X-ray
-    '.xr{padding:9mm 9mm 7mm 14mm}.xt{text-align:center;font-size:13pt;margin-bottom:2mm}.xb{border:1px solid #000;padding:2.5mm 5mm 2mm;height:272mm;font-size:10.5pt;line-height:1.25}' +
-    '.xb .ln{min-height:6.3mm}.ln.wrap{white-space:normal;display:block;padding-top:1.5mm}.xs{font-weight:700;margin-top:4mm;display:flex;align-items:flex-end;gap:6px}.ind2{padding-left:12mm}' +
-    '.xg{display:grid;grid-template-columns:repeat(3,1fr);gap:.5mm 6mm;margin:2mm 0 2mm}.xc{display:flex;align-items:flex-end;gap:4px;min-height:6.3mm}.xn{width:7mm}' +
-    '.sig2{margin:4.5mm 0 .5mm 50mm;white-space:nowrap}.sig2 .sb,.sig3 .sb{width:46mm}.sig2 .sp,.sig3 .sp{padding-left:12mm;margin-top:1.5mm}.sig3{margin:4.5mm 0 .5mm;white-space:nowrap}' +
-    '@page{size:A4 portrait;margin:0}' +
+    '.pt{width:210mm;height:297mm}.ls{width:297mm;height:210mm}.ls .rot{position:relative;width:297mm;height:210mm;contain:strict}' +   // contain: กัน Chrome ย่อทั้งงานพิมพ์ตอนหมุนใบขวาง
+    '.k{font-size:12.6pt}.memo{font-size:13.3pt}.xr{font-size:14.2pt}.xr .t b{font-size:95.5%}' +
+    '.t{position:absolute;line-height:1;white-space:nowrap;transform:translateY(-100%)}.t.c{text-align:center}.t.r{text-align:right}.t.b{font-weight:700}' +
+    '.d,.hl,.vl,.bx,.cb,.tick{position:absolute;display:block}.d{height:0;border-top:1px dotted #000}' +
+    '.hl{height:0;border-top:1px solid #000}.vl{width:0;border-left:1px solid #000}.bx{border:1px solid #000}' +
+    '.cb{width:4.5mm;height:5mm;border:1px solid #000}.tick{width:11.1mm;height:0;border-top:1px solid #000;transform-origin:0 0;transform:rotate(-44.5deg)}' +
+    '.garuda{position:absolute;left:18.7mm;top:8.2mm;width:25.2mm;height:23.5mm}' +
+    '@page{size:A4 portrait;margin:0}@media screen{body{zoom:var(--z,1)}}' +   // ย่อพอดีจอเฉพาะหน้าจอ — ตอนพิมพ์เต็ม A4 เสมอ
     '@media print{body{background:#fff;padding:0}.page{margin:0;box-shadow:none;break-after:page}.page:last-of-type{break-after:auto}.bar{display:none!important}' +
       // ใบขวางพิมพ์บนหน้า A4 ตั้ง แล้วหมุนเนื้อหา 90° = เหมือนพิมพ์แนวนอน (พิมพ์รวม 3 ใบในงานเดียวได้ทุกเบราว์เซอร์)
       '.ls{width:210mm;height:297mm}.ls .rot{transform:translateY(297mm) rotate(-90deg);transform-origin:top left}}' +
@@ -255,10 +279,14 @@
     if(which === 'all' || which === 'khwang') pages += docKhwang(f);
     if(which === 'all' || which === 'memo') pages += docMemo(f, base);
     if(which === 'all' || which === 'xray') pages += docXray(f);
-    var fit = '<script>(function(){function z(){var w=document.documentElement.clientWidth-16,max=0;' +
+    var fit = '<script>(function(){function z(){var r=document.documentElement;r.style.setProperty("--z","1");var w=r.clientWidth-16,max=0;' +
       'Array.prototype.forEach.call(document.querySelectorAll(".page"),function(p){max=Math.max(max,p.offsetWidth);});' +
-      'document.body.style.zoom=max&&w<max?(w/max):"";}addEventListener("resize",z);addEventListener("load",z);z();' +
-      'addEventListener("beforeprint",function(){document.body.style.zoom="";});addEventListener("afterprint",z);})();<\/script>';
+      'document.documentElement.style.setProperty("--z",max&&w>0&&w<max?String(w/max):"1");}' +
+      // ค่าที่ยาวเกินช่อง → ย่อตัวอักษรให้พอดีช่อง (ต่ำสุด 45%) · ทำซ้ำเมื่อฟอนต์โหลดเสร็จ
+      'function fit(){Array.prototype.forEach.call(document.querySelectorAll(".t>span"),function(s){s.style.fontSize="";' +
+      'var w=s.parentNode.clientWidth,k=w/s.offsetWidth;if(w&&k<1)s.style.fontSize=Math.max(k*.98,.45)*100+"%";});}' +
+      'fit();if(document.fonts&&document.fonts.ready)document.fonts.ready.then(fit);' +
+      'addEventListener("resize",z);addEventListener("load",function(){fit();z();});z();})();<\/script>';
     return '<!DOCTYPE html><html lang="th"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">' +
       '<title>' + esc((f.bl ? f.bl + ' — ' : '') + 'ใบขวาง / ใบบันทึก / X-ray') + '</title>' +
       '<style>' + DOC_CSS.replace(/BASE/g, base) + '</style></head><body>' +
