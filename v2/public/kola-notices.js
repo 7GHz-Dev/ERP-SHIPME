@@ -8,12 +8,15 @@
  *   ERP-SHIPME public/kola-notices.js (admin.html · kola-rounds.js เรียก mount)
  *   ERP-TTN    public/js/kola-notices.js (shell.js เรียก mount)
  *
- * KolaNotices.mount({ system, user, anchor, load, go, goLabel, hint, every }) → { refresh, seen }
+ * KolaNotices.mount({ system, user, anchor, load, go, goLabel, hint, ack, ackHint, every }) → { refresh, seen }
  *   anchor = element ที่จะวางกระดิ่งไว้หน้า · load(known) → Promise<notice[]> (14 วันล่าสุด ระบบเป็นคนสร้าง)
  *   notice = { id, sentAt, receivedAt, by, reason, pending, ackedBy, ackedAt, items }
  *     items = [{ action: add|edit|move|remove, bl, prevBl, customer, date, fromDate, source, boxes, test, fields: { ช่อง: [เดิม, ใหม่] } }]
  *     known = id ของรอบที่เบราว์เซอร์นี้จำรายการไว้แล้ว — ระบบส่งรอบนั้นมาไม่มี items ได้ (รายการของรอบไม่เปลี่ยนหลัง KOLA ส่ง)
  *   go()   = พาไปหน้าที่กดรับทราบ / จัดการได้ (ไม่ส่ง = ไม่มีปุ่ม) · hint = บอกว่าต้องทำอะไรต่อในระบบนั้น
+ *   ack(ids) → Promise<ข้อความผล> = "✅ รับทราบและปรับแพลน" ใน pop-up / กระดิ่งได้เลย ไม่ต้องไปกดซ้ำที่หน้า Sale / แพลนงาน (ผู้ใช้กำหนด 13 ธ.ค. 69)
+ *     ส่งเฉพาะผู้ที่มีสิทธิ์รับทราบในระบบนั้น (ไม่ส่ง = ปุ่มไปหน้ารับทราบแบบเดิม) · ids = ทุกรอบที่ยังรอรับทราบ (ระบบปรับตามลำดับเวลาที่ KOLA ส่ง)
+ *     reject(Error) = ปรับไม่สำเร็จ แสดงข้อความใน pop-up กดใหม่ได้ · ackHint = ข้อความแทน hint สำหรับผู้ที่กดได้
  *   seen(ids) = คนนี้เห็นรอบเหล่านี้แล้ว (เช่น เพิ่งกดรับทราบที่หน้าระบบ) — ไม่เด้ง pop-up ซ้ำ
  *
  * กติกา
@@ -306,6 +309,9 @@
     '.kn-btns{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-end}',
     '.kn-btn{margin:0;border:1px solid #d1d5db;background:#fff;color:#111827;border-radius:8px;padding:9px 16px;font:inherit;font-weight:600;cursor:pointer;box-shadow:none}',
     '.kn-btn:hover{background:#f9fafb}',
+    '.kn-btn:disabled,.kn-link:disabled{opacity:.6;cursor:wait}',
+    '.kn-done-row{background:#ecfdf5;color:#065f46;white-space:pre-line}',
+    '.kn-note{white-space:pre-line}',
     '.kn-primary{background:#dc2626;border-color:#dc2626;color:#fff}',
     '.kn-primary:hover{background:#b91c1c}',
     '.kn-primary.kn-info{background:#1d4ed8;border-color:#1d4ed8}',
@@ -336,6 +342,8 @@
     var st = readState(store.get(key), Date.now());
     store.set(key, JSON.stringify(st));
     var list = [], loaded = false, busy = false, lastLoad = 0, view = 'all', panelOpen = false, modal = null;
+    /** กำลังรับทราบและปรับแพลน · panelNote = ผลการกดจากกระดิ่ง */
+    var acking = false, panelNote = '';
     var inst = {
       refresh: function () { return load(true); },
       seen: function (ids) {
@@ -371,6 +379,37 @@
     function soundOn() { return store.get(soundKey) !== 'off'; }
     function save(next) { st = next; store.set(key, JSON.stringify(st)); paint(); }
     function waiting() { return list.filter(function (n) { return n.pending; }).length; }
+    function pendingIds() { return list.filter(function (n) { return n.pending; }).map(function (n) { return n.id; }); }
+    function ackLabel() {
+      var n = waiting();
+      return acking ? 'กำลังปรับแพลน…' : '✅ รับทราบและปรับแพลน' + (n > 1 ? ' (' + n + ' รอบ)' : '');
+    }
+    /** รับทราบทุกรอบที่ยังรอ แล้วปรับแพลนในระบบนี้ทันที — ผลขึ้นใน pop-up (ถ้าเปิดอยู่) และในกระดิ่ง */
+    function doAck() {
+      var ids = pendingIds();
+      if (!opts.ack || acking || !ids.length) return;
+      acking = true;
+      panelNote = '';
+      paint();
+      if (modal) paintModal();
+      Promise.resolve().then(function () { return opts.ack(ids); }).then(function (text) {
+        acking = false;
+        var note = '✅ ' + (text || 'รับทราบและปรับแพลนแล้ว');
+        list.forEach(function (n) { if (ids.indexOf(n.id) >= 0) n.pending = false; });   // ไม่ต้องรอถามใหม่ ปุ่มหายทันที
+        panelNote = note;
+        if (modal) modal.note = note;
+        save(markSeen(st, ids));
+        if (modal) paintModal();
+        load(true);
+      }, function (err) {
+        acking = false;
+        var note = '❗ ปรับแพลนไม่สำเร็จ: ' + ((err && err.message) || 'ลองใหม่อีกครั้ง') + ' — กดใหม่ได้';
+        panelNote = note;
+        if (modal) modal.note = note;
+        paint();
+        if (modal) paintModal();
+      });
+    }
 
     function paint() {
       var unread = unreadOf(list, st), wait = waiting();
@@ -403,7 +442,9 @@
         + '<div class="kn-tabs" role="tablist"><button type="button" role="tab" data-kn="view-all" aria-selected="' + (view === 'all') + '">ทั้งหมด</button>'
         + '<button type="button" role="tab" data-kn="view-unread" aria-selected="' + (view === 'unread') + '">ยังไม่อ่าน' + (unread.length ? ' (' + unread.length + ')' : '') + '</button></div>'
         + (wait ? '<div class="kn-wait-row">⏳ แพลนจาก ERP KOLA รอรับทราบในระบบ ' + wait + ' รอบ'
-          + (opts.go ? ' <button type="button" class="kn-link" data-kn="go">' + esc(opts.goLabel || 'ไปหน้ารับทราบ') + ' →</button>' : '') + '</div>' : '')
+          + (opts.ack ? ' <button type="button" class="kn-link" data-kn="ack"' + (acking ? ' disabled' : '') + '>' + esc(ackLabel()) + '</button>'
+            : opts.go ? ' <button type="button" class="kn-link" data-kn="go">' + esc(opts.goLabel || 'ไปหน้ารับทราบ') + ' →</button>' : '') + '</div>' : '')
+        + (panelNote ? '<div class="kn-wait-row kn-done-row">' + esc(panelNote) + '</div>' : '')
         + (shown.length ? shown.slice(0, 30).map(function (n) { return itemHtml(n, u[n.id], now); }).join('')
           : '<div class="kn-empty">' + (!loaded ? 'กำลังโหลด…' : view === 'unread' ? 'อ่านครบแล้ว' : 'ยังไม่มีการเปลี่ยนแพลนจาก ERP KOLA ใน 14 วันที่ผ่านมา') + '</div>')
         + '<div class="kn-pf"><button type="button" class="kn-link" data-kn="sound">' + (soundOn() ? '🔊 เสียงเตือน: เปิด' : '🔇 เสียงเตือน: ปิด') + '</button>'
@@ -462,10 +503,12 @@
         + '<small>' + (shown.length > 1 ? shown.length + ' รอบ' + (sum ? ' · ' : '') : '') + esc(sum) + '</small></div>'
         + '<button type="button" class="kn-x" data-kn="ok" aria-label="ปิด">✕</button></div>'
         + '<div class="kn-mb" id="kn-mb">' + shown.map(noticeHtml).join('') + '</div>'
-        + '<div class="kn-mf">' + (opts.hint && wait ? '<p class="kn-hint">' + esc(opts.hint) + '</p>' : '')
+        + '<div class="kn-mf">' + ((opts.ack ? opts.ackHint || opts.hint : opts.hint) && wait ? '<p class="kn-hint">' + esc(opts.ack ? opts.ackHint || opts.hint : opts.hint) + '</p>' : '')
         + (modal.note ? '<p class="kn-note">' + esc(modal.note) + '</p>' : '')
-        + '<div class="kn-btns">' + (opts.go && wait ? '<button type="button" class="kn-btn kn-primary' + info + '" data-kn="go">' + esc(opts.goLabel || 'ไปหน้ารับทราบ') + '</button>' : '')
-        + '<button type="button" class="kn-btn" data-kn="ok">' + (wait ? 'เห็นแล้ว ปิดหน้าต่าง' : 'ปิด') + '</button></div></div>';
+        + '<div class="kn-btns">'
+        + (opts.ack && wait ? '<button type="button" class="kn-btn kn-primary' + info + '" data-kn="ack"' + (acking ? ' disabled' : '') + '>' + esc(ackLabel()) + '</button>' : '')
+        + (opts.go && wait && !opts.ack ? '<button type="button" class="kn-btn kn-primary' + info + '" data-kn="go">' + esc(opts.goLabel || 'ไปหน้ารับทราบ') + '</button>' : '')
+        + '<button type="button" class="kn-btn" data-kn="ok"' + (acking ? ' disabled' : '') + '>' + (wait ? 'เห็นแล้ว ปิดหน้าต่าง' : 'ปิด') + '</button></div></div>';
     }
     function openModal(ids) {
       if (!modal) {
@@ -480,6 +523,7 @@
           if (!b) return;
           var what = b.getAttribute('data-kn');
           if (what === 'ok') closeModal();
+          else if (what === 'ack') doAck();
           else if (what === 'go') { closeModal(); opts.go(); }
         });
         wrap.addEventListener('keydown', function (e) {
@@ -494,7 +538,7 @@
       ids.forEach(function (id) { if (modal.ids.indexOf(id) < 0) modal.ids.push(id); });
       paintModal();
       if (!modal) return;
-      var first = modal.el.querySelector('[data-kn="go"]') || modal.el.querySelector('.kn-btn');
+      var first = modal.el.querySelector('[data-kn="ack"]') || modal.el.querySelector('[data-kn="go"]') || modal.el.querySelector('.kn-btn');
       if (first) first.focus();
     }
     function closeModal() {
@@ -559,6 +603,7 @@
       if (what === 'all-read') save(markSeen(st, list.map(function (n) { return n.id; })));
       else if (what === 'view-all' || what === 'view-unread') { view = what.slice(5); paint(); }
       else if (what === 'go') { closePanel(); opts.go(); }
+      else if (what === 'ack') doAck();
       else if (what === 'sound') { store.set(soundKey, soundOn() ? 'off' : 'on'); paint(); }
       else if (what === 'test-sound') {
         unlock();
@@ -576,7 +621,7 @@
     }, true);
     doc.addEventListener('keydown', function (e) {
       if (e.key !== 'Escape') return;
-      if (modal) closeModal();
+      if (modal) { if (!acking) closeModal(); }
       else if (panelOpen) { closePanel(); bell.focus(); }
     });
     ['pointerdown', 'keydown', 'touchstart'].forEach(function (t) { doc.addEventListener(t, unlock, { capture: true, passive: true }); });

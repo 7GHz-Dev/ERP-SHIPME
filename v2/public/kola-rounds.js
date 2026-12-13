@@ -28,8 +28,38 @@ function kolaNoticesStart(){
       switchTab('plan');
       setTimeout(function(){ var b=$('kola-rounds'); if(b && !b.classList.contains('hidden')) b.scrollIntoView({ block:'start', behavior:'smooth' }); }, 700);
     },
-    hint: 'ตารางขนส่ง / แพลนงานของ SHIPME ยังไม่เปลี่ยนจนกว่าผู้จัดการ / admin กด "รับทราบและปรับแพลน" ที่เมนูแพลนงาน · รายการยกเลิกที่แถวกรอกค่าใช้จ่ายแล้วต้องติ๊กยืนยันจึงลบ'
+    hint: 'ตารางขนส่ง / แพลนงานของ SHIPME ยังไม่เปลี่ยนจนกว่าผู้จัดการ / admin กด "รับทราบและปรับแพลน" ที่เมนูแพลนงาน · รายการยกเลิกที่แถวกรอกค่าใช้จ่ายแล้วต้องติ๊กยืนยันจึงลบ',
+    // กด "รับทราบและปรับแพลน" ใน pop-up / กระดิ่งได้เลย ไม่ต้องไปกดที่เมนูแพลนงานอีก (ผู้ใช้กำหนด 13 ธ.ค. 69) — ผู้จัดการ / admin เท่านั้นที่เห็นกระดิ่ง
+    ackHint: 'กด "รับทราบและปรับแพลน" ที่นี่ได้เลย — ตารางขนส่ง / แพลนงานของ SHIPME เพิ่ม / แก้ / ย้ายวัน / ลดตาม ERP KOLA ทันที ไม่ต้องไปกดที่เมนูแพลนงานอีก'
+      + ' · แถวที่กรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้วจะคงไว้ (ลบเองที่ตารางขนส่งถ้าต้องการ หรือกดรับทราบที่เมนูแพลนงานเพื่อติ๊กยืนยันลบ)',
+    ack: kolaNoticeAck
   });
+}
+
+/** รับทราบทุกรอบที่รอจาก pop-up — kolaRoundAck แบบเดียวกับปุ่มในเมนูแพลนงาน แต่ไม่มีติ๊กยืนยัน: แถวที่กรอกค่าใช้จ่ายแล้วคงไว้ */
+function kolaNoticeAck(ids){
+  return api({ action:'kolaRoundAck', token:state.token, ids:ids, force:[] }).then(function(res){
+    if(!res || !res.ok){
+      if(res && res.done && res.done.length){ kolaRounds.last=res.done; kolaRoundsAfterAck(); }
+      throw new Error((res && (res.detail || res.error)) || 'ไม่สำเร็จ');
+    }
+    kolaRounds.last=res.done||[];
+    kolaRoundsAfterAck();
+    var sums=[]; kolaRounds.last.forEach(function(d){ if(d.summary && sums.indexOf(d.summary)<0) sums.push(d.summary); });
+    return kolaRounds.last.length
+      ? 'รับทราบแล้ว '+kolaRounds.last.length+' รอบ — ปรับแพลนตาม ERP KOLA แล้ว'+(sums.length?'\n'+sums.join(' · '):'')
+      : 'ไม่มีรอบที่รอรับทราบแล้ว (อาจมีคนรับทราบไปก่อน)';
+  });
+}
+
+/** หลังรับทราบ (จากแถบในเมนูแพลนงาน หรือ pop-up) — แถบรอบโหลดใหม่ · แพลนงานของวันที่เปิดอยู่ดึงใหม่ให้เห็นงานที่เพิ่ม / ลด */
+function kolaRoundsAfterAck(){
+  kolaRounds.rounds=[];
+  kolaRoundsLoad();
+  if(typeof plan!=='undefined' && plan.date && typeof plOpen==='function'){
+    if(plan.dirty) toast('แพลนที่เปิดอยู่ยังไม่ได้บันทึก — บันทึกแล้วกด "ดึงงาน" เพื่อดูงานที่เพิ่ม / ลด', 6000);
+    else plOpen(plan.date);
+  }
 }
 
 var KR_ACTION = { add:['🟢 เพิ่ม','#dcfce7','#166534'], edit:['✏️ แก้','#fef9c3','#854d0e'], move:['📅 ย้ายวัน','#dbeafe','#1e40af'], remove:['❌ ลด','#fee2e2','#991b1b'] };
@@ -125,13 +155,7 @@ function kolaRoundsAck(){
       kolaRounds.last=res.done||[];
       toast('รับทราบแล้ว '+kolaRounds.last.length+' รอบ — ปรับแพลนตาม ERP KOLA แล้ว', 3500);
     }
-    kolaRounds.rounds=[];
-    kolaRoundsLoad();
     if(kolaNotices) kolaNotices.refresh();   // กระดิ่งเปลี่ยนเป็น "รับทราบแล้ว" ทันที
-    // แพลนงานของวันที่เปิดอยู่ดึงใหม่ให้เห็นงานที่เพิ่ม / ลด
-    if(typeof plan!=='undefined' && plan.date && typeof plOpen==='function'){
-      if(plan.dirty) toast('แพลนที่เปิดอยู่ยังไม่ได้บันทึก — บันทึกแล้วกด "ดึงงาน" เพื่อดูงานที่เพิ่ม / ลด', 6000);
-      else plOpen(plan.date);
-    }
+    kolaRoundsAfterAck();
   }).catch(function(){ kolaRounds.busy=false; kolaRoundsRender(); toast('เชื่อมต่อไม่ได้ — ลองใหม่', 4000); });
 }
