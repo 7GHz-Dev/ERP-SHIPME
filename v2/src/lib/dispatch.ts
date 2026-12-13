@@ -1,7 +1,7 @@
 import { saveInvoicePairs } from './invoice-pairs';
 import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
-import { kolaRoundAck, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
+import { kolaRoundAck, kolaRoundAckFromKola, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
 import { kolaBoardLink } from './kola-board-link';
 import { overtimeDatesLoad, overtimeDatesSave, overtimeDelete, overtimeLoad, overtimeSave } from './overtime-requests';
 import { sheetCheck } from './sheet-check';
@@ -478,6 +478,8 @@ const handlers: Record<string, Handler> = {
   // รอบการส่งแพลนลากตู้ของ KOLA ที่รอทีม SHIPME รับทราบ (kola-rounds.ts) — KOLA ส่ง / ถามสถานะด้วย KOLA_SYNC_TOKEN
   kolaRoundPush,
   kolaRoundStatus,
+  // กด "รับทราบและปรับแพลน" จากการแจ้งเตือน / หน้ากลางของ KOLA (ผู้ใช้กำหนด 13 ธ.ค. 69) — แถวที่กรอกค่าใช้จ่ายแล้วคงไว้เสมอ
+  kolaRoundAckFromKola,
   // หน้าแพลนงาน: ดูรอบที่ค้าง + กด "รับทราบและปรับแพลน" (ผู้จัดการ / admin)
   kolaRoundsPending: async (body) => {
     const session = await guard(body, PLAN_ROLES);

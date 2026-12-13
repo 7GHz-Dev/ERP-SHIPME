@@ -203,3 +203,18 @@ export async function kolaRoundAck(body: ApiBody, user: { username: string; name
   if (done.length) await fetch(kolaPokeUrl(), { method: 'POST', signal: AbortSignal.timeout(3000) }).catch(() => undefined);
   return { ok: true, done };
 }
+
+/**
+ * ERP KOLA → "รับทราบและปรับแพลน" แทนทีม SHIPME — กดจากการแจ้งเตือน / หน้ากลางแพลนลากตู้ของ KOLA (ผู้ใช้กำหนด 13 ธ.ค. 69)
+ * ไม่ต้องมากดซ้ำที่เมนูแพลนงาน: ทำงานเหมือนปุ่มที่แถบ "แพลนจาก ERP KOLA รอรับทราบ" ทุกอย่าง ยกเว้นติ๊กยืนยันไม่ได้
+ *   → รายการลดที่แถวกรอกค่าใช้จ่าย / หมายเหตุ / วันส่งเอกสารแล้ว "คงแถวไว้" เสมอ (ผู้ใช้เลือก) ผลรายงานเป็น "คงไว้" ให้ลบเองที่ SHIPME ถ้าต้องการ
+ * ยืนยันตัวด้วย KOLA_SYNC_TOKEN · body.ids = รอบที่ KOLA เห็นว่ารอรับทราบ (ต้องส่ง) · body.by = ชื่อที่ผู้กดตั้งไว้ในเครื่อง
+ */
+export async function kolaRoundAckFromKola(body: ApiBody): Promise<ApiResult> {
+  const no = kolaDenied(body);
+  if (no) return no;
+  const ids = (Array.isArray(body.ids) ? body.ids : []).map((v: unknown) => text(v, 60)).filter(Boolean).slice(0, 300);
+  if (!ids.length) return { ok: true, done: [] };
+  const by = text(body.by, 60) || 'ไม่ระบุชื่อ';
+  return kolaRoundAck({ ids }, { username: 'kola-hub', name: `${by} (หน้ากลาง KOLA)` });
+}
