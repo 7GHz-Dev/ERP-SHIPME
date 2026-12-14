@@ -1,6 +1,7 @@
 import { and, asc, eq, gte, inArray, lte, ne, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { invoices, jobPlanItems, overtimeRequests, portAssignments, settlements, transportRecords, users } from '@/db/schema';
+import { INVOICE_DIVISOR } from './constants';
 import { portKey } from './options';
 import type { ApiBody, ApiResult } from './types';
 import { id, nowIso, round2, safeJson } from './utils';
@@ -234,6 +235,38 @@ async function invoiceNumbers(keys: string[]) {
   return out;
 }
 
+/**
+ * RELOCATION จากใบแจ้งหนี้ ADV (ผู้ใช้กำหนด 14 ธ.ค. 69 — เช่น V20261263 ของ KG1042026-75147-1(AMP0571960))
+ * อ่านสดเหมือนเลขที่ใบแจ้งหนี้: ใบที่ยังไม่ยกเลิกที่มีหัวข้อ RELOCATION (พิมพ์ได้หลายแบบ เช่น "ค่า - RELOCATION" / "ค่าRELOCATION")
+ * ยอดในใบ → ฐานของตาราง: ใบ V × 1.04 (510 → 530.40) · ใบ NV ตามใบ
+ * จับคู่แถวด้วย BL + วันตรวจปล่อยของใบปิดบัญชีที่ใบอ้างอิง (ไม่มีใช้วันที่ออกใบ): วันเดียวกันก่อน ไม่มีใช้แถวที่ใกล้ที่สุดภายใน 30 วัน
+ * → Map(id ของแถว → ยอด) · แถวที่ไม่มีใบ = ใช้ยอดที่บันทึกในตาราง
+ */
+export const RELOCATION_LABEL = /RE\s*-?\s*LOCAT/i;
+export async function invoiceRelocation(recs: { id: string; blKey: string; transportDate: string }[]) {
+  const out = new Map<string, number>();
+  const keys = [...new Set(recs.map((r) => r.blKey))];
+  if (!keys.length) return out;
+  const rows = await db.select({ kind: invoices.kind, bl: invoices.bl, itemsJson: invoices.itemsJson, issueDate: invoices.issueDate,
+    inspectDate: settlements.inspectDate })
+    .from(invoices).leftJoin(settlements, eq(settlements.id, invoices.settlementId))
+    .where(and(inArray(sql`upper(regexp_replace(${invoices.bl}, '\\s+', '', 'g'))`, keys), ne(invoices.status, 'cancelled'),
+      sql`${invoices.itemsJson} ilike '%locat%'`));
+  const DAY = 864e5, t = (d: string) => Date.parse(`${d}T00:00:00Z`);
+  for (const inv of rows) {
+    const amount = safeJson<{ label?: unknown; amount?: unknown }[]>(inv.itemsJson, [])
+      .filter((i) => RELOCATION_LABEL.test(String(i?.label ?? ''))).reduce((sum, i) => sum + (Number(i?.amount) || 0), 0);
+    if (!(amount > 0)) continue;
+    const day = inv.inspectDate || inv.issueDate, key = blKeyOf(inv.bl);
+    const mine = recs.filter((r) => r.blKey === key);
+    const rec = mine.find((r) => r.transportDate === day)
+      || mine.filter((r) => Math.abs(t(r.transportDate) - t(day)) <= 30 * DAY)
+        .sort((a, b) => Math.abs(t(a.transportDate) - t(day)) - Math.abs(t(b.transportDate) - t(day)))[0];
+    if (rec) out.set(rec.id, round2((out.get(rec.id) || 0) + (inv.kind === 'V' ? amount * INVOICE_DIVISOR : amount)));
+  }
+  return out;
+}
+
 /** แถวของตารางระบบในรูปแบบเดียวกับตารางขนส่ง (transport-table.ts groupByBl) */
 /**
  * ยอดเวรขอล่วงเวลา (ไม่รวมปิดบัญชี — overtime-requests.ts) ต่อแถวตาราง → หน้าตารางทำพื้นแดงที่ช่องค่าล่วงเวลา (ผู้ใช้กำหนด 9 ธ.ค. 69)
@@ -266,11 +299,11 @@ async function overtimeDuty(recs: (typeof transportRecords.$inferSelect)[]) {
 export async function systemRows(where: any) {
   const recs = await db.select().from(transportRecords).where(and(where, inTransportTable))
     .orderBy(asc(transportRecords.transportDate), asc(transportRecords.createdAt), asc(transportRecords.bl)).limit(5000);
-  const [parts, invs, labels, kolaPay, duty] = await Promise.all([
+  const [parts, invs, labels, kolaPay, duty, reloc] = await Promise.all([
     settlementParts(recs), invoiceNumbers([...new Set(recs.map((r) => r.blKey))]), shipperLabels(),
     // ส่วน 2 — ยอดชำระค่าแลก DO ที่ตั้งเบิกแล้วใน ERP KOLA (kola-do-pay.ts) · ถามไม่ได้ = null ใช้ยอดในระบบ
     recs.length ? fetchKolaDoPay(recs.map((r) => r.bl)) : Promise.resolve(new Map<string, DoPay | null>()),
-    overtimeDuty(recs)
+    overtimeDuty(recs), invoiceRelocation(recs)
   ]);
   return recs.map((r) => {
     const p = parts.get(`${r.blKey}|${r.transportDate}`) || {};
@@ -283,7 +316,7 @@ export async function systemRows(where: any) {
     return {
       id: r.id, eta: r.eta, transportDate: r.transportDate, customer: r.customer, vessel: r.vessel, bl: r.bl,
       containerNo: containers.join('\n'), quantity: r.quantity || containers.length,
-      doFee: k.doFee ?? r.doFee, dem: k.dem ?? r.dem, extraMovement: r.extraMovement, storage: r.storage, relocation: r.relocation, liftOn: r.liftOn, liftOff: r.liftOff,
+      doFee: k.doFee ?? r.doFee, dem: k.dem ?? r.dem, extraMovement: r.extraMovement, storage: r.storage, relocation: reloc.get(r.id) ?? r.relocation, liftOn: r.liftOn, liftOff: r.liftOff,
       orderForm: r.orderForm, overtime: r.overtime, otDuty: duty.get(r.id) || 0, sealFee: r.sealFee, prb: r.prb, prbService: r.prbService,
       inspectorFee: p.inspectorFee || 0, er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0,
       detention: k.detention ?? r.detention, repairFee: r.repairFee,
