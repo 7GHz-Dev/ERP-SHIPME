@@ -199,9 +199,11 @@ async function settlementParts(recs: { blKey: string; transportDate: string }[])
     const all = byBl.get(r.blKey) || [];
     const same = all.filter((x) => x.date === r.transportDate);
     const pick = same.length ? same : all.filter((x) => x.date >= addDays(r.transportDate, -7) && x.date <= addDays(r.transportDate, 60));
-    const v: Record<string, number> = { inspectorFee: 0, er: 0, knock: 0, tire: 0, falseDecl: 0 };
+    // transit = ช่องค่าบริการเพิ่มเติม "ผ่านแดน" ของใบปิดบัญชี — มียอด = งาน TRANSIT (ใบแจ้งหนี้ค่าบริการใช้แยกไฟล์)
+    const v: Record<string, number> = { inspectorFee: 0, er: 0, knock: 0, tire: 0, falseDecl: 0, transit: 0 };
     for (const { row } of pick) {
       v.inspectorFee += (Number(row?.costs?.extra_service) || 0) + (Number(row?.costs?.extra_service_transit) || 0);
+      v.transit += Number(row?.costs?.extra_service_transit) || 0;
       for (const sp of Array.isArray(row?.specials) ? row.specials : []) {
         const hit = SPECIAL_COLUMNS.find(([re]) => re.test(String(sp?.label || '')));
         if (hit) v[hit[1]] += Number(sp?.amount) || 0;
@@ -291,6 +293,26 @@ export async function systemRows(where: any) {
       source: r.source, sheet: monthTabName(r.transportDate.slice(0, 7)), system: true,
       kola: kp ? { jobNo: kp.jobNo, claimedAt: kp.claimedAt, lines: kp.lines, cols: Object.keys(kp.totals) } : null,
       kolaDo: kolaPay ? 'ok' : 'unknown'
+    };
+  });
+}
+
+/**
+ * แถวตารางขนส่งของระบบสำหรับใบแจ้งหนี้ค่าบริการตรวจปล่อย (service-invoices.ts) — BL ละแถว
+ * เฉพาะแถวที่อยู่ในตารางขนส่งแล้ว · ไม่ถามยอด DO จาก ERP KOLA (ไม่ใช้ในใบค่าบริการ)
+ */
+export async function serviceRecords(from: string, to: string) {
+  const recs = await db.select().from(transportRecords)
+    .where(and(gte(transportRecords.transportDate, from), lte(transportRecords.transportDate, to), inTransportTable))
+    .orderBy(asc(transportRecords.transportDate), asc(transportRecords.createdAt), asc(transportRecords.bl)).limit(5000);
+  const parts = await settlementParts(recs);
+  return recs.map((r) => {
+    const p = parts.get(`${r.blKey}|${r.transportDate}`) || {};
+    return {
+      transportDate: r.transportDate, bl: r.bl, vessel: r.vessel, source: r.source, note: r.note,
+      containers: safeJson<string[]>(r.containersJson, []), quantity: Number(r.quantity) || 0, prbService: Number(r.prbService) || 0,
+      inspectorFee: p.inspectorFee || 0, transit: p.transit || 0,
+      er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0
     };
   });
 }
