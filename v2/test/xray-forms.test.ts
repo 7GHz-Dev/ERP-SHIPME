@@ -139,7 +139,7 @@ test('port presets follow template/xray/<port>.jpg (office · sub · seal · goo
   const X = loadForms();
   const pick = (p: string) => { const g = X._t.presetOf(p); return g && { office: g.office, sub: g.sub, seal: g.seal, goods: g.goods }; };
   const CAR = 'รถยนต์เก่าใช้แล้ว';
-  for (const p of ['A0', 'B1']) assert.deepEqual(pick(p), { office: '3', sub: '1', seal: '', goods: '' });
+  for (const p of ['A0', 'B1']) assert.deepEqual(pick(p), { office: '3', sub: '1', seal: '911', goods: '' });
   for (const p of ['A2', 'A3']) assert.deepEqual(pick(p), { office: '3', sub: '1', seal: '911', goods: CAR });
   for (const p of ['B2', 'B5', 'C3']) assert.deepEqual(pick(p), { office: '1', sub: '1', seal: '910', goods: CAR });
   for (const p of ['C1C2', 'C1,C2', 'D1D2']) assert.deepEqual(pick(p), { office: '2', sub: '1', seal: '911', goods: CAR });
@@ -149,7 +149,7 @@ test('port presets follow template/xray/<port>.jpg (office · sub · seal · goo
   assert.equal(c.port, 'C1,C2'); assert.equal(c.office, '2'); assert.equal(c.sub, '1'); assert.equal(c.seal, '911'); assert.equal(c.goods, CAR);
   assert.equal(c.importer, 'MAESOT FREEZONE'); assert.equal(c.unit, 'UNITS'); assert.equal(c.dest, 'เขตปลอดอากร แม่สอดฟรีโซน');
   assert.equal(X._t.refOf(c.office), 'กค ๐๕๐๙ (๓.๒) /');
-  const a = set('A0'); assert.equal(a.office, '3'); assert.equal(a.seal, ''); assert.equal(a.goods, '');
+  const a = set('A0'); assert.equal(a.office, '3'); assert.equal(a.seal, '911'); assert.equal(a.goods, '');
   const b = set('B5'); assert.equal(b.office, '1'); assert.equal(b.seal, '910');
   assert.equal(set('KERRY').office, '');
   // เปลี่ยนท่าในฟอร์ม: ฝ่ายบริการฯ / ตราตะกั่วตามท่า แต่สินค้าที่พิมพ์เองไม่ถูกทับ
