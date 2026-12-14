@@ -11,19 +11,19 @@ import { nowIso, round2, safeJson } from './utils';
  * ใบแจ้งหนี้ ADV ↔ ตารางขนส่งของระบบ (งานตั้งแต่ ธ.ค. 69 = SYSTEM_FROM) — ผู้ใช้กำหนด 2 ธ.ค. 69
  *
  * 1) ยอดตั้งต้นในหน้าออกใบ (invoiceSources) ดึงจากตารางขนส่ง · ช่องที่ตารางยังว่าง ใช้ใบปิดบัญชีชิปปิ้งแบบเดิม
- *      V : LIFT ON / EXTRA MOVEMENT / STORAGE / LIFT OFF = ยอดในตาราง ÷ 1.04 · พรบ. = ยอดในตาราง ÷ 1.07
+ *      V : LIFT ON / EXTRA MOVEMENT / STORAGE / RELOCATION / LIFT OFF = ยอดในตาราง ÷ 1.04 · พรบ. = ยอดในตาราง ÷ 1.07
  *      NV: ค่าแลก DO / ค่าแลก DO ล่าช้า / DEM / DETENTION / ค่าอื่นๆ = ยอดที่ตั้งเบิกแล้วใน ERP KOLA (เหมือนคอลัมน์ในตาราง)
  *          ค่าซ่อมตู้ / ORDER FORM = ยอดในตาราง
  *    ฐานยอดในตาราง = ฐานเดียวกับชีตงานขนส่งเดิม: LIFT ON 1,040 → ใบ V 1,000 · ค่าพรบ 401.25 → ใบ V 375
  * 1.1) ช่อง "ค่าบริการ พรบ." ในหน้าออกใบ (ขึ้นเมื่อติ๊ก ADV - ค่าพรบ.) — ลงคอลัมน์ ค่าบริการ พรบ. ของตารางอย่างเดียว ไม่อยู่ในใบแจ้งหนี้
  * 2) บันทึก/แก้ใบแล้ว → เขียนยอดในใบ (V + NV ของงานนั้นรวมกัน) กลับลงตาราง (คูณกลับเป็นฐานของตาราง)
  *    ยกเว้น DO / DEM / Detention / ค่าซ่อมตู้ — มาจาก ERP KOLA ไม่เขียนทับ
- *    หัวข้อที่ไม่มีคอลัมน์ในตาราง (RELOCATION, X-RAY …) ไม่เขียน
+ *    หัวข้อที่ไม่มีคอลัมน์ในตาราง (X-RAY …) ไม่เขียน · RELOCATION เขียนเมื่อมีในใบ (ไม่มีในใบ = ไม่แตะ ยอดที่ ADMIN กรอกไว้ไม่หาย)
  */
 
 type Rec = typeof transportRecords.$inferSelect;
 export type SourceItem = { label: string; code: string; selected: boolean; amount: number; src?: 'table' | 'kola' | 'settlement' };
-type WriteCol = 'liftOn' | 'liftOff' | 'extraMovement' | 'storage' | 'orderForm' | 'prb' | 'prbService' | 'overtime' | 'sealFee';
+type WriteCol = 'liftOn' | 'liftOff' | 'extraMovement' | 'storage' | 'relocation' | 'orderForm' | 'prb' | 'prbService' | 'overtime' | 'sealFee';
 
 export const LABEL_LIFT_OFF = 'ADV - ค่า LIFT OFF';
 export const LABEL_DO_LATE = 'ADV - ค่าแลก DO ล่าช้า';
@@ -31,6 +31,7 @@ export const LABEL_DEM = 'ADV - ค่า DEM';
 export const LABEL_DETENTION = 'ADV - ค่า DETENTION';
 export const LABEL_REPAIR = 'ADV - ค่าซ่อมตู้';
 export const LABEL_XRAY = 'ADV - ค่า X-Ray';
+export const LABEL_RELOCATION = 'ADV - ค่า RELOCATION';
 
 /**
  * ค่า X-Ray จากค่าพิเศษในใบปิดบัญชี (เช่น "ค่า X-Ray ตู้" 1,560 — งาน TRANSIT เข้าท่า KERRY) → ใบ ADV (V) ÷ 1.04 = 1,500
@@ -74,6 +75,7 @@ export function writeColumn(label: string): WriteCol | null {
   if (/LIFT\s*OFF/.test(t)) return 'liftOff';
   if (/EXTRA\s*MOVE/.test(t)) return 'extraMovement';
   if (/STORAGE/.test(t)) return 'storage';
+  if (/RE\s*-?\s*LOCAT/.test(t)) return 'relocation';
   if (/ORDER\s*FORM/.test(t)) return 'orderForm';
   if (/ค่าบริการ\s*พ\.?\s*ร\.?\s*บ/.test(t)) return 'prbService';
   if (/พ\.?\s*ร\.?\s*บ/.test(t)) return 'prb';
@@ -126,6 +128,8 @@ export function tableInvoiceItems(rec: Rec | null, kola: DoPay | null, settle: R
     const s = Number(settle[c.key]) || 0;   // ค่าแลก DO (VAT/NON VAT) ในใบ V — ตามเดิม
     return item(c.label, c.code, { amount: money(s / INVOICE_DIVISOR), src: s > 0 ? 'settlement' : undefined });
   });
+  const relocation = money(rec?.relocation);   // ใบปิดบัญชีไม่มีช่องนี้ — ใช้ยอดในตารางอย่างเดียว
+  if (relocation > 0) V.push(item(LABEL_RELOCATION, 'Rl', { amount: money(relocation / INVOICE_DIVISOR), src: 'table' }));
   const liftOff = fromTable(rec?.liftOff || 0, INVOICE_DIVISOR, 'lift_off');
   if (liftOff.amount > 0) V.push(item(LABEL_LIFT_OFF, 'Lf', liftOff));
   const xray = Number(settle.xray) || 0;   // ไม่มีคอลัมน์ในตาราง — ใช้ค่าพิเศษในใบปิดบัญชี

@@ -151,7 +151,7 @@ async function listTabs() {
  * แลก DO ของแผนกอื่น = สถานะเอกสารจากแพลนงานแทนยอดเงิน (row.docs: DO · E-Office · มีใบขน ที่ติ๊กเอง)
  * หมายเหตุเหลือแค่เครื่องหมาย * (ข้อความในหมายเหตุของชีตมียอดค่าใช้จ่ายอยู่)
  */
-export const ACCOUNT_COST_COLUMNS = ['dem', 'extraMovement', 'storage', 'liftOn', 'liftOff', 'orderForm', 'overtime', 'sealFee', 'prb',
+export const ACCOUNT_COST_COLUMNS = ['dem', 'extraMovement', 'storage', 'relocation', 'liftOn', 'liftOff', 'orderForm', 'overtime', 'sealFee', 'prb',
   'prbService', 'inspectorFee', 'er', 'knock', 'tire', 'falseDecl', 'detention', 'repairFee', 'otherFee'] as const;
 export const ACCOUNT_COST_ROLES = ['admin', 'manager-account', 'employee-account'];
 

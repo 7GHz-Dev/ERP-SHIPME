@@ -32,6 +32,7 @@
     { k:'dem', h:'DEM', t:'money', g:Y, hr:1 },
     { k:'extraMovement', h:'EXTRA MOVEMENT', t:'money', g:Y, hr:1, red:1 },
     { k:'storage', h:'STORAGE', t:'money', g:Y, hr:1 },
+    { k:'relocation', h:'RELOCATION', t:'money', g:Y, hr:1 },   // ผู้ใช้กำหนด 14 ธ.ค. 69 — หัวคอลัมน์ตัวแดง
     { k:'liftOn', h:'LIFT ON', t:'money', g:Y },
     { k:'liftOff', h:'LIFT OFF', t:'money', g:Y },
     { k:'orderForm', h:'ORDER FORM', t:'money', g:Y },
@@ -59,7 +60,7 @@
   var VIEWS = [
     { id:'all', label:'ทั้งหมด', keys:null },
     { id:'plan', label:'แพลนงาน', keys:['eta','transportDate','customer','vessel','bl','containerNo','quantity','doFee','dem','note','port','importPort','shipping'] },
-    { id:'account', label:'บัญชี', keys:['transportDate','customer','vessel','bl','containerNo','quantity','doFee','dem','extraMovement','storage',
+    { id:'account', label:'บัญชี', keys:['transportDate','customer','vessel','bl','containerNo','quantity','doFee','dem','extraMovement','storage','relocation',
       'liftOn','liftOff','orderForm','overtime','sealFee','prb','prbService','inspectorFee','er','knock','tire','falseDecl','detention','repairFee',
       'otherFee','note','port','importPort','shipping','invoiceNo'] },
     { id:'dest', label:'แจ้งปลายทาง', keys:['transportDate','customer','vessel','bl','containerNo','quantity'] },
@@ -67,7 +68,7 @@
   ];
   var VIEW_KEY='tt_view', COLS_KEY='tt_cols';
   // ค่าใช้จ่ายที่ฝ่ายบัญชีดูได้เท่านั้น — เซิร์ฟเวอร์ส่ง costsHidden มาเมื่อผู้ใช้ไม่ใช่ฝ่ายบัญชี/ADMIN (ยอดถูกตัดตั้งแต่ฝั่งเซิร์ฟเวอร์)
-  var ACCOUNT_COLS=['dem','extraMovement','storage','liftOn','liftOff','orderForm','overtime','sealFee','prb','prbService',
+  var ACCOUNT_COLS=['dem','extraMovement','storage','relocation','liftOn','liftOff','orderForm','overtime','sealFee','prb','prbService',
     'inspectorFee','er','knock','tire','falseDecl','detention','repairFee','otherFee'];
   // แผนกที่ไม่ใช่บัญชี: ช่องแลก DO แสดงสถานะเอกสารจากแพลนงานแทนยอดเงิน (DO · E-Office · มีใบขน ติ๊กเองได้)
   var STATUS_COL = { k:'doFee', h:'สถานะ', t:'docs', g:Y };
@@ -78,7 +79,7 @@
   }
   // ช่องที่ ADMIN แก้ได้ (เก็บใน transport_records) → ชนิดช่องกรอก
   var EDIT = { eta:'date', transportDate:'date', customer:'text', vessel:'text', bl:'text', containerNo:'area', quantity:'int',
-    doFee:'money', dem:'money', extraMovement:'money', storage:'money', liftOn:'money', liftOff:'money', orderForm:'money', overtime:'money',
+    doFee:'money', dem:'money', extraMovement:'money', storage:'money', relocation:'money', liftOn:'money', liftOff:'money', orderForm:'money', overtime:'money',
     sealFee:'money', prb:'money', prbService:'money', detention:'money', repairFee:'money', note:'area', importPort:'text', shipping:'ship' };
   var EDIT_ERR = { bad_number:'ตัวเลขไม่ถูกต้อง', bad_date:'วันที่ไม่ถูกต้อง', bl_required:'ต้องมีเลข BL', duplicate_bl:'มี BL นี้ในวันนั้นอยู่แล้ว',
     unknown_shipper:'ไม่พบชิปปิ้งคนนี้', forbidden:'เฉพาะ ADMIN แก้ได้', not_found:'ไม่พบแถวนี้ (อาจถูกลบไปแล้ว) — กดโหลดใหม่',

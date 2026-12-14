@@ -283,7 +283,7 @@ export async function systemRows(where: any) {
     return {
       id: r.id, eta: r.eta, transportDate: r.transportDate, customer: r.customer, vessel: r.vessel, bl: r.bl,
       containerNo: containers.join('\n'), quantity: r.quantity || containers.length,
-      doFee: k.doFee ?? r.doFee, dem: k.dem ?? r.dem, extraMovement: r.extraMovement, storage: r.storage, liftOn: r.liftOn, liftOff: r.liftOff,
+      doFee: k.doFee ?? r.doFee, dem: k.dem ?? r.dem, extraMovement: r.extraMovement, storage: r.storage, relocation: r.relocation, liftOn: r.liftOn, liftOff: r.liftOff,
       orderForm: r.orderForm, overtime: r.overtime, otDuty: duty.get(r.id) || 0, sealFee: r.sealFee, prb: r.prb, prbService: r.prbService,
       inspectorFee: p.inspectorFee || 0, er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0,
       detention: k.detention ?? r.detention, repairFee: r.repairFee,
@@ -320,7 +320,7 @@ export async function serviceRecords(from: string, to: string) {
 // ---------------- ADMIN แก้ตารางขนส่ง (ตั้งแต่ ธ.ค. 69 = ตารางของระบบ) ----------------
 
 /** ช่องที่ ADMIN แก้ได้ (คอลัมน์ที่เก็บใน transport_records) — คอลัมน์ที่ดึงจากใบปิดบัญชี/ใบแจ้งหนี้แก้ไม่ได้ */
-const EDIT_MONEY = ['doFee', 'dem', 'extraMovement', 'storage', 'liftOn', 'liftOff', 'orderForm', 'overtime', 'sealFee', 'prb',
+const EDIT_MONEY = ['doFee', 'dem', 'extraMovement', 'storage', 'relocation', 'liftOn', 'liftOff', 'orderForm', 'overtime', 'sealFee', 'prb',
   'prbService', 'detention', 'repairFee'] as const;
 const EDIT_TEXT: Record<string, { col: 'customer' | 'vessel' | 'note' | 'port'; max: number }> = {
   customer: { col: 'customer', max: 200 }, vessel: { col: 'vessel', max: 80 }, note: { col: 'note', max: 500 },

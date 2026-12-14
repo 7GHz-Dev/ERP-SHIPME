@@ -253,6 +253,13 @@
       "when": 1796799018183,
       "tag": "0035_transport_other_costs",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1797242857252,
+      "tag": "0036_transport_relocation",
+      "breakpoints": true
     }
   ]
 }

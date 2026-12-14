@@ -19,7 +19,7 @@ test('account-only cost columns: zeroed for other departments (DO amount too —
 
 test('who sees costs: admin + accounting only', () => {
   assert.deepEqual(ACCOUNT_COST_ROLES, ['admin', 'manager-account', 'employee-account']);
-  assert.equal(ACCOUNT_COST_COLUMNS.length, 18);
+  assert.equal(ACCOUNT_COST_COLUMNS.length, 19);
 });
 
 test('kolaRow: ERP-KOLA sees the transport table like the accounting view (all costs, note as *, invoice, settled)', () => {

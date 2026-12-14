@@ -14,7 +14,7 @@ const t = '2026-12-01T03:00:00Z';
 
 test('writeColumn: DO / DEM / Detention / repair never written; others mapped', () => {
   for (const l of ['ADV - ค่าแลก DO', 'ADV - ค่าแลก DO (VAT)', 'ADV - ค่าแลก DO ล่าช้า', 'ADV - ค่า DEM', 'ADV - DEM',
-    'ADV - ค่า DEMURRAGE IMPORT CHARGE', 'ADV - ค่า DETENTION', 'ADV - ค่าซ่อมตู้', 'ADV - ค่า RELOCATION', 'ADV - ค่า X-RAY']) {
+    'ADV - ค่า DEMURRAGE IMPORT CHARGE', 'ADV - ค่า DETENTION', 'ADV - ค่าซ่อมตู้', 'ADV - ค่า X-RAY']) {
     assert.equal(writeColumn(l), null, l);
   }
   assert.equal(writeColumn('ADV - ค่า LIFT ON'), 'liftOn');

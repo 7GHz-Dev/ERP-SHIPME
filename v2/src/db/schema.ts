@@ -392,6 +392,8 @@ export const transportRecords = pgTable('transport_records', {
   // ---- ส่วน 3 ----
   extraMovement: doublePrecision('extra_movement').notNull().default(0),
   storage: doublePrecision('storage').notNull().default(0),
+  // RELOCATION — คอลัมน์ต่อจาก STORAGE (ผู้ใช้กำหนด 14 ธ.ค. 69) · ฐานเดียวกับ STORAGE: ใบ ADV (V) = ยอดนี้ ÷ 1.04
+  relocation: doublePrecision('relocation').notNull().default(0),
   liftOn: doublePrecision('lift_on').notNull().default(0),
   liftOff: doublePrecision('lift_off').notNull().default(0),
   overtime: doublePrecision('overtime').notNull().default(0),
