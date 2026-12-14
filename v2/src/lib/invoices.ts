@@ -8,7 +8,7 @@ import {
 } from './constants';
 import { kolaBlKey, kolaSpecialStates } from './kola-specials';
 import { whtByInvoice } from './invoice-wht';
-import { applyTableCosts, invoicesToTransport } from './invoice-transport';
+import { LABEL_XRAY, applyTableCosts, invoicesToTransport, xraySpecial } from './invoice-transport';
 import { blKey, invoiceOccurrences, jobKey, reusedBls } from './bl-occurrence';
 import { id, nowIso, validYmd, ymd } from './utils';
 import type { ApiBody, ApiResult } from './types';
@@ -156,6 +156,8 @@ export async function buildItems(kind: string, settlementId: string, bl: string)
     const amount = money(kind === 'V' ? raw / INVOICE_DIVISOR : raw);
     items.push({ no: items.length + 1, label: item.label, qty: 0, unitPrice: 0, amount, note: '' });
   }
+  const xray = kind === 'V' ? xraySpecial(picked) : 0;
+  if (xray > 0) items.push({ no: items.length + 1, label: LABEL_XRAY, qty: 0, unitPrice: 0, amount: money(xray / INVOICE_DIVISOR), note: '' });
 
   const first = picked[0] || {};
   return {
@@ -284,6 +286,10 @@ export async function invoiceSources(body: ApiBody): Promise<ApiResult> {
         group.costs[item.key] = (group.costs[item.key] || 0) + (Number(row?.costs?.[item.key]) || 0);
       }
       for (const item of INVOICE_VAT_ITEMS) group.vatBase += Number(row?.costs?.[item.key]) || 0;
+      // ค่า X-Ray (ค่าพิเศษในใบปิดบัญชี) → บรรทัด ADV - ค่า X-Ray ในใบ V
+      const xray = xraySpecial([row]);
+      group.costs.xray = (group.costs.xray || 0) + xray;
+      group.vatBase += xray;
       if (!group.customer && row?.customer) group.customer = String(row.customer);
       if (!group.jobType) group.jobType = jobTypeCode(row?.source);
       byBl.set(key, group);
@@ -335,6 +341,9 @@ export async function invoiceSources(body: ApiBody): Promise<ApiResult> {
         return { label: item.label, code: item.code, selected: raw > 0,
           amount: money(kind === 'V' ? raw / INVOICE_DIVISOR : raw) };
       });
+      if (kind === 'V' && row.costs.xray > 0) {
+        row.invoiceItems.V.push({ label: LABEL_XRAY, code: 'Xr', selected: true, amount: money(row.costs.xray / INVOICE_DIVISOR) });
+      }
     }
   }
   // งานที่ตรวจปล่อยตั้งแต่ ธ.ค. 69: ยอดตั้งต้นจากตารางขนส่ง (ว่าง = ใบปิดบัญชี) — ดู invoice-transport.ts

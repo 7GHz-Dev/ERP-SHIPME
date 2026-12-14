@@ -30,6 +30,21 @@ export const LABEL_DO_LATE = 'ADV - ค่าแลก DO ล่าช้า';
 export const LABEL_DEM = 'ADV - ค่า DEM';
 export const LABEL_DETENTION = 'ADV - ค่า DETENTION';
 export const LABEL_REPAIR = 'ADV - ค่าซ่อมตู้';
+export const LABEL_XRAY = 'ADV - ค่า X-Ray';
+
+/**
+ * ค่า X-Ray จากค่าพิเศษในใบปิดบัญชี (เช่น "ค่า X-Ray ตู้" 1,560 — งาน TRANSIT เข้าท่า KERRY) → ใบ ADV (V) ÷ 1.04 = 1,500
+ * เดิมฝ่ายบัญชีพิมพ์บรรทัดนี้เอง (ผู้ใช้สั่งให้ใส่ให้เอง 14 ธ.ค. 69)
+ */
+export function xraySpecial(rows: any[]) {
+  let sum = 0;
+  for (const row of rows) {
+    for (const sp of Array.isArray(row?.specials) ? row.specials : []) {
+      if (/X\s*-?\s*RAY/i.test(String(sp?.label || ''))) sum += Math.max(0, Number(sp?.amount) || 0);
+    }
+  }
+  return money(sum);
+}
 
 const PRB_FACTOR = 1 + VAT_RATE;
 const money = (n: unknown) => round2(Number(n) || 0);
@@ -113,6 +128,8 @@ export function tableInvoiceItems(rec: Rec | null, kola: DoPay | null, settle: R
   });
   const liftOff = fromTable(rec?.liftOff || 0, INVOICE_DIVISOR, 'lift_off');
   if (liftOff.amount > 0) V.push(item(LABEL_LIFT_OFF, 'Lf', liftOff));
+  const xray = Number(settle.xray) || 0;   // ไม่มีคอลัมน์ในตาราง — ใช้ค่าพิเศษในใบปิดบัญชี
+  if (xray > 0) V.push(item(LABEL_XRAY, 'Xr', { amount: money(xray / INVOICE_DIVISOR), src: 'settlement' }));
 
   // ---- NV ----
   const lines = kola?.lines || [];
