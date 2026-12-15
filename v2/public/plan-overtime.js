@@ -30,8 +30,8 @@ var OT_DOW=['อาทิตย์','จันทร์','อังคาร','�
 function otDayName(ymd){ var p=String(ymd||'').split('-'); if(p.length!==3) return ymd; return OT_DOW[new Date(+p[0], +p[1]-1, +p[2]).getDay()]+' '+otDmy(ymd); }
 function otKey(bl){ return String(bl==null?'':bl).toUpperCase().replace(/\s+/g,''); }
 function otMoney(n){ return Number(n||0).toLocaleString('en-US', { maximumFractionDigits:2 }); }
-/** เลข BL ในรูป — แบบ "KG1222026-74557(ONEYTYOGM5970300)" ใช้เลขในวงเล็บ (ตามตัวอย่างของผู้ใช้) */
-function otShowBl(bl){ var m=String(bl||'').match(/\(([^()]+)\)\s*$/); return m ? m[1].trim() : String(bl||'').trim(); }
+/** เลข BL ในรูป — แสดงเต็มตามที่บันทึก เช่น "NGO8004777(JJCNGLCKNC6YA36)" (ไม่ตัดเหลือแค่เลขในวงเล็บ) */
+function otShowBl(bl){ return String(bl||'').trim(); }
 function otSetPrice(){ var d=ot.data||{}; return (d.slipsPerSet||2)*(d.slipPrice||200); }
 
 /** สไตล์ของหน้าเวรขอล่วงเวลา + หน้าตั้งค่า (ใส่ครั้งเดียว) */
