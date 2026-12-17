@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import { and, desc, eq, sql } from 'drizzle-orm';
 import { db } from '@/db';
-import { jobPlanItems, releaseCards, transportDocs, transportRecords, transportReschedules } from '@/db/schema';
+import { jobPlanItems, releaseCards, transportDocFlags, transportDocs, transportRecords, transportReschedules } from '@/db/schema';
 import { env } from './env';
 import { supabaseAdmin } from './supabase';
 import { docKey, validDocInput } from './transport-docs-rules';
@@ -101,7 +101,7 @@ export async function renameBl(fromBl: string, toBl: string, actor: string): Pro
   if (!from || !to) return { ok: false, error: 'bad_bl' };
   const at = nowIso();
   const alnum = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, '');   // key ของไฟล์ใบขน / การ์ดงานปล่อย
-  const out = { records: 0, merged: 0, conflicts: [] as string[], planItems: 0, docs: 0, cards: 0 };
+  const out = { records: 0, merged: 0, conflicts: [] as string[], planItems: 0, docs: 0, cards: 0, flags: 0 };
   await db.transaction(async (tx) => {
     for (const rec of await tx.select().from(transportRecords).where(eq(transportRecords.blKey, from))) {
       if (from !== to) {
@@ -124,6 +124,15 @@ export async function renameBl(fromBl: string, toBl: string, actor: string): Pro
       .where(eq(transportDocs.blKey, alnum(fromBl))).returning({ id: transportDocs.id });
     out.docs = docs.length;
     await tx.update(transportReschedules).set({ bl: toBl, blKey: to }).where(eq(transportReschedules.blKey, from));
+    // ติ๊ก "มีใบขนแล้ว" (ไม่มีไฟล์) ต้องตามไปด้วย ไม่อย่างนั้นเปลี่ยน BL แล้วสถานะใบขนหาย · BL ใหม่ติ๊กไว้อยู่แล้ว = รวมกัน (ติ๊กอันไหนก็นับ)
+    const [flag] = await tx.select().from(transportDocFlags).where(eq(transportDocFlags.blKey, alnum(fromBl))).limit(1);
+    if (flag && alnum(fromBl) !== alnum(toBl)) {
+      const [has] = await tx.select().from(transportDocFlags).where(eq(transportDocFlags.blKey, alnum(toBl))).limit(1);
+      if (has) await tx.update(transportDocFlags).set({ bl: toBl, decl: has.decl || flag.decl }).where(eq(transportDocFlags.blKey, has.blKey));
+      else await tx.insert(transportDocFlags).values({ ...flag, blKey: alnum(toBl), bl: toBl });
+      await tx.delete(transportDocFlags).where(eq(transportDocFlags.blKey, flag.blKey));
+      out.flags++;
+    } else if (flag) await tx.update(transportDocFlags).set({ bl: toBl }).where(eq(transportDocFlags.blKey, flag.blKey));
     // การ์ดงานปล่อย: กลุ่มรู้จักงานนี้แล้ว — เปลี่ยน key ตาม รอบหน้าจะไม่ขึ้นเป็น "เอาออก + BL ใหม่"
     for (const c of await tx.select().from(releaseCards).where(eq(releaseCards.blKey, alnum(fromBl)))) {
       if (alnum(fromBl) === alnum(toBl)) { await tx.update(releaseCards).set({ bl: toBl }).where(eq(releaseCards.id, c.id)); continue; }
