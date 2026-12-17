@@ -154,3 +154,32 @@ export function kolaPokeUrl(env: Record<string, string | undefined> = process.en
   } catch { /* ไม่ได้ตั้ง / ไม่ใช่ URL = ค่าเริ่ม */ }
   return `${origin}/api/tr/poke`;
 }
+
+const BL_INNER = /\(([^()]+)\)\s*$/;
+const alnum = (v: unknown) => String(v ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+/** key ของ BL หนึ่งตัว: เลขเต็ม · นอกวงเล็บ · ในวงเล็บ — "KG1062026-76591(JJCHALCMNA6YA17)" → 3 key · ไม่มีวงเล็บ → 1 key */
+export function blVariants(bl: string): string[] {
+  const s = String(bl || ''), m = s.match(BL_INNER);
+  return [...new Set([alnum(s), m ? alnum(s.replace(/\([^()]*\)\s*$/, '')) : '', m ? alnum(m[1]) : ''].filter(Boolean))];
+}
+
+/**
+ * KOLA เพิ่ม / แก้ BL ที่วันนั้นยังไม่มีแถว แต่มีแถวของงานเดียวกันอยู่ด้วยเลข BL ที่สะกดต่าง (ผู้ใช้แจ้ง 17 ธ.ค. 69)
+ *   เช่น KG1062026-76591(JJCHALCMNA6YA17) อยู่แล้ว · KOLA ส่ง KG1062026-76591(JJCHALCMNA6Y17) ตู้เดียวกัน
+ *   = เปลี่ยนเลข BL ของแถวเดิม (ไม่เพิ่มแถว / แพลนงานซ้ำ ชิปปิ้งที่วางไว้ไม่หาย)
+ * งานเดียวกัน = วันเดียวกัน · มีเลขตู้ร่วมกันอย่างน้อย 1 ตู้ · เลข BL มีส่วนร่วม (เลขเต็ม / นอกวงเล็บ / ในวงเล็บ)
+ * คืนเลข BL ของแถวเดิมที่ควรเปลี่ยน · '' = มีแถวเลขตรงอยู่แล้ว / ไม่พบ / พบมากกว่า 1 แถว (ไม่เดา)
+ */
+export function sameJobBl(bl: string, containers: string, records: { bl: string; containersJson: string }[]): string {
+  const key = blKeyOf(bl);
+  if (records.some((r) => blKeyOf(r.bl) === key)) return '';
+  const mine = blVariants(bl);
+  const boxes = new Set(String(containers || '').split(/[,;/\n]+/).map(alnum).filter((c) => c.length >= 4));
+  if (!mine.length || !boxes.size) return '';
+  const hits = records.filter((r) => {
+    let list: unknown[] = [];
+    try { const v = JSON.parse(r.containersJson || '[]'); if (Array.isArray(v)) list = v; } catch { /* ไม่มีตู้ */ }
+    return list.some((c) => boxes.has(alnum(c))) && blVariants(r.bl).some((k) => mine.includes(k));
+  });
+  return hits.length === 1 ? hits[0].bl : '';
+}

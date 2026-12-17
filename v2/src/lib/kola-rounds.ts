@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { kolaPlanRounds, transportRecords } from '@/db/schema';
 import { kolaDenied, renameBl } from './kola-transport';
 import { planDropBl, planFollowBl } from './kola-round-plan';
-import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
+import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, sameJobBl, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
 import { planReschedule } from './plan-reschedule';
 import { blKeyOf, hasCosts, text } from './transport-clean';
 import { runTransportImport } from './transport-records';
@@ -139,6 +139,17 @@ async function applyRound(ops: RoundOp[], sentBy: string, force: Set<string>): P
       if (!r.ok) { res.errors.push(`${op.bl}: เปลี่ยนเลข BL ไม่ได้ (${why(r.error)})`); continue; }
       if (r.records || r.merged) res.renamed += 1;
       if (r.conflicts?.length) res.errors.push(`${op.prevBl}: แถววันที่ ${r.conflicts.join(', ')} กรอกค่าใช้จ่ายแล้วและมีแถวของ ${op.bl} อยู่แล้ว — ไม่ได้รวม`);
+    }
+    // BL สะกดต่างจากแถวเดิมของงานเดียวกัน (วันเดียวกัน · ตู้เดียวกัน) = เปลี่ยนเลข BL ของแถวเดิม ไม่เพิ่มแถว / แพลนงานซ้ำ (ผู้ใช้แจ้ง 17 ธ.ค. 69)
+    if (op.row && (op.action === 'add' || op.action === 'edit') && !op.prevBl) {
+      const recs = await db.select({ bl: transportRecords.bl, containersJson: transportRecords.containersJson })
+        .from(transportRecords).where(eq(transportRecords.transportDate, op.transportDate));
+      const from = sameJobBl(op.bl, op.row.containers, recs);
+      if (from) {
+        const r = await renameBl(from, op.bl, actor);
+        if (!r.ok) res.errors.push(`${op.bl}: เปลี่ยนเลข BL จาก ${from} ไม่ได้ (${why(r.error)})`);
+        else if (r.records || r.merged) res.renamed += 1;
+      }
     }
     if (op.action === 'remove') {
       const rec = await recordOf(op.bl, op.transportDate);

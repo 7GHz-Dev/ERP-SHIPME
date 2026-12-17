@@ -126,3 +126,16 @@ test('summaryOf reports plan rows added and removed on acknowledge', () => {
   // รอบเก่าที่บันทึกก่อนมีช่องแพลน
   assert.equal(summaryOf({ saved: 1, moved: 0, removed: 0, renamed: 0, missing: [], kept: [], errors: [] }), 'เพิ่ม/แก้ 1');
 });
+
+test('sameJobBl: BL สะกดต่างของงานเดียวกัน (วันเดียวกัน · ตู้เดียวกัน) = เปลี่ยนเลขแถวเดิม', async () => {
+  const { sameJobBl, blVariants } = await import('../src/lib/kola-round-rules');
+  const old = { bl: 'KG1062026-76591(JJCHALCMNA6YA17)', containersJson: '["HPCU4868054"]' };
+  assert.deepEqual(blVariants(old.bl), ['KG106202676591JJCHALCMNA6YA17', 'KG106202676591', 'JJCHALCMNA6YA17']);
+  assert.equal(sameJobBl('KG1062026-76591(JJCHALCMNA6Y17)', 'HPCU4868054', [old]), old.bl, 'เลขในวงเล็บสะกดต่าง');
+  assert.equal(sameJobBl('KG1062026-76591', 'hpcu 4868054', [old]), old.bl, 'เลขสั้น');
+  assert.equal(sameJobBl(old.bl, 'HPCU4868054', [old]), '', 'เลขตรง = ไม่ต้องเปลี่ยน');
+  assert.equal(sameJobBl('KG1062026-76591(JJCHALCMNA6Y17)', 'TGHU0000001', [old]), '', 'คนละตู้ = คนละงาน');
+  assert.equal(sameJobBl('AMP0000001', 'HPCU4868054', [old]), '', 'BL ไม่มีส่วนร่วม = ไม่เดา');
+  assert.equal(sameJobBl('KG1062026-76591', 'HPCU4868054', [old, { ...old, bl: 'KG1062026-76591(OTHER1)' }]), '', 'พบ 2 แถว = ไม่เดา');
+  assert.equal(sameJobBl('KG1062026-76591', '', [old]), '', 'ไม่มีเลขตู้ = ไม่เดา');
+});

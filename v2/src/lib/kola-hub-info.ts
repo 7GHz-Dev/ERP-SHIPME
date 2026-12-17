@@ -2,7 +2,7 @@ import { and, eq, gte, inArray, or, sql } from 'drizzle-orm';
 import { db } from '@/db';
 import { jobPlanItems, transportDocs, transportJobs, users } from '@/db/schema';
 import { kolaDenied } from './kola-transport';
-import { docKey } from './transport-docs-rules';
+import { blVariants } from './kola-round-rules';
 import { text } from './transport-clean';
 import type { ApiBody, ApiResult } from './types';
 
@@ -20,12 +20,8 @@ const BACK_DAYS = 45;
 const INNER_RE = '\\(([^()]+)\\)\\s*$';
 const OUTER_RE = '\\([^()]*\\)\\s*$';
 
-/** key ที่ใช้จับคู่: เลขเต็ม · นอกวงเล็บ · ในวงเล็บ */
-export function hubKeys(bl: string): string[] {
-  const s = String(bl || '');
-  const m = s.match(new RegExp(INNER_RE));
-  return [...new Set([docKey(s), m ? docKey(s.replace(new RegExp(OUTER_RE), '')) : '', m ? docKey(m[1]) : ''].filter(Boolean))];
-}
+/** key ที่ใช้จับคู่: เลขเต็ม · นอกวงเล็บ · ในวงเล็บ (kola-round-rules.blVariants) */
+export const hubKeys = blVariants;
 
 const norm = (col: unknown) => sql<string>`regexp_replace(upper(${col}), '[^A-Z0-9]', '', 'g')`;
 const keyCond = (col: unknown, keys: string[]) => or(
