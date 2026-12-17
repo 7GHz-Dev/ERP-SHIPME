@@ -295,3 +295,24 @@ export async function lineAccountWebhook(body: ApiBody): Promise<ApiResult> {
   if (put.status !== 200) return { ok: false, error: 'line_webhook_set_failed', detail: String(put.data?.message || put.status) };
   return { ok: true, webhook: await lineWebhook(account.token, expected) };
 }
+
+// ---------------- ERP-KOLA ดูโควตา (อ่านอย่างเดียว) ----------------
+
+/**
+ * ERP-KOLA หน้าการใช้งานและค่าใช้จ่าย แสดงโควตา LINE ของ SHIPME — ยืนยันตัวด้วย KOLA_SYNC_TOKEN
+ * ส่งแค่ชื่อ / โควตา / ตัวที่ใช้ส่งเข้ากลุ่ม ไม่มี token · กลุ่ม · webhook · ไม่กินโควตาข้อความ
+ */
+export async function kolaLineQuota(body: ApiBody): Promise<ApiResult> {
+  const { kolaDenied } = await import('./kola-transport'); // import ตอนเรียก กันวงจร import (kola-transport → … → coord-line)
+  const no = kolaDenied(body);
+  if (no) return no;
+  const [accounts, activeId] = await Promise.all([lineAccounts(), activeLineAccountId()]);
+  const active = pickActive(accounts, activeId);
+  const list = await Promise.all(accounts.map(async (a) => {
+    const base = { name: a.name, basicId: a.basicId, fromEnv: a.fromEnv, active: active?.id === a.id };
+    if (a.unreadable) return { ...base, quota: { ok: false, error: 'ถอดรหัส token ไม่ได้' } };
+    const [bot, quota] = await Promise.all([lineBotInfo(a.token), lineQuota(a.token)]);
+    return { ...base, name: bot.ok ? bot.name : a.name, basicId: bot.ok ? bot.basicId : a.basicId, quota: bot.ok ? quota : { ok: false, error: bot.error } };
+  }));
+  return { ok: true, accounts: list, at: nowIso() };
+}

@@ -75,3 +75,20 @@ test('pushToken: no stored accounts = main OA', async () => {
   await db.delete(appOptions).where(eq(appOptions.key, 'lineAccounts'));
   assert.equal(await pushToken('C1'), env.lineAccessToken);
 });
+
+test('kolaLineQuota: needs KOLA_SYNC_TOKEN', async () => {
+  const { kolaLineQuota } = await import('../src/lib/line-accounts');
+  const saved = process.env.KOLA_SYNC_TOKEN;
+  try {
+    delete process.env.KOLA_SYNC_TOKEN;
+    assert.equal((await kolaLineQuota({ token: 'x' })).error, 'sync_not_configured');
+    process.env.KOLA_SYNC_TOKEN = 'k'.repeat(40);
+    assert.equal((await kolaLineQuota({ token: 'wrong' })).error, 'invalid_token');
+    const ok = await kolaLineQuota({ token: 'k'.repeat(40) });
+    assert.equal(ok.ok, true);
+    assert.ok(Array.isArray(ok.accounts));
+    assert.ok(!JSON.stringify(ok).includes('MAIN-TOKEN'));
+  } finally {
+    if (saved === undefined) delete process.env.KOLA_SYNC_TOKEN; else process.env.KOLA_SYNC_TOKEN = saved;
+  }
+});

@@ -83,7 +83,7 @@ import {
 } from './invoices';
 import type { ApiBody, ApiResult, Handler } from './types';
 import { lineDiagnostics, lineMode } from './coord-line';
-import { lineAccountAdd, lineAccountRemove, lineAccountSelect, lineAccountWebhook, lineAccountsList } from './line-accounts';
+import { kolaLineQuota, lineAccountAdd, lineAccountRemove, lineAccountSelect, lineAccountWebhook, lineAccountsList } from './line-accounts';
 import { shipAskGroupSet, shipAskList, shipAskSend } from './ship-ask';
 import { checkinPolicy, id, isWindowsDevice, nowIso, publicUser, validYmd, ymd } from './utils';
 
@@ -816,6 +816,8 @@ const handlers: Record<string, Handler> = {
   lineAccountSelect,
   lineAccountRemove,
   lineAccountWebhook,
+  // ERP-KOLA หน้าการใช้งานและค่าใช้จ่าย ดูโควตา LINE ของ SHIPME — KOLA_SYNC_TOKEN ในตัวฟังก์ชัน
+  kolaLineQuota,
   // mapsKey เป็น browser key (จำกัด HTTP referrer ไว้ที่โดเมนระบบ) ซึ่งต้องอยู่ในหน้าเว็บอยู่แล้ว
   driverConfig: async () => ({ ok: true, lineMode: lineMode(), liffId: lineMode() === 'live' ? env.liffId : '', mapsKey: env.googleMapsBrowserKey }),
   driverAuth,
