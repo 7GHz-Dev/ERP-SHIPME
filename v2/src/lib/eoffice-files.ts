@@ -13,6 +13,8 @@ import type { ApiBody, ApiResult } from './types';
  *   ยังไม่ได้ปล่อย = แพลนวันนี้เป็นต้นไป หรือยังไม่อยู่ในแพลน · ปล่อยแล้ว = แพลนก่อนวันนี้
  * ค้นด้วยเลข BL หรือชื่อไฟล์ (ส่วนมากชื่อไฟล์ = เลข BL) — เทียบแบบตัดทุกอย่างที่ไม่ใช่ A-Z0-9 ทั้งสองฝั่ง
  * ท่าเรือ: จากแพลนงาน (วันล่าสุดที่มีท่า) ไม่มีใช้ของตารางขนส่ง
+ * BL แบบมีวงเล็บในแพลน / ตารางขนส่ง จับคู่กับไฟล์ได้ทั้งเลขเต็มและเลขในวงเล็บ (ผู้ใช้กำหนด 17 ธ.ค. 69)
+ *   เช่น KG1062026-76591(JJCHALCMNA6YA17) ↔ ไฟล์ JJCHALCMNA6YA17
  */
 export const EOFFICE_PAGE = 40;
 const MAX_OFFSET = 5000;
@@ -24,6 +26,14 @@ export const eofficeQuery = (q: unknown) => docKey(String(q ?? '').slice(0, 60))
 export const eofficeTab = (t: unknown): EofficeTab => (t === 'released' ? 'released' : 'pending');
 
 const norm = (col: unknown) => sql<string>`regexp_replace(upper(${col}), '[^A-Z0-9]', '', 'g')`;
+/** เลขในวงเล็บท้าย BL — "KG1062026-76591(JJCHALCMNA6YA17)" → JJCHALCMNA6YA17 */
+const INNER_RE = '\\(([^()]+)\\)\\s*$';
+/** key ที่ใช้จับคู่ของ BL หนึ่งตัว: เลขเต็ม + เลขในวงเล็บ (ถ้ามี) */
+export function blMatchKeys(bl: string): string[] {
+  const full = docKey(bl), m = String(bl || '').match(new RegExp(INNER_RE));
+  const inner = m ? docKey(m[1]) : '';
+  return [...new Set([full, inner].filter(Boolean))];
+}
 
 /** today = วันนี้ (เวลาไทย) — เทสต์ส่งวันที่กำหนดเองได้ */
 export async function eofficeFiles(body: ApiBody, today: string = ymd()): Promise<ApiResult> {
@@ -31,14 +41,15 @@ export async function eofficeFiles(body: ApiBody, today: string = ymd()): Promis
   const tab = eofficeTab(body.tab);
   const offset = Math.min(MAX_OFFSET, Math.max(0, Math.round(Number(body.offset) || 0)));
 
-  // วันตรวจปล่อยล่าสุด + ท่าของ BL จากแพลนงาน
-  const planKey = norm(jobPlanItems.bl);
+  // วันตรวจปล่อยล่าสุด + ท่าของ BL จากแพลนงาน — แถวละ 2 key ถ้า BL มีวงเล็บ (g=1 เลขเต็ม · g=2 เลขในวงเล็บ)
   const plan = db.$with('plan').as(
     db.select({
-      k: sql<string>`${planKey}`.as('k'),
+      k: sql<string>`case when g = 1 then ${norm(jobPlanItems.bl)} else ${norm(sql`substring(${jobPlanItems.bl} from ${INNER_RE})`)} end`.as('k'),
       d: sql<string>`max(${jobPlanItems.inspectDate})`.as('d'),
       port: sql<string>`(array_agg(${jobPlanItems.port} order by ${jobPlanItems.inspectDate} desc) filter (where ${jobPlanItems.port} <> ''))[1]`.as('port')
-    }).from(jobPlanItems).groupBy(planKey)
+    }).from(jobPlanItems).innerJoin(sql`generate_series(1, 2) as g`, sql`true`)
+      .where(sql`g = 1 or ${jobPlanItems.bl} ~ ${INNER_RE}`)
+      .groupBy(sql`1`)
   );
 
   const base: SQL[] = [eq(transportDocs.kind, 'EOFFICE'), eq(transportDocs.current, true)];
@@ -69,12 +80,14 @@ export async function eofficeFiles(body: ApiBody, today: string = ymd()): Promis
   const keys = [...new Set(page.map((r) => r.doc.blKey))];
   const info = new Map<string, { date: string; customer: string; port: string }>();
   if (keys.length) {
-    const recKey = norm(transportRecords.blKey);
-    const recs = await db.select({ key: recKey, date: transportRecords.transportDate, customer: transportRecords.customer, port: transportRecords.port })
-      .from(transportRecords).where(inArray(recKey, keys));
+    const recKey = norm(transportRecords.blKey), innerKey = norm(sql`substring(${transportRecords.blKey} from ${INNER_RE})`);
+    const recs = await db.select({ bl: transportRecords.blKey, date: transportRecords.transportDate, customer: transportRecords.customer, port: transportRecords.port })
+      .from(transportRecords).where(or(inArray(recKey, keys), inArray(innerKey, keys)));
     for (const r of recs) {
-      const cur = info.get(r.key);
-      if (!cur || r.date > cur.date) info.set(r.key, { date: r.date, customer: r.customer, port: r.port });
+      for (const k of blMatchKeys(r.bl)) {
+        const cur = info.get(k);
+        if (!cur || r.date > cur.date) info.set(k, { date: r.date, customer: r.customer, port: r.port });
+      }
     }
   }
   const urls = await signedDocUrls(page.map((r) => r.doc.storageKey));
