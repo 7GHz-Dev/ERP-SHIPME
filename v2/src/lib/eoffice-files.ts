@@ -2,7 +2,7 @@ import { and, asc, desc, eq, inArray, isNull, lt, or, gte, sql, type SQL } from 
 import { db } from '@/db';
 import { jobPlanItems, transportDocs, transportJobs, transportRecords } from '@/db/schema';
 import { signedDocUrls } from './kola-transport';
-import { docKey } from './transport-docs-rules';
+import { INNER_BL_RE, blMatchKeys, docKey } from './transport-docs-rules';
 import { ymd } from './utils';
 import type { ApiBody, ApiResult } from './types';
 
@@ -28,14 +28,8 @@ export const eofficeQuery = (q: unknown) => docKey(String(q ?? '').slice(0, 60))
 export const eofficeTab = (t: unknown): EofficeTab => (t === 'released' ? 'released' : 'pending');
 
 const norm = (col: unknown) => sql<string>`regexp_replace(upper(${col}), '[^A-Z0-9]', '', 'g')`;
-/** เลขในวงเล็บท้าย BL — "KG1062026-76591(JJCHALCMNA6YA17)" → JJCHALCMNA6YA17 */
-const INNER_RE = '\\(([^()]+)\\)\\s*$';
-/** key ที่ใช้จับคู่ของ BL หนึ่งตัว: เลขเต็ม + เลขในวงเล็บ (ถ้ามี) */
-export function blMatchKeys(bl: string): string[] {
-  const full = docKey(bl), m = String(bl || '').match(new RegExp(INNER_RE));
-  const inner = m ? docKey(m[1]) : '';
-  return [...new Set([full, inner].filter(Boolean))];
-}
+const INNER_RE = INNER_BL_RE;
+export { blMatchKeys };
 
 /** today = วันนี้ (เวลาไทย) — เทสต์ส่งวันที่กำหนดเองได้ */
 export async function eofficeFiles(body: ApiBody, today: string = ymd()): Promise<ApiResult> {
