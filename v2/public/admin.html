@@ -421,6 +421,7 @@
 <script src="/doc-badges.js"></script>
 <script src="/job-plan.js"></script>
 <script src="/plan-overtime.js"></script>
+<script src="/line-oa.js"></script>
 <script src="/xray-forms.js"></script>
 <script src="/shipping-ask.js"></script>
 <script src="/ar-report.js"></script>
@@ -624,6 +625,7 @@
         <button class="subbtn" data-sub="otdates">เวรขอล่วงเวลา</button>
         <button class="subbtn" data-sub="maps">แผนที่นัดหมาย / SMS</button>
         <button class="subbtn" data-sub="mpoints">จุดนัดพบ / X-Ray</button>
+        <button class="subbtn hidden" id="subbtn-lineoa" data-sub="lineoa">LINE OA</button>
         <button class="subbtn" data-sub="transport">ตรวจสอบการเชื่อมต่อ</button>
       </div>
 
@@ -848,6 +850,9 @@
       </div>
 
       <!-- ตั้งค่า: ตรวจสอบการเชื่อมต่อชีตงานขนส่ง -->
+      <!-- ตั้งค่า: LINE OA ที่ใช้ส่งเข้ากลุ่ม — เพิ่ม / สลับ OA เมื่อโควตาหมด (line-oa.js · ADMIN) -->
+      <div id="sub-lineoa" class="hidden"></div>
+
       <div id="sub-transport" class="hidden">
         <h3 class="sec">การเชื่อมต่อชีตงานขนส่ง (ที่มาของเลข BL / จำนวนตู้)</h3>
         <p class="muted" style="margin:0 0 12px">
@@ -1656,6 +1661,7 @@ function enterApp(){
     document.querySelector('.navbtn[data-tab="sheetcheck"]').classList.toggle('hidden', role!=='admin');
   }
   $('subbtn-sheet').classList.toggle('hidden', !canEditSheet());   // หน้าตารูปใบปิดบัญชี = เฉพาะ admin
+  $('subbtn-lineoa').classList.toggle('hidden', !canEditSheet());  // LINE OA = เฉพาะ admin
   $('view-app').classList.remove('hidden');
   // ลิงก์จากแจ้งเตือน LINE เปิดแท็บที่ต้องการตรง ๆ (?tab=shipask) — เฉพาะแท็บที่บทบาทนี้เห็น
   var askTab = new URLSearchParams(location.search).get('tab');
@@ -1743,7 +1749,7 @@ function switchTab(name){
 }
 
 // ---------- ตั้งค่าระบบ: แท็บย่อย รายการเบิก / ปิดบัญชี / ตรวจสอบการเชื่อมต่อ ----------
-var SETTINGS_SUBS = ['claim','settle','sheet','portassign','otdates','maps','mpoints','transport'];
+var SETTINGS_SUBS = ['claim','settle','sheet','portassign','otdates','maps','mpoints','lineoa','transport'];
 
 Array.prototype.forEach.call(document.querySelectorAll('.subbtn'), function(b){
   b.addEventListener('click', function(){ switchSub(b.getAttribute('data-sub')); });
@@ -1759,6 +1765,7 @@ Array.prototype.forEach.call(document.querySelectorAll('.go-settings'), function
 function switchSub(name){
   if(SETTINGS_SUBS.indexOf(name)<0) name='claim';
   if(name==='sheet' && !canEditSheet()) name='claim';        // หน้าตารูปใบปิดบัญชี = เฉพาะ admin
+  if(name==='lineoa' && !canEditSheet()) name='claim';       // LINE OA = เฉพาะ admin
   navMemory({ sub:name });
   Array.prototype.forEach.call(document.querySelectorAll('.subbtn'), function(b){
     b.classList.toggle('active', b.getAttribute('data-sub')===name);
@@ -1768,6 +1775,7 @@ function switchSub(name){
   if(name==='otdates') initOtDates();
   if(name==='maps') initMaps();
   if(name==='mpoints') initMeetingPoints();
+  if(name==='lineoa') initLineOa();
 }
 
 function loadAll(){

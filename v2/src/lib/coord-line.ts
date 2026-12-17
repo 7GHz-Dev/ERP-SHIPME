@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { lineOutbox } from '@/db/schema';
 import { env } from './env';
+import { contextToken, pushToken } from './line-accounts';
 import { id, nowIso } from './utils';
 
 /**
@@ -32,14 +33,6 @@ export function driverUrl(origin: string, query: string, inLine: boolean) {
 function uuidFrom(text: string) {
   const h = crypto.createHash('sha256').update(text).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
-}
-
-/** ตรวจลายเซ็น webhook กับ body ดิบ (ก่อน parse JSON) — HMAC-SHA256 base64 ด้วย channel secret */
-export function verifyLineSignature(rawBody: string, signature: string | null) {
-  if (!env.lineChannelSecret || !signature) return false;
-  const expect = crypto.createHmac('sha256', env.lineChannelSecret).update(rawBody, 'utf8').digest('base64');
-  const a = Buffer.from(expect), b = Buffer.from(signature);
-  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 /** ตรวจ ID token จาก LIFF ฝั่งเซิร์ฟเวอร์ — ไม่เชื่อ userId ที่หน้าเว็บส่งมาเอง */
@@ -86,10 +79,12 @@ export async function pushToDriver(input: PushInput): Promise<{ state: 'sent' | 
 
   let error = '';
   try {
+    // เข้ากลุ่ม = OA ที่เลือกใน ตั้งค่าระบบ → LINE OA · หาคนรายคน = OA หลัก (line-accounts.ts)
+    const token = await pushToken(input.lineUserId);
     const res = await fetch('https://api.line.me/v2/bot/message/push', {
       method: 'POST',
       headers: {
-        authorization: `Bearer ${env.lineAccessToken}`,
+        authorization: `Bearer ${token}`,
         'content-type': 'application/json',
         'x-line-retry-key': retryKey
       },
@@ -99,7 +94,9 @@ export async function pushToDriver(input: PushInput): Promise<{ state: 'sent' | 
     // 409 = retry key เดิมเคยส่งสำเร็จแล้ว (LINE กันซ้ำให้) → นับเป็นส่งแล้ว
     if (!res.ok && res.status !== 409) {
       const data = await res.json().catch(() => ({})) as any;
-      error = String(data?.message || `HTTP ${res.status}`).slice(0, 200);
+      error = String(data?.message || `HTTP ${res.status}`);
+      if (/monthly limit/i.test(error)) error = `${QUOTA_FULL} (${error})`;
+      error = error.slice(0, 200);
     }
   } catch (e) {
     error = (e as Error)?.name === 'TimeoutError' ? 'LINE ไม่ตอบกลับ' : 'เชื่อมต่อ LINE ไม่ได้';
@@ -111,12 +108,15 @@ export async function pushToDriver(input: PushInput): Promise<{ state: 'sent' | 
   return error ? { state: 'failed', error } : { state: 'sent' };
 }
 
+/** โควตาข้อความเดือนนี้ของ OA หมด (LINE ตอบ 429 "You have reached your monthly limit.") */
+export const QUOTA_FULL = 'โควตาข้อความ LINE OA เดือนนี้หมดแล้ว — สลับ OA ได้ที่ ตั้งค่าระบบ → LINE OA';
+
 /** ตอบกลับเหตุการณ์จาก webhook (ไม่นับโควตาข้อความ) — replyToken ใช้ได้ครั้งเดียวและหมดอายุเร็ว พลาดก็ข้าม */
 export async function replyLine(replyToken: string, messages: unknown[]) {
   if (lineMode() !== 'live' || !replyToken) return false;
   const res = await fetch('https://api.line.me/v2/bot/message/reply', {
     method: 'POST',
-    headers: { authorization: `Bearer ${env.lineAccessToken}`, 'content-type': 'application/json' },
+    headers: { authorization: `Bearer ${contextToken()}`, 'content-type': 'application/json' },
     body: JSON.stringify({ replyToken, messages }),
     signal: AbortSignal.timeout(8000)
   }).catch(() => null);
@@ -127,7 +127,7 @@ export async function replyLine(replyToken: string, messages: unknown[]) {
 export async function lineGroupName(groupId: string) {
   if (lineMode() !== 'live' || !groupId.startsWith('C')) return '';
   const res = await fetch(`https://api.line.me/v2/bot/group/${encodeURIComponent(groupId)}/summary`, {
-    headers: { authorization: `Bearer ${env.lineAccessToken}` }, signal: AbortSignal.timeout(8000)
+    headers: { authorization: `Bearer ${contextToken()}` }, signal: AbortSignal.timeout(8000)
   }).catch(() => null);
   if (!res?.ok) return '';
   const data = await res.json().catch(() => ({})) as { groupName?: string };

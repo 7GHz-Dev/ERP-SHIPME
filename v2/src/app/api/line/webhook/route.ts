@@ -1,7 +1,7 @@
 import { eq } from 'drizzle-orm';
 import { db } from '@/db';
 import { drivers, lineWebhookEvents } from '@/db/schema';
-import { verifyLineSignature } from '@/lib/coord-line';
+import { webhookAccount, withLineAccount } from '@/lib/line-accounts';
 import { handleShipAskPostback, handleShipAskText, rememberLineGroup } from '@/lib/ship-ask';
 import { handleReleaseGroupEvent, handleReleasePostback } from '@/lib/release-cards';
 import { nowIso } from '@/lib/utils';
@@ -17,16 +17,20 @@ export const preferredRegion = ['sin1'];
  * ข้อความ = ชิปปิ้งตอบคำถามผู้จัดการ "งานตรวจปล่อยเสร็จครบหรือยัง" (ship-ask.ts)
  * join / leave / ข้อความในกลุ่ม = จำกลุ่ม LINE ไว้ส่งคำตอบเข้ากลุ่ม
  * LINE ส่งซ้ำได้ — webhookEventId ที่เคยประมวลผลแล้วข้าม
+ * รับได้จากทุก LINE OA ในระบบ (OA หลัก + ที่เพิ่มใน ตั้งค่าระบบ → LINE OA) — ตอบกลับด้วย token ของ OA ที่ลงลายเซ็นมา
  */
 export async function POST(request: Request) {
   const raw = await request.text();
-  if (!verifyLineSignature(raw, request.headers.get('x-line-signature'))) {
-    return new Response('invalid signature', { status: 401 });
-  }
+  const account = await webhookAccount(raw, request.headers.get('x-line-signature'));
+  if (!account) return new Response('invalid signature', { status: 401 });
   let events: any[] = [];
   try { events = JSON.parse(raw).events || []; } catch { return new Response('bad request', { status: 400 }); }
 
   const origin = new URL(request.url).origin;
+  return withLineAccount(account, () => handle(events, origin));
+}
+
+async function handle(events: any[], origin: string) {
   for (const ev of events) {
     const eventId = String(ev?.webhookEventId || '');
     if (eventId) {

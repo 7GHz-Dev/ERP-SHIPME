@@ -83,6 +83,7 @@ import {
 } from './invoices';
 import type { ApiBody, ApiResult, Handler } from './types';
 import { lineDiagnostics, lineMode } from './coord-line';
+import { lineAccountAdd, lineAccountRemove, lineAccountSelect, lineAccountWebhook, lineAccountsList } from './line-accounts';
 import { shipAskGroupSet, shipAskList, shipAskSend } from './ship-ask';
 import { checkinPolicy, id, isWindowsDevice, nowIso, publicUser, validYmd, ymd } from './utils';
 
@@ -809,6 +810,12 @@ const handlers: Record<string, Handler> = {
     const session = await guard(body, PLAN_ROLES);
     return session.error || { ok: true, ...(await lineDiagnostics(String(body._origin || ''))) };
   },
+  // ตั้งค่าระบบ → LINE OA: เพิ่ม / เลือก OA ที่ใช้ส่งเข้ากลุ่ม (ADMIN — ตรวจสิทธิ์ในตัวฟังก์ชัน)
+  lineAccountsList,
+  lineAccountAdd,
+  lineAccountSelect,
+  lineAccountRemove,
+  lineAccountWebhook,
   // mapsKey เป็น browser key (จำกัด HTTP referrer ไว้ที่โดเมนระบบ) ซึ่งต้องอยู่ในหน้าเว็บอยู่แล้ว
   driverConfig: async () => ({ ok: true, lineMode: lineMode(), liffId: lineMode() === 'live' ? env.liffId : '', mapsKey: env.googleMapsBrowserKey }),
   driverAuth,

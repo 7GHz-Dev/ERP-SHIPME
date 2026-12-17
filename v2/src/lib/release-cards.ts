@@ -3,6 +3,7 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import { db } from '@/db';
 import { appOptions, jobEvents, jobPlanItems, jobSteps, releaseCards, users } from '@/db/schema';
 import { lineMode, pushToDriver, replyLine } from './coord-line';
+import { contextToken } from './line-accounts';
 import { loadBatch, logEvents } from './coord';
 import { env } from './env';
 import { smsPhone, thShortDate } from './sms';
@@ -574,7 +575,7 @@ async function actorName(ev: any) {
   const gid = String(ev?.source?.groupId || '');
   if (gid && lineMode() === 'live') {
     const res = await fetch(`https://api.line.me/v2/bot/group/${encodeURIComponent(gid)}/member/${encodeURIComponent(uid)}`, {
-      headers: { authorization: `Bearer ${env.lineAccessToken}` }, signal: AbortSignal.timeout(5000)
+      headers: { authorization: `Bearer ${contextToken()}` }, signal: AbortSignal.timeout(5000)
     }).catch(() => null);
     const p = res?.ok ? await res.json().catch(() => null) as { displayName?: string } | null : null;
     if (p?.displayName) return p.displayName.slice(0, 60);
