@@ -3,6 +3,7 @@ import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
 import { kolaRoundAck, kolaRoundAckFromKola, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
 import { kolaBoardLink } from './kola-board-link';
+import { kolaHubInfo } from './kola-hub-info';
 import { overtimeDatesLoad, overtimeDatesSave, overtimeDelete, overtimeLoad, overtimeSave } from './overtime-requests';
 import { sheetCheck } from './sheet-check';
 import { transportRequestPush } from './transport-request-erp2';
@@ -530,6 +531,8 @@ const handlers: Record<string, Handler> = {
   kolaDocDelete,
   // ERP-KOLA (Head Officer / Senior Officer) เปิดดูตารางขนส่ง — อ่านอย่างเดียว ไม่มีค่าใช้จ่าย · KOLA_SYNC_TOKEN
   kolaTransportTable,
+  // ERP-KOLA หน้ากลางแพลนลากตู้: ชื่อชิปปิ้ง + สถานะไฟล์ E-Office ของ BL — อ่านอย่างเดียว · KOLA_SYNC_TOKEN
+  kolaHubInfo,
   transportSyncStatus: async (body) => {
     const session = await guard(body, ['admin', 'manager']);
     return session.error || transportSyncStatus();
