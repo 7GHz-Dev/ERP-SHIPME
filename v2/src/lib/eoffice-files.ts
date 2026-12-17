@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, isNull, lt, or, gte, sql, type SQL } from 'drizzle-orm';
 import { db } from '@/db';
-import { jobPlanItems, transportDocs, transportRecords } from '@/db/schema';
+import { jobPlanItems, transportDocs, transportJobs, transportRecords } from '@/db/schema';
 import { signedDocUrls } from './kola-transport';
 import { docKey } from './transport-docs-rules';
 import { ymd } from './utils';
@@ -15,6 +15,8 @@ import type { ApiBody, ApiResult } from './types';
  * ท่าเรือ: จากแพลนงาน (วันล่าสุดที่มีท่า) ไม่มีใช้ของตารางขนส่ง
  * BL แบบมีวงเล็บในแพลน / ตารางขนส่ง จับคู่กับไฟล์ได้ทั้งเลขเต็มและเลขในวงเล็บ (ผู้ใช้กำหนด 17 ธ.ค. 69)
  *   เช่น KG1062026-76591(JJCHALCMNA6YA17) ↔ ไฟล์ JJCHALCMNA6YA17
+ * ไม่อยู่ในแพลน (เช่นงานก่อนมีแพลนในระบบ 8 ต.ค. 69) ใช้วันขนส่งล่าสุดจากตารางขนส่ง / ชีตงานขนส่งแทน
+ *   ขนส่งไปแล้ว = แท็บปล่อยแล้ว (ผู้ใช้ถาม 17 ธ.ค. 69: ไฟล์ 274475009 งาน 31 ส.ค. ค้างอยู่ "ยังไม่อยู่ในแพลน")
  */
 export const EOFFICE_PAGE = 40;
 const MAX_OFFSET = 5000;
@@ -52,26 +54,49 @@ export async function eofficeFiles(body: ApiBody, today: string = ymd()): Promis
       .groupBy(sql`1`)
   );
 
+  // วันขนส่งล่าสุด — ใช้แทนเมื่อ BL ไม่อยู่ในแพลน (ตารางขนส่งของระบบ: เลขเต็ม + ในวงเล็บ · ชีตงานขนส่งเดิม)
+  const recd = db.$with('recd').as(
+    db.select({
+      k: sql<string>`case when g = 1 then ${norm(transportRecords.blKey)} else ${norm(sql`substring(${transportRecords.blKey} from ${INNER_RE})`)} end`.as('rk'),
+      d: sql<string>`max(${transportRecords.transportDate})`.as('rd')
+    }).from(transportRecords).innerJoin(sql`generate_series(1, 2) as g`, sql`true`)
+      .where(sql`g = 1 or ${transportRecords.blKey} ~ ${INNER_RE}`)
+      .groupBy(sql`1`)
+  );
+  const sheetKey = norm(transportJobs.bl);
+  const sheetd = db.$with('sheetd').as(
+    db.select({ k: sql<string>`${sheetKey}`.as('sk'), d: sql<string>`max(${transportJobs.transportDate})`.as('sd') })
+      .from(transportJobs)
+      .where(sql`${sheetKey} in (select bl_key from transport_docs where kind = 'EOFFICE' and current)`)
+      .groupBy(sql`1`)
+  );
+  /** วันที่ใช้แบ่งแท็บ: วันตรวจปล่อยในแพลน ไม่มี = วันขนส่งล่าสุด */
+  const effD = sql<string>`coalesce(${plan.d}, greatest(${recd.d}, ${sheetd.d}))`;
+
   const base: SQL[] = [eq(transportDocs.kind, 'EOFFICE'), eq(transportDocs.current, true)];
   if (q) {
     const like = `%${q}%`;
     base.push(sql`(${transportDocs.blKey} like ${like} or ${norm(transportDocs.fileName)} like ${like})`);
   }
-  const releasedCond = lt(plan.d, today);
-  const pendingCond = or(isNull(plan.d), gte(plan.d, today))!;
+  const releasedCond = lt(effD, today);
+  const pendingCond = or(isNull(effD), gte(effD, today))!;
+  const joined = () => db.with(plan, recd, sheetd);
 
-  const [counts] = await db.with(plan).select({
+  const [counts] = await joined().select({
     pending: sql<number>`count(*) filter (where ${pendingCond})`.mapWith(Number),
     released: sql<number>`count(*) filter (where ${releasedCond})`.mapWith(Number)
-  }).from(transportDocs).leftJoin(plan, eq(plan.k, transportDocs.blKey)).where(and(...base));
+  }).from(transportDocs).leftJoin(plan, eq(plan.k, transportDocs.blKey))
+    .leftJoin(recd, eq(recd.k, transportDocs.blKey)).leftJoin(sheetd, eq(sheetd.k, transportDocs.blKey))
+    .where(and(...base));
 
-  // ยังไม่ได้ปล่อย: วันตรวจปล่อยใกล้สุดก่อน (ยังไม่อยู่ในแพลนไว้ท้าย) · ปล่อยแล้ว: ล่าสุดก่อน
-  const rows = await db.with(plan).select({ doc: transportDocs, planDate: plan.d, planPort: plan.port })
+  // ยังไม่ได้ปล่อย: วันใกล้สุดก่อน (ไม่มีวันเลยไว้ท้าย) · ปล่อยแล้ว: ล่าสุดก่อน
+  const rows = await joined().select({ doc: transportDocs, planDate: plan.d, planPort: plan.port })
     .from(transportDocs).leftJoin(plan, eq(plan.k, transportDocs.blKey))
+    .leftJoin(recd, eq(recd.k, transportDocs.blKey)).leftJoin(sheetd, eq(sheetd.k, transportDocs.blKey))
     .where(and(...base, tab === 'released' ? releasedCond : pendingCond))
     .orderBy(...(tab === 'released'
-      ? [desc(plan.d), desc(transportDocs.uploadedAt)]
-      : [sql`${plan.d} asc nulls last`, desc(transportDocs.uploadedAt)]))
+      ? [desc(effD), desc(transportDocs.uploadedAt)]
+      : [sql`${effD} asc nulls last`, desc(transportDocs.uploadedAt)]))
     .limit(EOFFICE_PAGE + 1).offset(offset);
   const more = rows.length > EOFFICE_PAGE;
   const page = rows.slice(0, EOFFICE_PAGE);
@@ -87,6 +112,16 @@ export async function eofficeFiles(body: ApiBody, today: string = ymd()): Promis
       for (const k of blMatchKeys(r.bl)) {
         const cur = info.get(k);
         if (!cur || r.date > cur.date) info.set(k, { date: r.date, customer: r.customer, port: r.port });
+      }
+    }
+    // ไม่มีในตารางขนส่งของระบบ (งานก่อน ธ.ค. 69) — ดูชีตงานขนส่งเดิม (แถวละตู้)
+    const rest = keys.filter((k) => !info.has(k));
+    if (rest.length) {
+      const jobs = await db.select({ key: sheetKey, date: transportJobs.transportDate, customer: transportJobs.customer, port: transportJobs.port })
+        .from(transportJobs).where(inArray(sheetKey, rest));
+      for (const r of jobs) {
+        const cur = info.get(r.key);
+        if (!cur || r.date > cur.date || (r.date === cur.date && !cur.port && r.port)) info.set(r.key, { date: r.date, customer: r.customer, port: r.port });
       }
     }
   }

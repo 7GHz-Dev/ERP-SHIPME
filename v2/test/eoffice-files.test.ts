@@ -2,7 +2,7 @@ import { test, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { db } from '@/db';
 import { inArray } from 'drizzle-orm';
-import { jobPlanItems, jobPlans, transportDocs, transportRecords } from '@/db/schema';
+import { jobPlanItems, jobPlans, transportDocs, transportJobs, transportRecords } from '@/db/schema';
 import { blMatchKeys, eofficeFiles, eofficeQuery } from '@/lib/eoffice-files';
 
 const TODAY = '2026-12-10';
@@ -17,7 +17,7 @@ const ids = (res: any) => res.rows.map((r: any) => r.id);
 
 before(async () => {
   // ลบเฉพาะแถวของเทสต์นี้ — ไฟล์เทสต์อื่นรันพร้อมกันบนฐานเดียวกัน
-  await db.delete(transportDocs).where(inArray(transportDocs.id, ['EO1', 'EO2', 'EO3', 'EO4', 'EO5', 'EO6', 'EO7', 'EO8', 'DC1']));
+  await db.delete(transportDocs).where(inArray(transportDocs.id, ['EO1', 'EO2', 'EO3', 'EO4', 'EO5', 'EO6', 'EO7', 'EO8', 'EO9', 'EO10', 'DC1']));
   await db.insert(transportDocs).values([
     doc('EO1', 'ONEY TYO 1111', 'ONEYTYO1111.pdf', '2026-12-09T01:00:00Z'),   // แพลนวันนี้ → ยังไม่ปล่อย
     doc('EO2', 'MEDU-2222', 'e-office 2222.pdf', '2026-12-09T03:00:00Z'),      // แพลนเมื่อวาน + วันนี้ → ล่าสุด = วันนี้
@@ -27,7 +27,14 @@ before(async () => {
     doc('EO6', 'ZIMU5555', 'ZIMU5555.pdf', '2026-12-09T00:30:00Z'),            // แพลนพรุ่งนี้
     doc('DC1', 'COSU3333', 'COSU3333.pdf', '2026-12-09T04:00:00Z', { kind: 'DECL' }),
     doc('EO7', 'JJCHALCMNA6YA17', 'JJCHALCMNA6YA17 E-790174.pdf', '2026-12-09T06:00:00Z'),          // แพลนเป็น KG…(JJCHALCMNA6YA17) วันนี้
-    doc('EO8', 'KG0872026-75840(JJCHALCMNA6YA15)', 'JJCHALCMNA6YA15 E-771664.pdf', '2026-12-08T07:00:00Z') // ไฟล์มาด้วยเลขเต็ม แพลนเมื่อวาน
+    doc('EO8', 'KG0872026-75840(JJCHALCMNA6YA15)', 'JJCHALCMNA6YA15 E-771664.pdf', '2026-12-08T07:00:00Z'), // ไฟล์มาด้วยเลขเต็ม แพลนเมื่อวาน
+    doc('EO9', 'ZZOLD274475009', 'ZZOLD274475009 E-537574.pdf', '2026-11-26T12:00:00Z'),   // งาน ส.ค. ก่อนมีแพลน — มีแค่ในชีตงานขนส่ง → ปล่อยแล้ว
+    doc('EO10', 'ZZFUT7777', 'ZZFUT7777.pdf', '2026-12-09T00:10:00Z')                     // ไม่อยู่ในแพลน แต่ตารางขนส่งวันที่ 20 → ยังไม่ปล่อย
+  ]);
+  await db.delete(transportJobs).where(inArray(transportJobs.bl, ['ZZOLD274475009']));
+  await db.insert(transportJobs).values([
+    { transportDate: '2026-08-31', bl: 'ZZOLD274475009', containerNo: 'BEAU5093826', customer: 'AE TRADING COMPANY', sourceFile: 'MAESOT FREEZONE', importedAt: AT },
+    { transportDate: '2026-08-31', bl: 'ZZOLD274475009', containerNo: 'HASU4453697', customer: 'AE TRADING COMPANY', sourceFile: 'MAESOT FREEZONE', importedAt: AT }
   ]);
   await db.delete(jobPlanItems).where(inArray(jobPlanItems.id, ['P1', 'P2', 'P3', 'P4', 'P5', 'P6', 'P7']));
   await db.delete(jobPlans).where(inArray(jobPlans.inspectDate, ['2026-12-09', '2026-12-10', '2026-12-11']));
@@ -41,12 +48,13 @@ before(async () => {
     item('P6', '2026-12-10', 'KG1062026-76591(JJCHALCMNA6YA17)', 'B5'),
     item('P7', '2026-12-09', 'KG0872026-75840(JJCHALCMNA6YA15)', 'C3')
   ]);
-  await db.delete(transportRecords).where(inArray(transportRecords.id, ['TR1', 'TR2', 'TR3', 'TR4']));
+  await db.delete(transportRecords).where(inArray(transportRecords.id, ['TR1', 'TR2', 'TR3', 'TR4', 'TR5']));
   await db.insert(transportRecords).values([
     { id: 'TR1', transportDate: '2026-12-10', customer: 'ACME', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: AT, updatedAt: AT } as any,
     { id: 'TR2', transportDate: '2026-12-12', customer: 'ACME2', bl: 'MEDU-2222', blKey: 'MEDU-2222', createdAt: AT, updatedAt: AT } as any,
     { id: 'TR3', transportDate: '2026-12-11', customer: 'Z', bl: 'ZIMU5555', blKey: 'ZIMU5555', port: 'KERRY', createdAt: AT, updatedAt: AT } as any,
-    { id: 'TR4', transportDate: '2026-12-10', customer: 'KASHIF', bl: 'KG1062026-76591(JJCHALCMNA6YA17)', blKey: 'KG1062026-76591(JJCHALCMNA6YA17)', createdAt: AT, updatedAt: AT } as any
+    { id: 'TR4', transportDate: '2026-12-10', customer: 'KASHIF', bl: 'KG1062026-76591(JJCHALCMNA6YA17)', blKey: 'KG1062026-76591(JJCHALCMNA6YA17)', createdAt: AT, updatedAt: AT } as any,
+    { id: 'TR5', transportDate: '2026-12-20', customer: 'FUT', bl: 'ZZFUT7777', blKey: 'ZZFUT7777', createdAt: AT, updatedAt: AT } as any
   ]);
 });
 
@@ -59,8 +67,8 @@ test('pending tab: plan today or later (nearest first), then not in plan; with p
   const res: any = await eofficeFiles({}, TODAY);
   assert.equal(res.ok, true);
   assert.equal(res.tab, 'pending');
-  assert.deepEqual(res.counts, { pending: 5, released: 2 });
-  assert.deepEqual(ids(res), ['EO7', 'EO2', 'EO1', 'EO6', 'EO5']);
+  assert.deepEqual(res.counts, { pending: 6, released: 3 });
+  assert.deepEqual(ids(res), ['EO7', 'EO2', 'EO1', 'EO6', 'EO10', 'EO5'], 'not in plan but delivery on the 20th sorts by that date');
   const by = Object.fromEntries(res.rows.map((r: any) => [r.id, r]));
   assert.equal(by.EO1.port, 'A0');
   assert.equal(by.EO2.port, 'B5');
@@ -74,9 +82,18 @@ test('pending tab: plan today or later (nearest first), then not in plan; with p
 
 test('released tab: plan before today', async () => {
   const res: any = await eofficeFiles({ tab: 'released' }, TODAY);
-  assert.deepEqual(ids(res), ['EO4', 'EO8']);
+  assert.deepEqual(ids(res), ['EO4', 'EO8', 'EO9']);
   assert.equal(res.rows[0].port, 'C1C2');
   assert.equal(res.rows[1].port, 'C3', 'file sent with the full KG…(…) BL still matches');
+});
+
+test('not in plan + delivered long ago (sheet only) = released tab, with delivery date and shipper', async () => {
+  const res: any = await eofficeFiles({ q: 'ZZOLD274475009', tab: 'released' }, TODAY);
+  assert.deepEqual(ids(res), ['EO9']);
+  assert.equal(res.rows[0].inspectDate, '');
+  assert.equal(res.rows[0].transportDate, '2026-08-31');
+  assert.equal(res.rows[0].customer, 'AE TRADING COMPANY');
+  assert.deepEqual((await eofficeFiles({ q: 'ZZOLD274475009' }, TODAY)).counts, { pending: 0, released: 1 });
 });
 
 test('BL with brackets in the plan matches a file named by the BL inside the brackets', async () => {

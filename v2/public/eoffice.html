@@ -153,7 +153,9 @@
         if(r.transportDate) sub.push('ขนส่ง ' + dmy(r.transportDate));
         sub.push('ส่งมา ' + when(r.uploadedAt));
         var whenCls = !r.inspectDate ? ' none' : (r.inspectDate === st.today ? ' today' : '');
-        var whenTxt = !r.inspectDate ? 'ยังไม่อยู่ในแพลน' : 'ตรวจปล่อย ' + dmy(r.inspectDate) + (r.inspectDate === st.today ? ' (วันนี้)' : '');
+        // ไม่อยู่ในแพลนแต่ขนส่งไปแล้ว (งานก่อนมีแพลนในระบบ) — แท็บปล่อยแล้วตามวันขนส่ง
+        var whenTxt = !r.inspectDate ? (r.transportDate && r.transportDate < st.today ? 'ไม่อยู่ในแพลน · ขนส่งไปแล้ว' : 'ยังไม่อยู่ในแพลน')
+          : 'ตรวจปล่อย ' + dmy(r.inspectDate) + (r.inspectDate === st.today ? ' (วันนี้)' : '');
         var port = r.port
           ? '<div class="port"><small>ท่า</small><b' + (r.port.length > 5 ? ' class="long"' : '') + '>' + esc(r.port) + '</b></div>'
           : '<div class="port none"><small>ท่า</small><b>ไม่ระบุ</b></div>';
