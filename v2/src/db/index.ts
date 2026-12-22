@@ -22,15 +22,61 @@ const connectionString = requireEnv(
   'เอาจาก Supabase → Project Settings → Database → Connection string → Transaction pooler (พอร์ต 6543)'
 );
 
+const MAX_CONNECTIONS = 4;
+
+/**
+ * ห้ามส่งคิวรีซ้อนบน connection ที่ยังรอคำตอบ (pipelining) — Supavisor transaction mode รับไม่ได้:
+ * คิวรีตัวที่ 2 ค้างฝั่งเซิร์ฟเวอร์ (active · ClientRead) จนโดน statement timeout
+ * (เจอ 22 ธ.ค. 69: ตารางขนส่งโหลดนาน/ไม่ขึ้นเลย — systemRows ยิง 6 คิวรีพร้อมกันเกิน 4 connection
+ *  postgres-js จึงซ้อนคิวรีบน connection ที่ไม่ว่าง · ครั้งแรกไม่ค้างเพราะยังเปิด connection ใหม่ได้)
+ * จึงให้คิวรี + transaction วิ่งพร้อมกันได้ไม่เกินจำนวน connection ที่เหลือรอคิวที่นี่
+ * (ใช้ max_pipeline: 0 ของ postgres-js ไม่ได้ — ทำให้ transaction พัง UNSAFE_TRANSACTION)
+ * คิวรีใน transaction ใช้ connection ของ transaction เอง ไม่ผ่านประตูนี้
+ */
+export function gateClient<T extends object>(client: T, max: number): T {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  const acquire = () => (active < max ? (active++, Promise.resolve()) : new Promise<void>((resolve) => waiting.push(resolve)));
+  const release = () => {
+    const next = waiting.shift();
+    if (next) next(); else active--;
+  };
+  const run = <R>(start: () => PromiseLike<R>): Promise<R> =>
+    acquire().then(() => Promise.resolve().then(start).finally(release));
+  const real = client as any;
+  return new Proxy(client, {
+    get(target, key, receiver) {
+      if (key === 'unsafe') {
+        return (query: string, params?: unknown[], options?: unknown) => {
+          let values = false;
+          let started: Promise<unknown> | undefined;
+          const go = () => (started ??= run(() => {
+            const q = real.unsafe(query, params, options);
+            return values ? q.values() : q;
+          }));
+          return {
+            values() { values = true; return go(); },
+            then(ok?: any, fail?: any) { return go().then(ok, fail); },
+            catch(fail?: any) { return go().catch(fail); },
+            finally(done?: any) { return go().finally(done); }
+          };
+        };
+      }
+      if (key === 'begin') return (...args: unknown[]) => run(() => real.begin(...args));
+      return Reflect.get(target, key, receiver);
+    }
+  });
+}
+
 function makeDb() {
   const client = postgres(connectionString, {
     prepare: false,
-    max: 4,
+    max: MAX_CONNECTIONS,
     idle_timeout: 20,
     max_lifetime: 60 * 10,
     connect_timeout: 10
   });
-  return drizzle(client, { schema });
+  return drizzle(gateClient(client, MAX_CONNECTIONS), { schema });
 }
 type Db = ReturnType<typeof makeDb>;
 
