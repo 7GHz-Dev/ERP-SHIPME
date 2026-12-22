@@ -4,6 +4,9 @@ import { db } from '@/db';
 import { inArray } from 'drizzle-orm';
 import { jobPlanItems, jobPlans, transportDocs, transportJobs, transportRecords } from '@/db/schema';
 import { blMatchKeys, eofficeFiles, eofficeQuery } from '@/lib/eoffice-files';
+import { transportDocFlags } from '@/db/schema';
+import { docStatusFor } from '@/lib/doc-status';
+import { docKey } from '@/lib/transport-docs-rules';
 
 const TODAY = '2026-12-10';
 const AT = '2026-12-09T00:00:00Z';
@@ -114,4 +117,42 @@ test('search by BL ignores spaces/dashes; also matches file name; counts per tab
   assert.equal(c.rows.length, 0);
   assert.deepEqual(c.counts, { pending: 0, released: 1 });
   assert.deepEqual(ids(await eofficeFiles({ q: '998877', tab: 'released' }, TODAY)), ['EO4']);
+});
+
+// ---- ป้ายเอกสารแพลนงาน (doc-status.ts) — อยู่ไฟล์เดียวกันเพราะใส่ไฟล์ E-Office ลงฐานเดียวกัน (รันพร้อมกันแล้วยอดนับของเทสต์บนเพี้ยน) ----
+// แพลนงาน: BL KG…(JJ…) ต้องเห็นไฟล์ E-Office ที่ KOLA ส่งมาด้วยเลขในวงเล็บ (ผู้ใช้แจ้ง 17 ธ.ค. 69)
+const PLAN = 'KG9992026-11111(ZZDOCINNER17)';
+const AT17 = '2026-12-17T00:00:00Z';
+const docAt = (id: string, bl: string, kind: string, at = AT17) =>
+  ({ id, bl, blKey: docKey(bl), kind, fileName: `${bl}.pdf`, storageKey: `kola-docs/x/${id}.pdf`, size: 1, current: true, uploadedAt: at });
+
+test('blMatchKeys (transport-docs-rules): full key first, then the BL inside brackets', () => {
+  assert.deepEqual(blMatchKeys(PLAN), ['KG999202611111ZZDOCINNER17', 'ZZDOCINNER17']);
+  assert.deepEqual(blMatchKeys('ONEY TYO 1'), ['ONEYTYO1']);
+  assert.deepEqual(blMatchKeys('(ABC)'), ['ABC']);
+  assert.deepEqual(blMatchKeys(''), []);
+});
+
+test('docStatusFor: E-Office file named by the inner BL counts for the plan BL; full-BL file wins', async () => {
+  const ids = ['DSI1', 'DSI2', 'DSI3'];
+  await db.delete(transportDocs).where(inArray(transportDocs.id, ids));
+  await db.delete(transportDocFlags).where(inArray(transportDocFlags.blKey, ['ZZDOCINNER17', 'KG999202611111ZZDOCINNER17', 'ZZDOCFULL18', 'KG999202622222ZZDOCFULL18']));
+  await db.insert(transportDocs).values([
+    docAt('DSI1', 'ZZDOCINNER17', 'EOFFICE'),
+    docAt('DSI2', 'ZZDOCFULL18', 'EOFFICE'),
+    docAt('DSI3', 'KG9992026-22222(ZZDOCFULL18)', 'EOFFICE')
+  ]);
+  await db.insert(transportDocFlags).values({ blKey: 'ZZDOCINNER17', bl: 'ZZDOCINNER17', decl: true, updatedBy: 'fern', updatedAt: AT17 });
+  try {
+    const res = await docStatusFor([PLAN, 'KG9992026-22222(ZZDOCFULL18)', 'NOFILE999']);
+    const a = res[docKey(PLAN)];
+    assert.equal(a.eoffice?.id, 'DSI1');
+    assert.equal(a.declMark?.by, 'fern', 'tick stored under the inner BL counts too');
+    assert.equal(res['KG999202622222ZZDOCFULL18'].eoffice?.id, 'DSI3', 'file sent with the full BL comes first');
+    assert.equal(res['NOFILE999'].eoffice, null);
+    assert.deepEqual(Object.keys(res).sort(), ['KG999202611111ZZDOCINNER17', 'KG999202622222ZZDOCFULL18', 'NOFILE999'], 'keyed by the full BL only');
+  } finally {
+    await db.delete(transportDocs).where(inArray(transportDocs.id, ids));
+    await db.delete(transportDocFlags).where(inArray(transportDocFlags.blKey, ['ZZDOCINNER17']));
+  }
 });

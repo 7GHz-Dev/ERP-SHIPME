@@ -6,6 +6,7 @@ import { kolaBoardLink } from './kola-board-link';
 import { kolaHubInfo } from './kola-hub-info';
 import { overtimeDatesLoad, overtimeDatesSave, overtimeDelete, overtimeLoad, overtimeSave } from './overtime-requests';
 import { sheetCheck } from './sheet-check';
+import { incentiveLoad, incentiveSave } from './incentive';
 import { transportRequestPush } from './transport-request-erp2';
 import {
   createScanTicket, deleteInspectionFile, listInspectionFiles, registerInspectionFile,
@@ -523,6 +524,9 @@ const handlers: Record<string, Handler> = {
     const session = await guard(body, ['admin']);
     return session.error || sheetCheck(body);
   },
+  // สรุปเบี้ยขยันชิปปิ้งรายเดือน (ADMIN — ตรวจสิทธิ์ในตัวฟังก์ชัน)
+  incentiveLoad,
+  incentiveSave,
   // สคริปต์แจ้งลากตู้ส่งแบบ ERP2 (ตู้ละแถว) → ตารางขนส่งของระบบ → แพลนงาน · KOLA_SYNC_TOKEN
   transportRequestPush,
   kolaDocUploadUrl,
