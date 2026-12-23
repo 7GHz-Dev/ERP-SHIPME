@@ -17,6 +17,9 @@ var plan = { ready:false, date:'', data:null, rows:[], newJobs:[], assign:{}, sh
 var PL_ERR = {
   same_date:'วันใหม่ต้องไม่ใช่วันเดิม', reason_required:'กรุณาใส่เหตุผลที่เลื่อนวัน', bl_required:'ต้องมีเลข BL',
   not_found:'ไม่พบ BL นี้ในแพลน/ตารางขนส่งของวันนี้ — กดโหลดใหม่',
+  carry_after:'วันลากใหม่ต้องหลังวันเดิม', carry_past:'วันลากใหม่อยู่ก่อนวันนี้',
+  carry_target:'วันที่เลือกมี BL นี้อยู่แล้ว — เลือกวันอื่น', carry_moved:'BL นี้ถูกย้ายไปวันอื่นแล้ว — กดโหลดใหม่', carry_gone:'รายการนี้ถูกยกเลิกไปแล้ว — กดโหลดใหม่',
+  kola_pending:'BL นี้มีแพลนจาก ERP KOLA รอรับทราบอยู่ — กด “รับทราบและปรับแพลน” ก่อน แล้วค่อยกดตกค้าง',
   bad_date:'วันที่ไม่ถูกต้อง', plan_empty:'ยังไม่มีงานในแพลน', too_many_items:'งานในแพลนเกิน 400 แถว',
   plan_unassigned:'ยังมีแถวที่ไม่ได้เลือกชิปปิ้ง', plan_not_saved:'ยังไม่ได้บันทึกแพลน — กด 💾 บันทึกแพลนงาน ก่อน', sheet_month:'งานก่อน ธ.ค. 69 ใช้ชีตงานขนส่ง ไม่ต้องลงตาราง', unknown_shipper:'ชิปปิ้งที่เลือกไม่มีในระบบหรือถูกปิดบัญชี',
   group_not_found:'ไม่พบกลุ่ม LINE นี้ (OA อาจออกจากกลุ่มแล้ว) — กดโหลดใหม่',
@@ -230,12 +233,12 @@ function plGroupHeadHtml(g, no){
   var plates=rows.filter(function(r){ return String(r.plate||'').trim(); }).length;
   var phones=rows.filter(function(r){ return plSmsPhone(r.phone); }).length;
   var cnts=rows.map(function(r){ return r.containerNo; }).filter(Boolean);
-  var mv=plMovedIn(first.bl);
-  return '<tr class="pl-grp'+(users.length?'':' pl-unassigned')+'" data-g="'+esc(g.key)+'">'+
+  var mv=plMovedIn(first.bl), ca=plCarriedIn(first.bl);
+  return '<tr class="pl-grp'+(users.length?'':' pl-unassigned')+(ca?' pl-carried':'')+'" data-g="'+esc(g.key)+'">'+
     '<td class="no">'+no+'</td>'+
     '<td><span class="pl-src">'+esc(src)+'</span></td>'+
     '<td class="pl-eta">'+(plUniq(rows.map(function(r){ return r.eta; })).map(plDmy).join(', ')||'<span class="muted">—</span>')+'</td>'+
-    '<td><b class="mono'+(mv?' pl-bl-moved':'')+'"'+(mv?' title="'+esc(plMovedText(mv))+'" tabindex="0"':'')+'>'+esc(first.bl)+(mv?' ↪':'')+'</b></td>'+
+    '<td><b class="mono'+(mv?' pl-bl-moved':'')+'"'+(mv?' title="'+esc(plMovedText(mv))+'" tabindex="0"':'')+'>'+esc(first.bl)+(mv?' ↪':'')+'</b>'+plCarryTag(first.bl, ca)+'</td>'+
     '<td class="pl-st">'+docBadges(plan.data && plan.data.docs, first.bl, {toggle:true})+'</td>'+
     '<td><button class="pl-toggle" data-act="grp" data-g="'+esc(g.key)+'" aria-expanded="'+open+'">'+(open?'▾':'▸')+' '+n+' ตู้</button>'+
       '<div class="pl-sub mono" title="'+esc(cnts.join(', '))+'">'+esc(cnts.slice(0,2).join(', '))+(cnts.length>2?' …':'')+'</div></td>'+
@@ -248,7 +251,7 @@ function plGroupHeadHtml(g, no){
       (common?'':'<option value="" selected>'+(users.length>1?'— หลายคน —':'— เลือกชิปปิ้ง —')+'</option>')+
       plShipperOptions(common).replace('<option value="">— เลือกชิปปิ้ง —</option>', common?'<option value="">— เลือกชิปปิ้ง —</option>':'')+'</select>'+
       (!users.length?'<div class="pl-sub bad">ยังไม่กำหนด</div>':(users.length>1?'<div class="pl-sub">แยกตามตู้ (กด ▸)</div>':''))+'</td>'+
-    '<td class="pl-acts"></td>'+
+    '<td class="pl-acts"><button class="btn btn-ghost btn-sm pl-carry-btn" data-act="carry" data-g="'+esc(g.key)+'" title="ตรวจปล่อย / ลากไม่สำเร็จ — ย้ายทั้ง BL ไปลากวันใหม่ แล้วแจ้ง ERP KOLA และ ERP TTN">🟠 ตกค้าง</button></td>'+
   '</tr>';
 }
 
@@ -290,7 +293,7 @@ function plNoPlanHtml(){
   return '<div class="pl-noplan"><b>ยังไม่มีแพลนของวันที่ '+esc(plDmy(plan.date))+'</b> — รายการด้านล่างคือ'+
     (kola ? 'งานที่ <b>ERP KOLA</b> ส่งมา' : 'งานจากตาราง MAESOT FREEZONE / TRANSIT')+
     ' (<b>'+plGroups().length+'</b> BL · <b>'+plan.rows.length+'</b> ตู้) รอจัดแพลน ชิปปิ้งยังไม่เห็นงาน'+
-    '<div class="pl-noplan-how">จัดแล้วกด <b>💾 บันทึกแพลนงาน</b> หรือ <b>✅ Confirm ส่งให้ชิปปิ้ง</b> • ไม่ได้ทำวันนี้: ย้ายวัน TRANSPORT ที่ ERP KOLA'+
+    '<div class="pl-noplan-how">จัดแล้วกด <b>💾 บันทึกแพลนงาน</b> หรือ <b>✅ Confirm ส่งให้ชิปปิ้ง</b> • ไม่ได้ทำวันนี้: กด <b>🟠 ตกค้าง</b> ที่แถว BL'+
     (kola ? ' • ไม่ทำแล้ว: ลบงานที่ <a href="#" data-act="gotr">📥 รับ Transport Request</a>' : '')+
     ' • ลบแพลนไม่ได้ลบงานที่ส่งมา งานจึงยังขึ้นอยู่ที่นี่</div></div>';
 }
@@ -299,49 +302,96 @@ function plAddDays(ymd, n){
   var d=new Date(ymd+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10);
 }
 
-/** เลื่อนวัน TRANSPORT ของทั้ง BL — ต้องมีเหตุผล (API planReschedule) */
-function plReschedDialog(gk){
+/* ---------- ตู้ตกค้าง (ผู้ใช้กำหนด 23 ธ.ค. 69: SHIPME เป็นคนกด · KOLA / TTN รับทราบและปรับตาม) — API plan-carry.ts ---------- */
+function plCarriedIn(bl){
+  var k=plBlKey(bl), list=(plan.data && plan.data.carries && plan.data.carries.in)||[];
+  return k ? list.filter(function(c){ return plBlKey(c.blKey)===k; })[0] || null : null;
+}
+/** การรับทราบของอีกสองระบบ — dest = null: ERP KOLA ยังไม่ได้รับเรื่อง */
+function plDestHtml(dest){
+  if(!dest) return '<span class="pl-tag wait">กำลังแจ้ง KOLA · TTN</span>';
+  var one=function(name, d){
+    if(d.state==='acked') return '<span class="pl-tag ok" title="'+esc((d.by?'โดย '+d.by:'')+(d.at?' '+plDT(d.at):'')+(d.detail?'\n'+d.detail:''))+'">'+name+' ✓ รับทราบ</span>';
+    if(d.state==='none') return '<span class="pl-tag" title="'+esc(d.detail)+'">'+name+' — '+esc(d.detail||'ไม่มี BL นี้')+'</span>';
+    if(d.state==='failed') return '<span class="pl-tag bad" title="'+esc(d.detail)+'">'+name+' ส่งไม่ถึง</span>';
+    return '<span class="pl-tag wait">'+name+' รอรับทราบ</span>';
+  };
+  return one('KOLA', dest.kola)+' '+one('TTN', dest.ttn);
+}
+function plCarryTag(bl, c){
+  if(c) return '<div class="pl-carry">🟠 '+esc(c.text)+'</div><div>'+plDestHtml(c.dest)+'</div>'+
+    (c.undo?'<button class="btn btn-ghost btn-sm pl-carry-btn" data-act="carryundo" data-id="'+esc(c.id)+'" data-bl="'+esc(bl)+'">ยกเลิกตกค้าง</button>':'');
+  var k=plBlKey(bl), un=((plan.data && plan.data.carries && plan.data.carries.undone)||[]).filter(function(x){ return plBlKey(x.blKey)===k; }).pop();
+  return un ? '<div class="pl-carry">↩ ยกเลิกตกค้างแล้ว</div><div>'+plDestHtml(un.dest)+'</div>' : '';
+}
+/** แถวทึบของวันเดิม — ไม่นับยอด แก้ไม่ได้ ไม่ไปกับการบันทึก */
+function plOutRowsHtml(){
+  return ((plan.data && plan.data.carries && plan.data.carries.out)||[]).map(function(o){
+    var who=String(o.username||'').split(', ').filter(Boolean).map(plShipperName).join(', ');
+    return '<tr class="pl-out"><td class="no">—</td><td><span class="pl-src">'+esc(PL_SOURCE[o.source]||o.source||'—')+'</span></td>'+
+      '<td class="pl-eta">'+(o.eta?esc(plDmy(o.eta)):'—')+'</td><td><b class="mono">'+esc(o.bl)+'</b></td>'+
+      '<td colspan="1"></td><td title="'+esc((o.containers||[]).join(', '))+'">'+o.boxes+' ตู้</td><td>'+esc(o.port||'—')+'</td><td>'+esc(o.destination||'')+'</td>'+
+      '<td colspan="5"><b>ตกค้าง → ลากอีกที '+esc(plDmy(o.toDate))+'</b> · '+esc(o.reason)+
+        '<div class="pl-out-by">ไม่นับในยอดของวันนี้'+(who?' · ชิปปิ้ง '+esc(who):'')+' · โดย '+esc(o.by)+' '+esc(plDT(o.at))+'</div></td></tr>';
+  }).join('');
+}
+/** วันลากใหม่ตั้งต้น: วันถัดจากวันแพลน ไม่ก่อนวันนี้ · ตรงวันอาทิตย์ = วันจันทร์ */
+function plCarryDate(from, today){
+  var d=plAddDays(from,1); if(d<today) d=today;
+  return new Date(d+'T00:00:00Z').getUTCDay()===0 ? plAddDays(d,1) : d;
+}
+var PL_CARRY_WHY=['ตรวจปล่อยไม่สำเร็จ','เอกสารไม่พร้อม','ตู้ยังไม่ปล่อย','คิวท่าเรือ','รถไม่พอ'];
+function plCarryDialog(gk){
   var grp=plGroups().filter(function(g){ return g.key===gk; })[0];
   if(!grp) return;
-  if(plan.dirty){ toast('มีการแก้ไขแพลนที่ยังไม่บันทึก — กดบันทึกร่างหรือ Confirm ก่อน แล้วค่อยเลื่อนวัน', 4500); return; }
-  var first=plan.rows[grp.idx[0]], n=grp.idx.length;
+  if(plan.dirty){ toast('มีการแก้ไขแพลนที่ยังไม่บันทึก — กด 💾 บันทึกแพลนงาน ก่อน แล้วค่อยกดตกค้าง', 4500); return; }
+  var first=plan.rows[grp.idx[0]], n=grp.idx.length, today=plYmd(new Date()), min=plAddDays(plan.date,1);
+  if(min<today) min=today;
   var bg=document.createElement('div');
   bg.className='modal-bg';
-  bg.innerHTML='<div class="modal" style="max-width:480px"><h3>เลื่อนวัน TRANSPORT</h3>'+
-    '<p class="muted" style="margin:-6px 0 12px">BL <b class="mono">'+esc(first.bl)+'</b> ('+n+' ตู้) จากวันที่ <b>'+esc(plDmy(plan.date))+'</b> — '+
-    'เอาออกจากแพลนวันนี้ แล้วไปขึ้นเป็นงานใหม่ในแพลนของวันใหม่ (ค่าใช้จ่ายในตารางขนส่งย้ายไปด้วย)</p>'+
-    '<label style="display:block;font-weight:600;margin-bottom:4px">วันใหม่</label><input type="date" id="pl-rs-date" value="'+plAddDays(plan.date,1)+'" style="width:100%">'+
-    '<label style="display:block;font-weight:600;margin:10px 0 4px">เหตุผล <span style="color:#b91c1c">*</span></label>'+
-    '<div class="pl-rs-quick"><button type="button" class="btn btn-ghost btn-sm" data-q="ตรวจปล่อยไม่สำเร็จ">ตรวจปล่อยไม่สำเร็จ</button>'+
-      '<button type="button" class="btn btn-ghost btn-sm" data-q="เอกสารไม่พร้อม">เอกสารไม่พร้อม</button>'+
-      '<button type="button" class="btn btn-ghost btn-sm" data-q="รถไม่พร้อม">รถไม่พร้อม</button></div>'+
-    '<textarea id="pl-rs-reason" rows="3" maxlength="300" style="width:100%" placeholder="เช่น ตรวจปล่อยไม่สำเร็จ — ศุลกากรขอตรวจเพิ่ม"></textarea>'+
-    '<div class="actions" style="margin-top:12px"><button class="btn btn-ghost btn-sm" data-x>ยกเลิก</button><button class="btn btn-primary btn-sm" data-ok>📅 เลื่อนวัน</button></div></div>';
+  bg.innerHTML='<div class="modal" role="dialog" aria-modal="true" aria-labelledby="pl-ca-t" style="max-width:480px"><h3 id="pl-ca-t">🟠 ตกค้าง</h3>'+
+    '<p class="muted" style="margin:-6px 0 12px">BL <b class="mono">'+esc(first.bl)+'</b> ('+n+' ตู้) แพลนวันที่ <b>'+esc(plDmy(plan.date))+'</b> — '+
+    'ย้ายทั้ง BL ไปแพลนวันใหม่ทันที แล้วแจ้ง ERP KOLA และ ERP TTN ให้กดรับทราบ</p>'+
+    '<label for="pl-ca-date" style="display:block;font-weight:600;margin-bottom:4px">ลากอีกทีวันที่</label><input type="date" id="pl-ca-date" min="'+min+'" value="'+plCarryDate(plan.date, today)+'" style="width:100%">'+
+    '<label for="pl-ca-why" style="display:block;font-weight:600;margin:10px 0 4px">เหตุผล <span style="color:#b91c1c">*</span></label>'+
+    '<div class="pl-rs-quick">'+PL_CARRY_WHY.map(function(w){ return '<button type="button" class="btn btn-ghost btn-sm" data-q="'+w+'">'+w+'</button>'; }).join('')+'</div>'+
+    '<textarea id="pl-ca-why" rows="2" maxlength="200" style="width:100%" placeholder="กดเลือกด้านบน หรือพิมพ์เอง"></textarea>'+
+    '<div class="actions" style="margin-top:12px"><button class="btn btn-ghost btn-sm" data-x>ปิด</button><button class="btn btn-primary btn-sm" data-ok>ย้ายไปลากวันใหม่</button></div></div>';
   document.body.appendChild(bg);
   var close=function(){ bg.remove(); };
   bg.querySelector('[data-x]').onclick=close;
   bg.addEventListener('click', function(e){
     if(e.target===bg) return close();
     var q=e.target.closest && e.target.closest('[data-q]');
-    if(q){ var t=$('pl-rs-reason'); t.value=q.getAttribute('data-q')+(t.value.trim()?' — '+t.value.trim():''); t.focus(); }
+    if(q){ $('pl-ca-why').value=q.getAttribute('data-q'); $('pl-ca-why').focus(); }
   });
   var ok=bg.querySelector('[data-ok]');
   ok.onclick=function(){
-    var to=$('pl-rs-date').value, reason=$('pl-rs-reason').value.trim();
-    if(!to){ toast('กรุณาเลือกวันใหม่'); return; }
-    if(to===plan.date){ toast(PL_ERR.same_date); return; }
-    if(!reason){ toast(PL_ERR.reason_required); $('pl-rs-reason').focus(); return; }
+    var to=$('pl-ca-date').value, reason=$('pl-ca-why').value.trim();
+    if(!to){ toast('กรุณาเลือกวันลากใหม่'); return; }
+    if(!reason){ toast('กรุณาเลือกหรือพิมพ์เหตุผลที่ตกค้าง'); $('pl-ca-why').focus(); return; }
     ok.disabled=true;
-    api({action:'planReschedule', token:state.token, date:plan.date, bl:first.bl, toDate:to, reason:reason}).then(function(res){
+    api({action:'planCarry', token:state.token, date:plan.date, bl:first.bl, toDate:to, reason:reason}).then(function(res){
       ok.disabled=false;
       if(!guard(res)) return;
-      if(!res.ok){ toast(plErr(res.error), 4000); return; }
+      if(!res.ok){ toast(plErr(res.error), 5000); return; }
       close();
-      toast('📅 เลื่อน BL '+res.bl+' ไปวันที่ '+plDmy(res.to)+' แล้ว — ไปกดเพิ่มเข้าแพลนของวันนั้น', 5000);
+      toast('🟠 ตกค้าง — BL '+res.bl+' ย้ายไปแพลนวันที่ '+plDmy(res.to)+' แล้ว · แจ้ง ERP KOLA และ ERP TTN', 5000);
       plOpen(plan.date);
     }).catch(function(){ ok.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
   };
-  setTimeout(function(){ $('pl-rs-reason').focus(); }, 50);
+}
+function plCarryUndo(b){
+  if(plan.dirty){ toast('มีการแก้ไขแพลนที่ยังไม่บันทึก — กด 💾 บันทึกแพลนงาน ก่อน', 4500); return; }
+  if(!confirm('ยกเลิกตกค้าง BL '+b.getAttribute('data-bl')+'?\nย้ายกลับไปวันเดิม แล้วแจ้ง ERP KOLA และ ERP TTN ให้ปรับตาม')) return;
+  b.disabled=true;
+  api({action:'planCarryUndo', token:state.token, id:b.getAttribute('data-id')}).then(function(res){
+    b.disabled=false;
+    if(!guard(res)) return;
+    if(!res.ok){ toast(plErr(res.error), 5000); return; }
+    toast('↩ ยกเลิกตกค้างแล้ว — BL '+res.bl+' กลับไปวันที่ '+plDmy(res.to), 4500);
+    plOpen(plan.date);
+  }).catch(function(){ b.disabled=false; toast('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้'); });
 }
 
 function plTbodyHtml(){
@@ -366,6 +416,13 @@ function plRefreshGroupHead(key){
   tr.parentNode.replaceChild(tmp.firstChild, tr);
 }
 
+/** ยอดตกค้างต่อท้ายสรุปของวัน */
+function plCarrySum(){
+  var c=(plan.data && plan.data.carries)||{}, out=c.out||[], into=(c.in||[]).length;
+  return (into?' <span class="pl-chip carry">🟠 ตกค้างมา <b>'+into+'</b> BL</span>':'')+
+    (out.length?' <span class="pl-chip out">ตกค้างไปวันอื่น <b>'+out.length+'</b> BL · <b>'+out.reduce(function(n,o){ return n+(o.boxes||0); },0)+'</b> ตู้</span>':'');
+}
+
 function plSummaryHtml(){
   var per={}, unassigned=0, noPhone=0, noDriver=0;
   plan.rows.forEach(function(r){
@@ -376,7 +433,7 @@ function plSummaryHtml(){
   var chips=Object.keys(per).sort().map(function(u){ return '<span class="pl-chip">'+esc(plShipperName(u))+' <b>'+per[u]+'</b> ตู้</span>'; });
   if(unassigned) chips.push('<span class="pl-chip bad">ยังไม่กำหนดชิปปิ้ง <b>'+unassigned+'</b></span>');
   if(noPhone) chips.push('<span class="pl-chip warn">ไม่มีเบอร์มือถือ <b>'+noPhone+'</b></span>');
-  return '<div class="pl-summary"><span class="muted">ทั้งหมด <b>'+plGroups().length+'</b> BL · <b>'+plan.rows.length+'</b> ตู้ •</span> '+chips.join(' ')+'</div>';
+  return '<div class="pl-summary"><span class="muted">ทั้งหมด <b>'+plGroups().length+'</b> BL · <b>'+plan.rows.length+'</b> ตู้ •</span> '+chips.join(' ')+plCarrySum()+'</div>';
 }
 
 /**
@@ -449,14 +506,15 @@ function plRender(){
       '</div>';
   }
 
-  if(!plan.rows.length){
+  var outRows=plOutRowsHtml();
+  if(!plan.rows.length && !outRows){
     html+='<div class="center-load muted">ไม่มีงาน'+(plan.date>='2026-12-01' ? 'ที่ ERP KOLA ส่งมา' : 'ในตาราง MAESOT FREEZONE / TRANSIT')+' ของวันที่ '+plDmy(plan.date)+
       ' — อัปไฟล์คนขับรถเพื่อเพิ่มงานจากไฟล์</div>';
   } else {
     html+='<div class="tablewrap pl-wrap"><table class="inv-tbl pl-tbl"><thead><tr>'+
       '<th>#</th><th>ที่มา</th><th>ETA</th><th>BL</th><th>สถานะ</th><th>เลขตู้</th><th>PORT</th><th>ปลายทาง</th><th>ชื่อ พขร</th><th>ทะเบียน</th><th>โทรศัพท์</th><th>ชิปปิ้ง</th>'+
       '<th></th>'+
-      '</tr></thead><tbody>'+plTbodyHtml()+'</tbody></table></div>';
+      '</tr></thead><tbody>'+plTbodyHtml()+outRows+'</tbody></table></div>';
   }
 
   html+='<div class="pl-actions">'+
@@ -833,7 +891,8 @@ function plOnClick(e){
     if(act==='expandall') plGroups().forEach(function(g){ if(g.key.charAt(0)!=='#') plan.open[g.key]=1; });
     plRender(); return;
   }
-  if(act==='resched') return plReschedDialog(b.getAttribute('data-g'));
+  if(act==='carry') return plCarryDialog(b.getAttribute('data-g'));
+  if(act==='carryundo') return plCarryUndo(b);
   if(act==='gotr'){
     e.preventDefault();
     if(typeof planSub!=='function') return;

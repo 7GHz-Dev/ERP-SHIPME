@@ -315,6 +315,8 @@
 .pl-chip{background:#eef4ff;color:var(--blue);border-radius:999px;padding:4px 11px;font-size:12px}
 .pl-chip.bad{background:#fee2e2;color:#991b1b}
 .pl-chip.warn{background:#fff7ed;color:#9a3412}
+.pl-chip.carry{background:#ffedd5;color:#9a3412}
+.pl-chip.out{background:#cbd2dc;color:#1f2937}
 .pl-wrap{max-height:66vh}
 .pl-tbl td{padding:5px 6px;vertical-align:top}
 .pl-tbl th{padding:8px 6px}
@@ -327,6 +329,13 @@
 .pl-tbl select.pl-in{min-width:130px}
 .pl-tbl tr.pl-extra td{background:#fff7ed}
 .pl-tbl tr.pl-grp td{background:#f1f5f9;border-top:2px solid #cbd5e1}
+/* ตู้ตกค้าง: วันใหม่ = แถวส้ม · วันเดิม = แถวเทาทึบ */
+.pl-tbl tr.pl-carried td,.pl-tbl tr.pl-carried.pl-unassigned td:nth-child(11){background:#ffe8d1}
+.pl-tbl tr.pl-out td{background:#aeb7c4;color:#1f2937;border-top:2px solid #8d98a8;padding:9px 6px}
+.pl-tbl tr.pl-out .pl-src{background:#8d98a8;color:#fff;margin-top:0}
+.pl-out-by{font-size:12px;margin-top:2px}
+.pl-carry{margin-top:4px;font-size:12px;font-weight:700;color:#8a3a03}
+.btn.pl-carry-btn{border-color:#c2570c;color:#9a3f05;white-space:nowrap}
 .pl-tbl td.pl-eta{white-space:nowrap;font-size:13px}
 .pl-tbl tr.pl-child td{background:#fbfdff}
 .pl-tbl tr.pl-child td.no{padding-left:16px;color:var(--muted);font-size:12px}
