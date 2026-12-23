@@ -13,6 +13,8 @@ export type RoundRow = {
   transportDate: string; eta: string; customer: string; quantity: number; bl: string; containers: string;
   vessel: string; vesselName: string; port: string;
 };
+/** ตู้ตกค้าง: ป้ายของ BL หลังย้ายวัน (ครั้งที่ · วันแรกที่ค้าง · วันที่เพิ่งย้ายออก · เหตุผล) — count 0 = ยกเลิกตกค้าง */
+export type Carry = { count: number; first: string; from: string; reason: string };
 export type RoundOp = {
   action: RoundAction; bl: string; source: string; transportDate: string; fromDate: string;
   fields: Record<string, [string, string]>; customer: string; boxes: number;
@@ -20,10 +22,29 @@ export type RoundOp = {
   prevBl?: string;
   /** เหตุผลขอยกเลิก (เฉพาะรายการลดจากปุ่ม Request Cancellation ของหน้ากลาง KOLA) — แสดงใน pop-up / กระดิ่ง / แถบรอรับทราบ */
   reason?: string;
+  /** มีเฉพาะการย้ายวันจากปุ่ม "ตกค้าง" / "ยกเลิกตกค้าง" ของหน้ากลาง KOLA */
+  carry?: Carry;
   row?: RoundRow;
 };
 
 const MAX_OPS = 400;
+
+function cleanCarry(v: any): Carry | undefined {
+  if (!v || typeof v !== 'object' || !Number.isInteger(v.count) || v.count < 0) return undefined;
+  if (v.count === 0) return { count: 0, first: '', from: '', reason: '' };
+  const first = text(v.first, 10), from = text(v.from, 10);
+  return realDate(first) && realDate(from) ? { count: v.count, first, from, reason: text(v.reason, 200) } : undefined;
+}
+
+const dm = (iso: string) => `${Number(iso.slice(8, 10))}/${Number(iso.slice(5, 7))}`;
+/** เหตุผลของการเลื่อนวันที่เก็บในแพลนงาน (แสดงต่อท้าย "ย้ายมาจาก …" ในหน้าแพลนงาน) */
+export function moveReason(op: RoundOp, sentBy: string): string {
+  const c = op.carry;
+  if (!c) return `แก้จาก ERP-KOLA (${sentBy || 'MAY'})`;
+  const by = `(ERP-KOLA ${sentBy || 'MAY'})`;
+  if (!c.count) return `ยกเลิกตกค้าง ${by}`;
+  return `ตกค้าง${c.count > 1 ? `ครั้งที่ ${c.count} ` : ''}จาก ${dm(c.from)}${c.reason ? ` · ${c.reason}` : ''} ${by}`;
+}
 
 /** รายการที่ KOLA ส่งมาเชื่อรูปแบบไม่ได้ — ตัดความยาว / ทิ้งรายการที่ทำตามไม่ได้ (ไม่มี BL · วันผิด · เพิ่ม/แก้ที่ไม่มีแถว) */
 export function cleanOps(input: unknown): RoundOp[] {
@@ -43,11 +64,13 @@ export function cleanOps(input: unknown): RoundOp[] {
     }
     const prevBl = text(o?.prevBl, 120);
     const reason = action === 'remove' ? text(o?.reason, 1000).replace(/\s+/g, ' ').slice(0, 200) : '';
+    const carry = action === 'move' ? cleanCarry(o?.carry) : undefined;
     out.push({
       action, bl, source: text(o?.source, 40), transportDate, fromDate, fields,
       customer: text(o?.customer, 200), boxes: Math.max(0, Math.round(Number(o?.boxes) || 0)),
       ...(prevBl && blKeyOf(prevBl) !== blKeyOf(bl) ? { prevBl } : {}),
       ...(reason ? { reason } : {}),
+      ...(carry ? { carry } : {}),
       ...(action !== 'remove' ? {
         row: {
           transportDate, eta: text(r.eta, 10), customer: text(r.customer, 200), quantity: Math.max(0, Math.round(Number(r.quantity) || 0)),

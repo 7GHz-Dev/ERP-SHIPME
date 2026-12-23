@@ -87,6 +87,7 @@ function krOpHtml(op){
   else detail.push((op.action==='remove'?'เดิมลาก ':'ลาก ')+krDm(op.transportDate));
   if(op.action==='add' && op.boxes) detail.push(op.boxes+' ตู้');
   if(op.prevBl) detail.push('เลข BL เดิม '+op.prevBl);
+  var cr=(op.fields||{}).carry; if(cr) detail.push(cr[1] || 'ยกเลิกตกค้าง');   // ตู้ตกค้าง (ลากไม่ทันวันเดิม)
   var f=krFields(op.fields); if(f) detail.push(f);
   if(op.source) detail.push(op.source==='MAESOT FREEZONE'?'MSFZ':op.source);
   var costly = op.action==='remove' && op.costly

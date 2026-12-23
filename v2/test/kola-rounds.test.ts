@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, summaryOf } from '../src/lib/kola-round-rules';
+import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, moveReason, noticesOf, removeKey, summaryOf } from '../src/lib/kola-round-rules';
 
 /** รอบการส่งแพลนลากตู้จาก ERP-KOLA ที่รอรับทราบ — ตัวตรวจรายการของรอบ + สรุปผลที่ส่งกลับ KOLA */
 
@@ -138,4 +138,24 @@ test('sameJobBl: BL สะกดต่างของงานเดียวก
   assert.equal(sameJobBl('AMP0000001', 'HPCU4868054', [old]), '', 'BL ไม่มีส่วนร่วม = ไม่เดา');
   assert.equal(sameJobBl('KG1062026-76591', 'HPCU4868054', [old, { ...old, bl: 'KG1062026-76591(OTHER1)' }]), '', 'พบ 2 แถว = ไม่เดา');
   assert.equal(sameJobBl('KG1062026-76591', '', [old]), '', 'ไม่มีเลขตู้ = ไม่เดา');
+});
+
+/** ตู้ตกค้าง: หน้ากลางของ KOLA ย้ายทั้ง BL ไปวันใหม่พร้อมเหตุผล — เหตุผลเก็บกับการเลื่อนวันในแพลนงาน */
+const carry = { count: 1, first: '2026-12-07', from: '2026-12-07', reason: 'รถไม่พอ' };
+
+test('cleanOps keeps a well-formed carry on a move only', () => {
+  const mv = (c: unknown) => op({ action: 'move', fromDate: '2026-12-07', carry: c });
+  assert.deepEqual(cleanOps([mv(carry)])[0].carry, carry);
+  assert.deepEqual(cleanOps([mv({ count: 0, first: '', from: '', reason: '' })])[0].carry, { count: 0, first: '', from: '', reason: '' });
+  for (const bad of [null, 'x', [], { ...carry, count: -1 }, { ...carry, count: 'a' }, { ...carry, from: '2026-02-30' }]) assert.equal(cleanOps([mv(bad)])[0].carry, undefined);
+  assert.equal(cleanOps([op({ action: 'edit', carry })])[0].carry, undefined);
+});
+
+test('moveReason names the carry-over; an ordinary move keeps its old text', () => {
+  const [mv] = cleanOps([op({ action: 'move', fromDate: '2026-12-07' })]);
+  assert.equal(moveReason(mv, 'NAM'), 'แก้จาก ERP-KOLA (NAM)');
+  assert.equal(moveReason(mv, ''), 'แก้จาก ERP-KOLA (MAY)');
+  assert.equal(moveReason({ ...mv, carry }, 'NAM'), 'ตกค้างจาก 7/12 · รถไม่พอ (ERP-KOLA NAM)');
+  assert.equal(moveReason({ ...mv, carry: { ...carry, count: 2, first: '2026-12-05' } }, 'NAM'), 'ตกค้างครั้งที่ 2 จาก 7/12 · รถไม่พอ (ERP-KOLA NAM)');
+  assert.equal(moveReason({ ...mv, carry: { count: 0, first: '', from: '', reason: '' } }, 'NAM'), 'ยกเลิกตกค้าง (ERP-KOLA NAM)');
 });

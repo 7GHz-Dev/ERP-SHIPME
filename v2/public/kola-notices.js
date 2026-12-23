@@ -168,6 +168,7 @@
   /** สิ่งที่ KOLA เปลี่ยนใน BL นั้น เป็นคำ — "เลข BL เดิม … · ท่า C3 → KERRY · ตู้ 2 → 3" */
   function changeText(i) {
     var f = i.fields || {}, out = [];
+    if (f.carry) out.push(f.carry[1] || 'ยกเลิกตกค้าง');   // ตู้ตกค้าง: ลากไม่ทันวันแพลน KOLA ย้ายทั้ง BL ไปวันใหม่
     if (i.prevBl) out.push('เลข BL เดิม ' + i.prevBl);
     Object.keys(f).forEach(function (k) {
       var a = f[k][0], b = f[k][1];

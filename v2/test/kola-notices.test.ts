@@ -163,3 +163,9 @@ test('changeText: what KOLA changed in a BL, in words', () => {
   assert.equal(c.changeText(it('move', 'M1', { fromDate: '2026-12-09', fields: { transportDate: ['2026-12-09', '2026-12-10'] } })), '');
   assert.equal(c.changeText(it('add', 'A1', { fields: {} })), '');
 });
+
+test('a carry-over says so first in the change text; its undo too', () => {
+  const move = (carry: [string, string]) => ({ action: 'move', bl: 'A1', fields: { port: ['C3', 'B1'], carry } });
+  assert.equal(c.changeText(move(['', 'ตกค้างครั้งที่ 1 · รถไม่พอ'])), 'ตกค้างครั้งที่ 1 · รถไม่พอ · ท่า C3 → B1');
+  assert.equal(c.changeText(move(['ตกค้างครั้งที่ 1 · รถไม่พอ', ''])), 'ยกเลิกตกค้าง · ท่า C3 → B1');
+});

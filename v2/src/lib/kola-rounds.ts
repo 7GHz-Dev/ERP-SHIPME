@@ -3,7 +3,7 @@ import { db } from '@/db';
 import { kolaPlanRounds, transportRecords } from '@/db/schema';
 import { kolaDenied, renameBl } from './kola-transport';
 import { planDropBl, planFollowBl } from './kola-round-plan';
-import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, noticesOf, removeKey, sameJobBl, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
+import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, moveReason, noticesOf, removeKey, sameJobBl, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
 import { planReschedule } from './plan-reschedule';
 import { blKeyOf, hasCosts, text } from './transport-clean';
 import { runTransportImport } from './transport-records';
@@ -162,7 +162,7 @@ async function applyRound(ops: RoundOp[], sentBy: string, force: Set<string>): P
     }
     if (op.action === 'move') {
       const r = await planReschedule(
-        { date: op.fromDate, bl: op.bl, toDate: op.transportDate, reason: `แก้จาก ERP-KOLA (${sentBy || 'MAY'})` }, { username: actor });
+        { date: op.fromDate, bl: op.bl, toDate: op.transportDate, reason: moveReason(op, sentBy) }, { username: actor });
       // ไม่พบแถววันเดิม (ถูกลบ / ย้ายไปแล้ว) = บันทึกที่วันใหม่ได้เลย · ย้ายไม่ได้ด้วยเหตุอื่น = ไม่บันทึกที่วันใหม่ (กัน BL ซ้ำ 2 วัน)
       if (r.ok) res.moved += 1;
       else if (r.error !== 'not_found' && r.error !== 'same_date') { res.errors.push(`${op.bl}: ย้ายวันไม่ได้ (${why(r.error)})`); continue; }
