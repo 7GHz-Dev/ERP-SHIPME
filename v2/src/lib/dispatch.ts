@@ -1,4 +1,5 @@
 import { saveInvoicePairs } from './invoice-pairs';
+import { kolaCarryEvents, kolaCarryStatus, planCarry, planCarryUndo } from './plan-carry';
 import { planReschedule } from './plan-reschedule';
 import { kolaDocDelete, kolaDocList, kolaDocRegister, kolaDocUploadUrl, kolaTransportMove, kolaTransportPush, kolaTransportRemove, kolaTransportRename } from './kola-transport';
 import { kolaRoundAck, kolaRoundAckFromKola, kolaRoundPush, kolaRoundStatus, kolaRoundsPending } from './kola-rounds';
@@ -483,6 +484,9 @@ const handlers: Record<string, Handler> = {
   kolaRoundStatus,
   // กด "รับทราบและปรับแพลน" จากการแจ้งเตือน / หน้ากลางของ KOLA (ผู้ใช้กำหนด 13 ธ.ค. 69) — แถวที่กรอกค่าใช้จ่ายแล้วคงไว้เสมอ
   kolaRoundAckFromKola,
+  // ตู้ตกค้างที่ SHIPME กด: KOLA มาดึงเหตุการณ์ / รายงานการรับทราบของ KOLA + TTN — KOLA_SYNC_TOKEN (plan-carry.ts)
+  kolaCarryEvents,
+  kolaCarryStatus,
   // หน้าแพลนงาน: ดูรอบที่ค้าง + กด "รับทราบและปรับแพลน" (ผู้จัดการ / admin)
   kolaRoundsPending: async (body) => {
     const session = await guard(body, PLAN_ROLES);
@@ -632,6 +636,15 @@ const handlers: Record<string, Handler> = {
   planReschedule: async (body) => {
     const session = await guard(body, PLAN_ROLES);
     return session.error || planReschedule(body, session.user);
+  },
+  // ตู้ตกค้าง: ย้ายทั้ง BL ไปลากวันใหม่ + แจ้ง KOLA / TTN · ยกเลิกตกค้าง (plan-carry.ts)
+  planCarry: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || planCarry(body, session.user);
+  },
+  planCarryUndo: async (body) => {
+    const session = await guard(body, PLAN_ROLES);
+    return session.error || planCarryUndo(body, session.user);
   },
   meetingMaps: async (body) => {
     const session = await guard(body, PLAN_ROLES);

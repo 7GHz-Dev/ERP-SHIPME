@@ -436,7 +436,14 @@ export const transportReschedules = pgTable('transport_reschedules', {
   reason: text('reason').notNull(),
   containersJson: text('containers_json').notNull().default('[]'),
   createdBy: citext('created_by').notNull().default(''),
-  createdAt: text('created_at').notNull()
+  createdAt: text('created_at').notNull(),
+  // ตู้ตกค้าง (plan-carry.ts · ผู้ใช้กำหนด 23 ธ.ค. 69) — แถวเลื่อนวันทั่วไปเว้นว่างทั้งหมด
+  kind: text('kind').notNull().default(''),                // '' เลื่อนวันทั่วไป | carry ตกค้าง | undo ยกเลิกตกค้าง
+  state: text('state').notNull().default(''),              // carry: open ยังนับอยู่ | undone ยกเลิกแล้ว | closed BL ถูกยกเลิก
+  refId: text('ref_id').notNull().default(''),             // undo: แถว carry ที่ยกเลิก
+  rowJson: text('row_json').notNull().default(''),         // carry: ค่าของ BL + แถวแพลนที่วันเดิม (แถวทึบ · คืนค่าเมื่อยกเลิก)
+  carryJson: text('carry_json').notNull().default(''),     // สถานะตกค้างหลังเหตุการณ์ (ส่งต่อ KOLA / TTN)
+  destJson: text('dest_json').notNull().default('')        // การรับทราบของ KOLA / TTN · '' = KOLA ยังไม่ได้รับเหตุการณ์
 }, (t) => [
   index('transport_reschedules_from_idx').on(t.fromDate),
   index('transport_reschedules_to_idx').on(t.toDate),

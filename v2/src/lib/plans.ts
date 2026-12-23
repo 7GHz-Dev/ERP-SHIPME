@@ -7,9 +7,11 @@ import { docStatusFor } from './doc-status';
 import { TRANSPORT_SOURCE_ORDER } from './constants';
 import { portKey, readAppOptions } from './options';
 import { meetingMapsList, smsConfig, smsRowView } from './sms';
+import { carriedOutKeys, carriesFor } from './plan-carry';
 import { reschedulesFor } from './plan-reschedule';
 import { planToTransportTable } from './plan-to-transport';
 import { personMatches } from './transport';
+import { blKeyOf } from './transport-clean';
 import { SYSTEM_FROM } from './transport-table';
 import type { ApiBody, ApiResult } from './types';
 import { id, nowIso, validYmd, ymd } from './utils';
@@ -185,6 +187,8 @@ export async function planLoad(body: ApiBody): Promise<ApiResult> {
     docs: await docStatusFor([...items, ...jobs].map((row) => row.bl)),
     // เลื่อนวัน TRANSPORT (เข้า/ออกจากวันนี้) พร้อมเหตุผล — plan-reschedule.ts
     reschedules: await reschedulesFor(date),
+    // ตู้ตกค้าง: แถวทึบของวันเดิม · ป้ายของวันใหม่ + การรับทราบของ KOLA / TTN — plan-carry.ts
+    carries: await carriesFor(date),
     // กดบันทึกตารางขนส่งล่าสุดเมื่อไร (เทียบกับบันทึกแพลนล่าสุด = แพลนเปลี่ยนหลังลงตารางหรือยัง)
     tableSavedAt: await tableSavedAt(date),
     recent
@@ -200,7 +204,9 @@ export async function planSave(body: ApiBody, user: { username: string }): Promi
   // 💾 บันทึกแพลนงาน (mode=save): บันทึกเฉย ๆ สถานะเดิมไม่เปลี่ยน (Confirm แล้วก็ยัง Confirm) — ผู้ใช้กำหนด 3 ธ.ค. 69
   // ไม่ลงตารางขนส่ง — ลงตารางที่ปุ่ม "📋 บันทึกตารางขนส่ง" (planTransportSave)
   const keep = body.mode === 'save';
-  const list = Array.isArray(body.items) ? body.items : [];
+  // BL ที่ตกค้างไปวันอื่นแล้ว ไม่กลับมาเพราะหน้านี้เปิดค้างไว้ก่อนมีคนกดตกค้าง
+  const carried = await carriedOutKeys(date);
+  const list = (Array.isArray(body.items) ? body.items : []).filter((r) => !carried.has(blKeyOf(r?.bl)));
   if (list.length > MAX_ITEMS) return { ok: false, error: 'too_many_items' };
   if (confirm && !list.length) return { ok: false, error: 'plan_empty' };
 

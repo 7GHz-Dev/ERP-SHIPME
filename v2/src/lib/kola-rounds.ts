@@ -4,6 +4,7 @@ import { kolaPlanRounds, transportRecords } from '@/db/schema';
 import { kolaDenied, renameBl } from './kola-transport';
 import { planDropBl, planFollowBl } from './kola-round-plan';
 import { cancelOnly, cleanOps, emptyResult, kolaPokeUrl, moveReason, noticesOf, removeKey, sameJobBl, summaryOf, type RoundOp, type RoundResult } from './kola-round-rules';
+import { closeCarries, repokeCarries } from './plan-carry';
 import { planReschedule } from './plan-reschedule';
 import { blKeyOf, hasCosts, text } from './transport-clean';
 import { runTransportImport } from './transport-records';
@@ -101,6 +102,7 @@ async function recentNotices(known: Set<string> | null) {
  *   body.known   = รอบที่เบราว์เซอร์นั้นจำรายการไว้แล้ว (ส่งแค่สถานะ) · body.notices = false: แถบในหน้าแพลนงาน ไม่ต้องการกระดิ่ง
  */
 export async function kolaRoundsPending(body: ApiBody = {}): Promise<ApiResult> {
+  await repokeCarries().catch(() => undefined);
   const rounds = await pendingRounds();
   const out = [];
   for (const r of rounds) {
@@ -157,6 +159,7 @@ async function applyRound(ops: RoundOp[], sentBy: string, force: Set<string>): P
       if (hasCosts(rec) && !force.has(removeKey(op.bl, op.transportDate))) { res.kept.push(op.bl); continue; }
       await db.delete(transportRecords).where(eq(transportRecords.id, rec.id));
       res.removed += 1;
+      await closeCarries(op.bl);
       res.planRemoved = (res.planRemoved || 0) + await planDropBl(op.bl, op.transportDate);
       continue;
     }
