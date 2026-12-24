@@ -41,17 +41,25 @@ test('incentiveData: plan rows per day and shipper, transit apart, nobody droppe
 });
 
 test('incentiveData: months before Dec 2026 count the transport sheet', async () => {
-  const clean = () => db.delete(transportJobs).where(inArray(transportJobs.bl, ['ZZINC1', 'ZZINC2']));
+  const clean = () => db.delete(transportJobs).where(inArray(transportJobs.bl, ['ZZINC1', 'ZZINC2', 'ZZINC3', 'ZZRORO1', 'ZZRORO2']));
   await clean();
   try {
     await db.insert(transportJobs).values([
       { transportDate: '2025-02-03', shipping: 'AUN', bl: 'ZZINC1', containerNo: 'A', sourceFile: 'MAESOT FREEZONE', importedAt: AT },
       { transportDate: '2025-02-03', shipping: 'BEST', bl: 'ZZINC2', containerNo: 'B', sourceFile: 'TRANSIT', importedAt: AT },
-      { transportDate: '2025-02-04', shipping: 'ชิปปิ้งนอก', bl: 'ZZINC2', containerNo: 'C', sourceFile: 'MAESOT FREEZONE', importedAt: AT }
+      { transportDate: '2025-02-04', shipping: 'ชิปปิ้งนอก', bl: 'ZZINC2', containerNo: 'C', sourceFile: 'MAESOT FREEZONE', importedAt: AT },
+      // แถวว่างที่ลาก BL ลงมาในชีต (เช่น 272206078 ก.ค. 69) ไม่ใช่ตู้ · ตู้ซ้ำของ BL เดียวกันนับครั้งเดียว · ช่องเดียวสองตู้ = 2
+      { transportDate: '2025-02-05', shipping: 'non', bl: 'ZZINC3', containerNo: 'TCNU1', sourceFile: 'TRANSIT', importedAt: AT },
+      ...Array.from({ length: 5 }, () => ({ transportDate: '2025-02-05', shipping: 'non', bl: 'ZZINC3', containerNo: ' ', sourceFile: 'TRANSIT', importedAt: AT })),
+      { transportDate: '2025-02-05', shipping: 'non', bl: 'ZZINC3', containerNo: 'tcnu 1', sourceFile: 'TRANSIT', importedAt: AT },
+      { transportDate: '2025-02-06', shipping: 'folk', bl: 'ZZINC1', containerNo: 'MRSU1\nMRSU2', sourceFile: 'MAESOT FREEZONE', importedAt: AT },
+      // รถ RORO: เลขตู้เป็นคำว่า RORO ทุกคัน แยกกันด้วย BL
+      { transportDate: '2025-02-06', shipping: 'folk', bl: 'ZZRORO1', containerNo: 'RORO', sourceFile: 'MAESOT FREEZONE', importedAt: AT },
+      { transportDate: '2025-02-06', shipping: 'folk', bl: 'ZZRORO2', containerNo: 'RORO', sourceFile: 'MAESOT FREEZONE', importedAt: AT }
     ]);
     const r = await incentiveData('2025-02');
     assert.equal(r.source, 'sheet');
-    assert.deepEqual(r.auto, { 'free|3|aun': 1, 'transit|3|best': 1 });
+    assert.deepEqual(r.auto, { 'free|3|aun': 1, 'transit|3|best': 1, 'transit|5|non': 1, 'free|6|folk': 4 });
     assert.deepEqual(r.skipped, [{ name: 'ชิปปิ้งนอก', count: 1 }]);
   } finally { await clean(); }
 });

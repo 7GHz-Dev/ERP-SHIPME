@@ -49,6 +49,22 @@ function parseManual(json: string | undefined): IncentiveManual {
   return { cells: v.cells || {}, heads: v.heads || {}, days: v.days || {} };
 }
 
+/**
+ * เดือนก่อนมีแพลน (ชีตงานขนส่ง) — นับคู่ BL + เลขตู้ไม่ซ้ำ ข้ามแถวที่ไม่มีเลขตู้
+ * ชีตมีแถวว่างที่ลาก BL ลงมา (เช่น 272206078 วันที่ 24 ก.ค. 69: 83 แถว ตู้จริง 1 ตู้ → นนท์ขึ้น 88 ตู้ผ่านแดน)
+ * นับคู่กับ BL เพราะรถ RORO ใช้คำว่า "RORO" แทนเลขตู้ (BL ละคัน)
+ */
+async function sheetCounts(from: string, to: string) {
+  const rows = await db.execute(sql`
+    select j.transport_date as date, lower(trim(j.shipping)) as who, upper(j.source_file) like '%TRANSIT%' as transit,
+      count(distinct (upper(regexp_replace(coalesce(j.bl, ''), '\\s+', '', 'g')), upper(regexp_replace(x, '\\s+', '', 'g'))))::int as n
+    from ${transportJobs} j cross join lateral unnest(regexp_split_to_array(coalesce(j.container_no, ''), '[\\n,]+')) as x
+    where j.transport_date between ${from} and ${to} and regexp_replace(x, '\\s+', '', 'g') <> ''
+    group by 1, 2, 3`);
+  return (rows as unknown as { date: string; who: string | null; transit: boolean; n: number }[])
+    .map((r) => ({ date: r.date, who: r.who ?? '', transit: !!r.transit, n: Number(r.n) }));
+}
+
 /** นับตู้ต่อวันต่อชิปปิ้ง — ชื่อชิปปิ้งเป็นตัวเล็ก ('' = ยังไม่กำหนด) */
 async function autoCounts(month: string): Promise<Counts> {
   const from = `${month}-01`, to = `${month}-31`;
@@ -57,10 +73,7 @@ async function autoCounts(month: string): Promise<Counts> {
       date: jobPlanItems.inspectDate, who: sql<string>`lower(trim(${jobPlanItems.username}::text))`,
       transit: sql<boolean>`upper(${jobPlanItems.source}) like '%TRANSIT%'`, n: sql<number>`count(*)`.mapWith(Number)
     }).from(jobPlanItems).where(and(gte(jobPlanItems.inspectDate, from), lte(jobPlanItems.inspectDate, to))).groupBy(sql`1, 2, 3`)
-    : await db.select({
-      date: transportJobs.transportDate, who: sql<string>`lower(trim(${transportJobs.shipping}))`,
-      transit: sql<boolean>`upper(${transportJobs.sourceFile}) like '%TRANSIT%'`, n: sql<number>`count(*)`.mapWith(Number)
-    }).from(transportJobs).where(and(gte(transportJobs.transportDate, from), lte(transportJobs.transportDate, to))).groupBy(sql`1, 2, 3`);
+    : await sheetCounts(from, to);
   const out: Counts = {};
   for (const r of rows) {
     const k = `${r.transit ? 'transit' : 'free'}|${Number(r.date.slice(8, 10))}|${r.who}`;
