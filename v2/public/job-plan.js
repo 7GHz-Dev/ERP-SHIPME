@@ -534,7 +534,7 @@ function plRender(){
 }
 
 /**
- * แจ้งชิปปิ้ง — รูปสรุปงานของวัน (ส่งไลน์) แยก ฟรีโซน / ผ่านแดน · BL ละแถว เรียงตามท่า แล้วตามชิปปิ้ง
+ * แจ้งชิปปิ้ง — รูปสรุปงานของวัน (ส่งไลน์) แยก ฟรีโซน / ผ่านแดน · BL ละแถว เรียงตามชื่อชิปปิ้ง แล้วตามท่า (ผู้ใช้กำหนด 24 ธ.ค. 69) · ยังไม่กำหนดชิปปิ้ง = ท้ายสุด
  * คอลัมน์: # · BL · ตู้ · ท่า · ชิปปิ้ง · DO · E-Office (สถานะจาก ERP-KOLA / ไฟล์ที่ส่งมา)
  * BL ที่เลื่อนวันมา = ตัวแดง + หมายเหตุท้ายรูป · ใช้ข้อมูลบนหน้าจอตอนนี้ (รวมที่ยังไม่บันทึก)
  */
@@ -551,7 +551,7 @@ function plNotifyImage(btn){
       transit:/TRANSIT/i.test(String(first.source||'')), mv:plMovedIn(first.bl),
       doMark:!d ? 'unk' : (d.do==='yes' ? 'ok' : (d.do==='no' ? 'no' : 'unk')), eoMark:!d ? 'unk' : (d.eoffice ? 'ok' : 'no') };
   });
-  bls.sort(function(a,b){ return portCmp(a.port,b.port) || a.ship.localeCompare(b.ship) || portCmp(a.bl,b.bl); });
+  bls.sort(function(a,b){ return (a.noShip-b.noShip) || a.ship.localeCompare(b.ship) || portCmp(a.port,b.port) || portCmp(a.bl,b.bl); });
   var sections=[['ฟรีโซน',false,'amber'],['ผ่านแดน',true,'blue']].map(function(s){
     var list=bls.filter(function(x){ return x.transit===s[1]; });
     if(!list.length) return null;
@@ -560,7 +560,7 @@ function plNotifyImage(btn){
       columns:[{h:'#',align:'center',min:44},{h:'BL',align:'left',min:220},{h:'ตู้',align:'center',min:56},{h:'ท่า',align:'center',min:90},
         {h:'ชิปปิ้ง',align:'center',min:110},{h:'DO',align:'center',min:64},{h:'E-Office',align:'center',min:92}],
       rows:list.map(function(x,i){
-        var sep=prev!==null && prev!==x.port; if(sep) band=!band; prev=x.port;
+        var sep=prev!==null && prev!==x.ship; if(sep) band=!band; prev=x.ship;
         return { band:band, sep:sep, cells:[String(i+1), { t:x.bl+(x.mv?'  ↪':''), bold:true, color:x.mv?'#dc2626':'' }, { t:String(x.n), bold:true },
           { t:x.port||'—', bold:true }, { t:x.ship, color:x.noShip?'#dc2626':'' }, { mark:x.doMark }, { mark:x.eoMark }] };
       }) };
@@ -587,7 +587,7 @@ function plNotifyImage(btn){
 /**
  * ปริ้นชุด E-Office หลาย BL ทีเดียว (ผู้ใช้กำหนด 2 ธ.ค. 69) — รวมเป็น PDF ไฟล์เดียวในเบราว์เซอร์ (pdf-lib) แล้วเปิดให้กดปริ้น
  * 1 ชุด = ทุกหน้าในไฟล์ E-Office ต่อด้วย หน้าที่ 2 × (3 แผ่น × จำนวนตู้ + 3) แผ่น (ผู้ใช้แก้ 2 ธ.ค. 69) · ไฟล์มีหน้าเดียว = ใช้หน้าที่ 1 แทน
- * เรียงชุดตามท่า แล้วตามชิปปิ้ง (เหมือนรูปแจ้งชิปปิ้ง) · จำนวนตู้ = ตู้ของ BL ในแพลนบนหน้าจอ
+ * เรียงชุดตามท่า แล้วตามชิปปิ้ง · จำนวนตู้ = ตู้ของ BL ในแพลนบนหน้าจอ
  */
 var PL_PDFLIB='https://cdnjs.cloudflare.com/ajax/libs/pdf-lib/1.17.1/pdf-lib.min.js';
 var PL_EO_PER_BOX=3, PL_EO_EXTRA=3;
