@@ -342,7 +342,7 @@ export async function serviceRecords(from: string, to: string) {
   return recs.map((r) => {
     const p = parts.get(`${r.blKey}|${r.transportDate}`) || {};
     return {
-      transportDate: r.transportDate, bl: r.bl, vessel: r.vessel, source: r.source, note: r.note,
+      transportDate: r.transportDate, bl: r.bl, vessel: r.vessel, source: r.source, note: r.note, username: String(r.username || ''),
       containers: safeJson<string[]>(r.containersJson, []), quantity: Number(r.quantity) || 0, prbService: Number(r.prbService) || 0,
       inspectorFee: p.inspectorFee || 0, transit: p.transit || 0,
       er: p.er || 0, knock: p.knock || 0, tire: p.tire || 0, falseDecl: p.falseDecl || 0

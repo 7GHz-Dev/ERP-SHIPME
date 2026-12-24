@@ -1,11 +1,13 @@
-import { and, asc, eq, gte, lte } from 'drizzle-orm';
+import { and, asc, eq, gte, lt, lte } from 'drizzle-orm';
 import { db } from '@/db';
 import { transportJobs, users } from '@/db/schema';
 import {
   INVOICE_COMPANY, SERVICE_BRIDGE_INSPECTOR_FEE, SERVICE_BRIDGE_INSPECTOR_LABEL, SERVICE_RORO_INSPECTOR_LABEL,
   SHIPPING_FULL_NAMES
 } from './constants';
-import { isNoCar, isRoro, noteExtras, type ExtraLine, type JobRow } from './service-invoices';
+import { isNoCar, isRoro, noteExtras, recordRows, type ExtraLine, type JobRow, type ServiceRecord } from './service-invoices';
+import { serviceRecords } from './transport-records';
+import { SYSTEM_FROM } from './transport-table';
 import type { ApiBody, ApiResult } from './types';
 import { round2, validYmd } from './utils';
 
@@ -35,7 +37,17 @@ export function incomeFromRow(row: JobRow): ExtraLine[] {
     const label = noCar ? SERVICE_BRIDGE_INSPECTOR_LABEL : (isRoro(row.containerNo) ? SERVICE_RORO_INSPECTOR_LABEL : INCOME_INSPECTOR_LABEL);
     out.push({ bl: row.bl, date: row.transportDate, source: row.sourceFile, label, amount: round2(fee), segment: 'ค่านายตรวจ' });
   }
-  return out.concat(noteExtras(row).filter((x) => !EXCLUDED.test(x.label)));
+  // แถวจากตารางระบบมีรายการแยกมาแล้ว (row.extras) — ตัดค่านายตรวจ RORO ออกเพราะนับไปข้างบนแล้ว
+  const extras = row.extras ? row.extras.filter((x) => x.label !== SERVICE_RORO_INSPECTOR_LABEL) : noteExtras(row);
+  return out.concat(extras.filter((x) => !EXCLUDED.test(x.label)));
+}
+
+/**
+ * BL ของตารางขนส่งระบบ (ตั้งแต่ ธ.ค. 69) → แถวเดียวต่อ BL เพราะค่านายตรวจ/ค่าพิเศษเป็นยอดรวมทั้ง BL
+ * (recordRows แยกตู้ปกติกับ RORO เป็น 2 แถว ยอดค่านายตรวจติดทั้งคู่ — ใช้แถวแรกแถวเดียว ไม่งั้นนับซ้ำ)
+ */
+export function incomeRowOfRecord(rec: ServiceRecord & { username: string }): IncomeRow {
+  return { ...recordRows(rec)[0], shipping: rec.username };
 }
 
 /** จัดกลุ่มตามชื่อชิปปิ้ง (ช่อง "ชิปปิ้ง" ในชีต) — แยกออกมาให้ทดสอบได้โดยไม่ต้องต่อฐานข้อมูล */
@@ -63,18 +75,24 @@ export function buildShippingIncome(rows: IncomeRow[], names: Map<string, string
   return { groups: out, labels: used, total: round2(out.reduce((s, g) => s + g.total, 0)) };
 }
 
-/** รายงานรายได้ชิปปิ้งตามช่วงวันที่ตรวจปล่อย (ชีต MAESOT FREEZONE + TRANSIT) อ่านอย่างเดียว */
+/**
+ * รายงานรายได้ชิปปิ้งตามช่วงวันที่ตรวจปล่อย อ่านอย่างเดียว
+ * ก่อน ธ.ค. 69 = ชีตงานขนส่ง · ตั้งแต่ SYSTEM_FROM = ตารางขนส่งของระบบ (แบ่งแบบเดียวกับใบแจ้งหนี้ค่าบริการ)
+ */
 export async function shippingIncomeData(body: ApiBody): Promise<ApiResult> {
   const from = String(body.from || ''), to = String(body.to || '');
   if (!validYmd(from) || !validYmd(to) || from > to) return { ok: false, error: 'bad_date' };
-  const rows = await db.select({
+  const rows: IncomeRow[] = from < SYSTEM_FROM ? await db.select({
     id: transportJobs.id, transportDate: transportJobs.transportDate, bl: transportJobs.bl,
     containerNo: transportJobs.containerNo, inspectorFee: transportJobs.inspectorFee,
     otherFee: transportJobs.otherFee, note: transportJobs.note, sourceFile: transportJobs.sourceFile,
     shipping: transportJobs.shipping
   }).from(transportJobs)
-    .where(and(gte(transportJobs.transportDate, from), lte(transportJobs.transportDate, to)))
-    .orderBy(asc(transportJobs.transportDate), asc(transportJobs.id));
+    .where(and(gte(transportJobs.transportDate, from), lte(transportJobs.transportDate, to), lt(transportJobs.transportDate, SYSTEM_FROM)))
+    .orderBy(asc(transportJobs.transportDate), asc(transportJobs.id)) : [];
+  if (to >= SYSTEM_FROM) {
+    rows.push(...(await serviceRecords(from > SYSTEM_FROM ? from : SYSTEM_FROM, to)).map(incomeRowOfRecord));
+  }
   // ชื่อเต็มของพนักงาน — ชื่อในชีต (AUN) ตรงกับชื่อผู้ใช้ หรือรหัสชิปปิ้งที่ตั้งไว้ในหน้าพนักงาน
   const staff = await db.select({ username: users.username, name: users.name, code: users.shippingCode })
     .from(users).where(eq(users.role, 'employee-shipping'));

@@ -50,7 +50,7 @@ function initShippingIncome(){
 function incLoad(){
   var from = $('inc-from').value, to = $('inc-to').value;
   if(!from || !to){ $('inc-msg').textContent = 'เลือกช่วงวันที่ตรวจปล่อยก่อน'; return; }
-  $('inc-msg').textContent = 'กำลังดึงข้อมูลจากชีตงานขนส่ง…';
+  $('inc-msg').textContent = 'กำลังดึงข้อมูล…';
   $('inc-load').disabled = true;
   api({ action:'shippingIncomeData', token:state.token, from:from, to:to }).then(function(res){
     $('inc-load').disabled = false;
