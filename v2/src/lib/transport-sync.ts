@@ -158,6 +158,22 @@ function normalizeRows(input: unknown): IncomingJob[] {
   return rows;
 }
 
+/** ช่องที่สคริปต์ในชีตเติมต่อจากแถวบนให้เอง — มีค่าไม่ได้แปลว่าแถวนั้นมีข้อมูล */
+const CARRIED: (keyof IncomingJob)[] = ['transportDate', 'bl', 'shipping', 'port', 'customer'];
+
+/**
+ * ข้ามแถวว่างท้ายงาน: แถวที่ไม่มีเลขตู้และไม่มีข้อมูลของตัวเองเลย ทั้งที่ BL + วันเดียวกันมีแถวที่มีเลขตู้อยู่แล้ว
+ * สคริปต์ในชีตถือว่าแถวแบบนี้เป็นตู้ใบถัดไปของ BL บน (เติม BL ให้) → ใบแจ้งหนี้ค่าบริการนับเป็นตู้ (1 แถว = 1 ตู้)
+ * เจอจริง: TRANSIT ก.ค. 69 BL 272206078 = 83 แถว ตู้จริง 1 · มิ.ย. 69 AMP0550608 = 36 แถว ตู้จริง 4 (ผู้ใช้ให้ข้าม 24 ธ.ค. 69)
+ * BL ที่ยังไม่มีเลขตู้สักแถว = งานที่รอเลขตู้ เก็บไว้ทุกแถว
+ */
+export function dropBlankRows(rows: IncomingJob[]): IncomingJob[] {
+  const keyOf = (row: IncomingJob) => `${row.transportDate}|${row.bl.toUpperCase().replace(/\s+/g, '')}`;
+  const withContainer = new Set(rows.filter((row) => row.bl && row.containerNo).map(keyOf));
+  return rows.filter((row) => !withContainer.has(keyOf(row))
+    || Object.entries(row).some(([key, value]) => value && !CARRIED.includes(key as keyof IncomingJob)));
+}
+
 /**
  * แทนที่ข้อมูลของ "ไฟล์ + แท็บ" นั้นทั้งชุดในทรานแซกชันเดียว
  * ระหว่างลบกับใส่ใหม่ห้ามมีจังหวะที่ตารางว่าง ไม่งั้นคนที่เปิดหน้าปิดบัญชีพอดีจะไม่เห็นงานของตัวเอง
@@ -172,7 +188,7 @@ export async function syncTransportSheet(body: ApiBody): Promise<ApiResult> {
   if (!rawFile || !sourceSheet) return { ok: false, error: 'bad_request', detail: 'ต้องส่ง sourceFile และ sourceSheet' };
   const sourceFile = canonicalSourceFile(rawFile, sourceSheet);
 
-  const rows = normalizeRows(body.rows);
+  const rows = dropBlankRows(normalizeRows(body.rows));
   const importedAt = nowIso();
   // ชื่อที่มา (MAESOT FREEZONE / TRANSIT) ฝั่งชีตคิดมาแล้วด้วยตรรกะเดียวกับ Code.gs
   const sourceName = text(body.sourceName, 100);
