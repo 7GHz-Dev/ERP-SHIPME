@@ -36,7 +36,8 @@ test('incentiveData: plan rows per day and shipper, transit apart, nobody droppe
     assert.deepEqual(r.auto, { 'free|5|folk': 2, 'transit|5|best': 1, 'free|29|aun': 1 });
     assert.deepEqual(r.skipped, [{ name: '', count: 1 }]);
     assert.deepEqual(r.shippers.map((s) => s.username), ['folk', 'best', 'aun', 'non']);
-    assert.deepEqual(r.manual, { cells: { 'should|8|best': 1 }, heads: {}, days: {} });
+    assert.deepEqual(r.manual, { cells: { 'should|8|best': 1 }, heads: {}, days: {}, ot: {} });
+    assert.equal(r.otRate, 500);
   } finally { await clean(); }
 });
 
@@ -65,7 +66,7 @@ test('incentiveData: months before Dec 2026 count the transport sheet', async ()
 });
 
 test('applyIncentivePatch: set, override with 0, clear, reject bad input', () => {
-  const m: IncentiveManual = { cells: {}, heads: {}, days: {} }, M = '2026-12';
+  const m: IncentiveManual = { cells: {}, heads: {}, days: {}, ot: {} }, M = '2026-12';
   const cell = (o: object) => applyIncentivePatch(m, M, { kind: 'cell', table: 'should', day: 8, username: 'best', value: 1, ...o });
   assert.equal(cell({}), true);
   assert.equal(cell({ table: 'free', value: 0 }), true);
@@ -81,6 +82,14 @@ test('applyIncentivePatch: set, override with 0, clear, reject bad input', () =>
   assert.equal(applyIncentivePatch(m, M, { kind: 'day', day: 26, color: 'url(x)' }), false);
   assert.equal(applyIncentivePatch(m, M, { kind: 'day', day: 26 }), true);
   assert.deepEqual(m.days, {});
+  const ot = (o: object) => applyIncentivePatch(m, M, { kind: 'ot', day: 5, username: 'FOLK', on: true, ...o });
+  assert.equal(ot({}), true);
+  assert.equal(ot({}), true, 'pressing the same day twice keeps one day');
+  assert.equal(ot({ day: 12 }), true);
+  assert.deepEqual(m.ot, { '5|folk': 1, '12|folk': 1 });
+  for (const bad of [{ day: 32 }, { day: 1.5 }, { username: '' }, { username: 'a|b' }, { on: 'yes' }, { on: undefined }]) assert.equal(ot(bad), false, JSON.stringify(bad));
+  assert.equal(ot({ on: false }), true);
+  assert.deepEqual(m.ot, { '12|folk': 1 });
   assert.equal(applyIncentivePatch(m, M, { kind: 'other' }), false);
 });
 

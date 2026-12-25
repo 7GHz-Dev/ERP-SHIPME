@@ -14,11 +14,14 @@ import { nowIso } from './utils';
  *   agri    ผ่านเกษตร, ป่าไม้       200/ชุด  ┐ ระบบไม่มีข้อมูล — กรอกเอง
  *   should  Should be & ยกเลิกใบขน  300/ชุด  ┘
  * ช่องที่กรอกเองทับค่าที่ระบบนับเสมอ (ล้างช่อง = กลับไปใช้ค่าของระบบ)
+ * OT 500/วัน — เลือกวันรายคนในหน้าต่างรายงานรายคน (ผู้ใช้กำหนด 25 ธ.ค. 69) ไม่รวมใน 4 ตาราง
  * เก็บเฉพาะค่าที่กรอกเองใน app_options 'incentive:<yyyy-MM>' — ค่าที่นับได้อ่านสดทุกครั้ง แพลนเปลี่ยนยอดเปลี่ยนตาม
  */
 export const INCENTIVE_TABLES = [
   { key: 'free', rate: 50 }, { key: 'transit', rate: 100 }, { key: 'agri', rate: 200 }, { key: 'should', rate: 300 }
 ] as const;
+/** OT ชิปปิ้ง บาท/วัน */
+export const OT_RATE = 500;
 export type IncentiveTable = (typeof INCENTIVE_TABLES)[number]['key'];
 const TABLE_KEYS = INCENTIVE_TABLES.map((t) => t.key) as string[];
 /** แพลนงานมีครบทุกงานตั้งแต่เดือนนี้ (ก่อนหน้านั้นลงแพลนบางวัน) */
@@ -36,6 +39,8 @@ export type IncentiveManual = {
   /** 'free|kola' / 'free|other' → ช่อง KOLA / อื่นๆ หัวตาราง */
   heads: Record<string, number>;
   days: Record<string, DayMark>;
+  /** '5|folk' → 1 = วันที่ 5 มี OT */
+  ot: Record<string, number>;
 };
 type Counts = Record<string, number>;   // 'free|5|folk' → จำนวนที่ระบบนับ
 
@@ -46,7 +51,7 @@ export const daysInMonth = (month: string) => new Date(Date.UTC(Number(month.sli
 function parseManual(json: string | undefined): IncentiveManual {
   let v: Partial<IncentiveManual> = {};
   try { v = JSON.parse(json || '{}') || {}; } catch { v = {}; }
-  return { cells: v.cells || {}, heads: v.heads || {}, days: v.days || {} };
+  return { cells: v.cells || {}, heads: v.heads || {}, days: v.days || {}, ot: v.ot || {} };
 }
 
 /**
@@ -89,7 +94,7 @@ export async function incentiveData(month: string) {
     db.select({ username: users.username, name: users.name }).from(users).where(eq(users.role, 'employee-shipping')).orderBy(asc(users.username))
   ]);
   const manual = parseManual(saved[0]?.v);
-  const used = new Set([...Object.keys(auto), ...Object.keys(manual.cells)].map((k) => k.split('|')[2]));
+  const used = new Set([...[...Object.keys(auto), ...Object.keys(manual.cells)].map((k) => k.split('|')[2]), ...Object.keys(manual.ot).map((k) => k.split('|')[1])]);
   const base = new Set(BASE_SHIPPERS.map((s) => s.username));
   const shippers = [...BASE_SHIPPERS, ...staff.map((u) => ({ username: String(u.username).toLowerCase(), name: u.name || String(u.username) }))
     .filter((u) => !base.has(u.username) && used.has(u.username))];
@@ -102,7 +107,7 @@ export async function incentiveData(month: string) {
   }
   return {
     ok: true, month, days: daysInMonth(month), source: month >= PLAN_FROM ? 'plan' : 'sheet',
-    tables: INCENTIVE_TABLES, shippers, auto, manual, skipped: Object.entries(skipped).map(([name, count]) => ({ name, count }))
+    tables: INCENTIVE_TABLES, otRate: OT_RATE, shippers, auto, manual, skipped: Object.entries(skipped).map(([name, count]) => ({ name, count }))
   };
 }
 
@@ -128,9 +133,14 @@ export function applyIncentivePatch(m: IncentiveManual, month: string, p: ApiBod
     return true;
   };
   const day = Number(p.day), dayOk = Number.isInteger(day) && day >= 1 && day <= daysInMonth(month);
+  const who = String(p.username ?? '').trim().toLowerCase(), whoOk = /^[a-z0-9._-]{1,60}$/.test(who);
+  if (p.kind === 'ot') {
+    if (!dayOk || !whoOk || typeof p.on !== 'boolean') return false;
+    if (p.on) m.ot[`${day}|${who}`] = 1; else delete m.ot[`${day}|${who}`];
+    return true;
+  }
   if (p.kind === 'cell') {
-    const who = String(p.username ?? '').trim().toLowerCase();
-    if (!TABLE_KEYS.includes(String(p.table)) || !dayOk || !/^[a-z0-9._-]{1,60}$/.test(who)) return false;
+    if (!TABLE_KEYS.includes(String(p.table)) || !dayOk || !whoOk) return false;
     return put(m.cells, `${p.table}|${day}|${who}`, p.value);
   }
   if (p.kind === 'head') {
@@ -150,7 +160,7 @@ export function applyIncentivePatch(m: IncentiveManual, month: string, p: ApiBod
   return false;
 }
 
-/** บันทึกหนึ่งช่อง: { month, kind:'cell'|'head'|'day', … } — ล็อกต่อเดือน กรอกรัว ๆ หรือสองเครื่องพร้อมกันไม่ทับกัน */
+/** บันทึกหนึ่งช่อง: { month, kind:'cell'|'head'|'day'|'ot', … } — ล็อกต่อเดือน กรอกรัว ๆ หรือสองเครื่องพร้อมกันไม่ทับกัน */
 export async function incentiveSave(body: ApiBody): Promise<ApiResult> {
   const s = await guard(body, ['admin']);
   if (s.error) return s.error;

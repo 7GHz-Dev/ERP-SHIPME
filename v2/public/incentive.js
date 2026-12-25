@@ -2,6 +2,7 @@
  * เมนู "เบี้ยขยันชิปปิ้ง" (admin เท่านั้น) — สรุปยอดรายเดือนแทนชีตที่กรอกมือ (ผู้ใช้กำหนด 21 ธ.ค. 69)
  * 4 ตาราง วันที่ × ชิปปิ้ง + รวมเบี้ยขยัน หน้าตาตามชีตเดิม · ฟรีโซน / ผ่านแดน ระบบนับให้ · เกษตร-ป่าไม้ / Should be กรอกเอง
  * ช่องที่กรอกเองทับค่าระบบ (ตัวสีน้ำเงิน) ล้างช่อง = กลับไปใช้ค่าระบบ · คลิกเลขวันที่ = ทาสีวันหยุด / หมายเหตุ
+ * 📝 รายงานรายคน: เลือกวัน OT (500/วัน) แล้วคัดลอกข้อความไปส่งชิปปิ้ง (ผู้ใช้กำหนด 25 ธ.ค. 69)
  * เซิร์ฟเวอร์: src/lib/incentive.ts • ใช้ $, api, state, esc, toast, guard จาก admin.html และ TableImage.show (table-image.js)
  */
 var incv = { mounted:false, month:'', data:null, seq:0 };
@@ -23,6 +24,7 @@ function incvSum(t, u){ var n=0; for(var d=1; d<=incv.data.days; d++) n+=incvVal
 function incvTableSum(t){ return incv.data.shippers.reduce(function(a, s){ return a+incvSum(t, s.username); }, 0); }
 function incvPay(u){ return incv.data.tables.reduce(function(a, t){ return a+incvSum(t.key, u)*t.rate; }, 0); }
 function incvMoney(n){ return n ? n.toLocaleString('en-US', { minimumFractionDigits:2, maximumFractionDigits:2 }) : '-'; }
+function incvBaht(n){ return n.toLocaleString('en-US'); }
 function incvHead(t, f){ return incv.data.manual.heads[t+'|'+f]; }
 /** สีของเลขวันที่: ที่ตั้งเองมาก่อน ไม่ตั้ง = วันอาทิตย์แดง · สีส้มและปิดงานแสดงเฉพาะตารางฟรีโซน (ตามชีตเดิม) */
 function incvDay(t, d){
@@ -59,7 +61,16 @@ function incvCss(){
     '.incv-tot{margin:12px auto 0;width:max-content;background:'+INCV_C.head+';color:#111;font-weight:700;padding:3px 22px;border-bottom:3px double #111}',
     '.incv-pay{margin-top:26px}',
     '.incv-pay td,.incv-pay th{background:'+INCV_C.blue+';font-weight:700;padding:0 14px}',
-    '.incv-pay th{color:#dc2626}.incv-pay td:last-child{text-align:right;min-width:90px}',
+    '.incv-pay th{color:#dc2626}.incv-pay td.r{text-align:right;min-width:90px}',
+    '.incv-pay td.a{background:transparent;border:0;padding:3px 0 3px 10px}',
+    '.incv-dlg.incv-rep{width:min(480px,94vw);box-sizing:border-box;max-height:92vh;overflow:auto}',
+    '.incv-cal{display:grid;grid-template-columns:repeat(7,1fr);gap:4px;text-align:center}',
+    '.incv-cal span{font-size:12px;color:#64748b}.incv-cal .su{color:#dc2626}',
+    '.incv-cal button{height:36px;border:1px solid #cbd5e1;border-radius:8px;background:#fff;color:#0f172a;font:inherit;cursor:pointer;padding:0}',
+    '.incv-cal button.su{color:#dc2626}',
+    '.incv-cal button[aria-pressed=true]{background:#1d4ed8;border-color:#1d4ed8;color:#fff;font-weight:700}',
+    '.incv-cal button:focus-visible{outline:2px solid #1d4ed8;outline-offset:2px}',
+    '.incv-rep textarea{box-sizing:border-box;width:100%;min-height:290px;font:inherit;line-height:1.55;resize:vertical}',
     '.incv-dlg{border:0;border-radius:14px;padding:20px;width:min(380px,92vw);color:#0f172a;background:#fff}',
     '.incv-dlg::backdrop{background:rgba(15,23,42,.45)}',
     '.incv-dlg label{display:block;margin:12px 0 4px;font-weight:600}',
@@ -79,27 +90,30 @@ function initIncentive(){
       '<label class="muted" style="display:flex;align-items:center;gap:8px;font-weight:600">เดือน <input type="month" id="incv-month" value="'+incv.month+'"></label>'+
       '<button id="incv-reload" class="btn btn-ghost btn-sm">🔄 โหลดใหม่</button>'+
       '<button id="incv-img" class="btn btn-primary btn-sm">🖼️ สร้างรูปสรุป</button>'+
+      '<button id="incv-repbtn" class="btn btn-primary btn-sm">📝 รายงานรายคน / OT</button>'+
       '<span id="incv-msg" class="muted" role="status"></span></div>'+
     '<div id="incv-warn"></div><div id="incv-body"></div>'+
-    '<dialog id="incv-dlg" class="incv-dlg"></dialog>';
+    '<dialog id="incv-dlg" class="incv-dlg"></dialog><dialog id="incv-rep" class="incv-dlg incv-rep" aria-labelledby="incv-rep-h"></dialog>';
   $('incv-month').addEventListener('change', function(){ if(this.value){ incv.month=this.value; incvLoad(); } });
   $('incv-reload').addEventListener('click', incvLoad);
   $('incv-img').addEventListener('click', incvImage);
+  $('incv-repbtn').addEventListener('click', function(){ if(incv.data) incvReport(incv.data.shippers[0].username); });
   $('incv-body').addEventListener('change', incvChange);
   $('incv-body').addEventListener('keydown', incvKey);
   $('incv-body').addEventListener('focusin', function(e){ if(e.target.tagName==='INPUT') e.target.select(); });
-  $('incv-body').addEventListener('click', function(e){ var b=e.target.closest('button[data-day]'); if(b) incvDayDialog(Number(b.getAttribute('data-day'))); });
+  $('incv-body').addEventListener('click', function(e){ var b=e.target.closest('button[data-day]'); if(b) return incvDayDialog(Number(b.getAttribute('data-day')));
+    b=e.target.closest('button[data-rep]'); if(b) incvReport(b.getAttribute('data-rep')); });
   incvLoad();
 }
 
 function incvLoad(){
   var seq=++incv.seq;
-  incv.data=null; $('incv-warn').innerHTML=''; $('incv-msg').textContent=''; $('incv-img').disabled=true;
+  incv.data=null; $('incv-warn').innerHTML=''; $('incv-msg').textContent=''; $('incv-img').disabled=$('incv-repbtn').disabled=true;
   $('incv-body').innerHTML='<span class="spinner"></span> กำลังนับจากระบบ…';
   api({ action:'incentiveLoad', token:state.token, month:incv.month }).then(function(r){
     if(seq!==incv.seq || !guard(r)) return;
     if(!r.ok){ $('incv-body').innerHTML='<div class="err">โหลดไม่สำเร็จ ('+esc(r.error)+')</div>'; return; }
-    incv.data=r; $('incv-img').disabled=false; incvRender();
+    incv.data=r; $('incv-img').disabled=$('incv-repbtn').disabled=false; incvRender();
   }).catch(function(e){ console.error(e); if(seq===incv.seq) $('incv-body').innerHTML='<div class="err">เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — กดโหลดใหม่</div>'; });
 }
 
@@ -110,9 +124,10 @@ function incvRender(){
   $('incv-warn').innerHTML=D.skipped.length ? '<div class="err" style="margin-bottom:12px">ยังไม่ได้นับ: '+D.skipped.map(function(x){
     return esc(x.name||'ยังไม่กำหนดชิปปิ้ง')+' '+x.count+' ตู้'; }).join(' · ')+'</div>' : '';
   $('incv-body').innerHTML='<div class="incv-grid">'+D.tables.map(incvTableHtml).join('')+'</div>'+
-    '<table class="incv-t incv-pay"><thead><tr><th colspan="2">รวมเบี้ยขยัน</th></tr></thead><tbody>'+
-    D.shippers.map(function(s){ return '<tr><td>'+esc(s.name)+'</td><td data-pay="'+esc(s.username)+'"></td></tr>'; }).join('')+
-    '<tr><td>รวมทั้งหมด</td><td id="incv-payall"></td></tr></tbody></table>';
+    '<table class="incv-t incv-pay"><thead><tr><th>ชิปปิ้ง</th><th>รวมเบี้ยขยัน</th><th>OT</th><th>รวมทั้งหมด</th></tr></thead><tbody>'+
+    D.shippers.map(function(s){ return '<tr><td>'+esc(s.name)+'</td><td class="r" data-pay="'+esc(s.username)+'"></td><td class="r" data-ot="'+esc(s.username)+'"></td><td class="r" data-net="'+esc(s.username)+'"></td>'+
+      '<td class="a"><button type="button" class="btn btn-primary btn-sm" data-rep="'+esc(s.username)+'" aria-label="รายงาน '+esc(s.name)+'">📝 รายงาน / ใส่ OT</button></td></tr>'; }).join('')+
+    '<tr><td>รวมทั้งหมด</td><td class="r" id="incv-payall"></td><td class="r" id="incv-otall"></td><td class="r" id="incv-netall"></td></tr></tbody></table>';
   incvPaint();
 }
 
@@ -149,7 +164,11 @@ function incvPaint(){
   each('[data-total]', function(x){ x.textContent=incvTableSum(x.getAttribute('data-total')); });
   each('[data-headsum]', function(x){ var t=x.getAttribute('data-headsum'); x.textContent=(incvHead(t,'kola')||0)+(incvHead(t,'other')||0); });
   each('[data-pay]', function(x){ x.textContent=incvMoney(incvPay(x.getAttribute('data-pay'))); });
-  $('incv-payall').textContent=incvMoney(incv.data.shippers.reduce(function(a, s){ return a+incvPay(s.username); }, 0));
+  each('[data-ot]', function(x){ x.textContent=incvMoney(incvOtPay(x.getAttribute('data-ot'))); });
+  each('[data-net]', function(x){ var u=x.getAttribute('data-net'); x.textContent=incvMoney(incvPay(u)+incvOtPay(u)); });
+  var pay=0, otp=0;
+  incv.data.shippers.forEach(function(s){ pay+=incvPay(s.username); otp+=incvOtPay(s.username); });
+  $('incv-payall').textContent=incvMoney(pay); $('incv-otall').textContent=incvMoney(otp); $('incv-netall').textContent=incvMoney(pay+otp);
 }
 
 /** บันทึก 1 ช่อง — ไม่สำเร็จคืนค่าเดิมให้เห็น ไม่ปล่อยให้เข้าใจว่าบันทึกแล้ว */
@@ -158,7 +177,10 @@ function incvSave(patch, undo){
   patch.action='incentiveSave'; patch.token=state.token; patch.month=incv.month;
   $('incv-msg').textContent='กำลังบันทึก…';
   function fail(msg){ undo(); if(incv.data===data) incvRender(); $('incv-msg').textContent=''; toast(msg, 5000); }
-  api(patch).then(function(r){
+  // ส่งทีละคำสั่งตามลำดับที่กด — กดเปิด/ปิดช่องเดิมเร็ว ๆ ค่าสุดท้ายต้องเป็นค่าที่เห็นบนจอ
+  var send=function(){ return api(patch); };
+  incv.q=(incv.q||Promise.resolve()).then(send, send);
+  incv.q.then(function(r){
     if(!r.ok){ fail('บันทึกไม่สำเร็จ — คืนค่าเดิมแล้ว ('+r.error+')'); guard(r); return; }
     if(incv.data===data) $('incv-msg').textContent='บันทึกแล้ว ✓';
   }).catch(function(){ fail('เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ — ยังไม่ได้บันทึก คืนค่าเดิมแล้ว'); });
@@ -209,6 +231,72 @@ function incvDayDialog(day){
     incvSave({ kind:'day', day:day, color:v.color||'', closed:!!v.closed, note:v.note||'' }, function(){ if(old) days[day]=old; else delete days[day]; });
   };
   dlg.showModal();
+}
+
+// ---------------- รายงานรายคน (ข้อความ) + OT ----------------
+/** วันที่มี OT ของคนนี้ เรียงน้อยไปมาก */
+function incvOtDays(u){
+  var out=[], ot=incv.data.manual.ot||{};
+  for(var d=1; d<=incv.data.days; d++) if(ot[d+'|'+u]) out.push(d);
+  return out;
+}
+function incvOtPay(u){ return incvOtDays(u).length*incv.data.otRate; }
+
+/** ข้อความรายงาน — แสดงเฉพาะรายการที่มียอด */
+function incvReportText(u){
+  var D=incv.data, s=D.shippers.filter(function(x){ return x.username===u; })[0], days=incvOtDays(u);
+  var L=['สรุปเบี้ยขยัน '+s.name, incvMonthTitle(), ''];
+  D.tables.forEach(function(t){
+    var n=incvSum(t.key, u), T=INCV_T[t.key];
+    if(n) L.push('• '+T.title.replace(/^รายการ\s*/, '')+' '+n.toLocaleString('en-US')+' '+T.unit+' × '+t.rate+' = '+incvBaht(n*t.rate)+' บาท');
+  });
+  if(!incvPay(u)) L.push('• ไม่มียอดเบี้ยขยัน');
+  if(days.length){
+    L.push('รวมเบี้ยขยัน '+incvBaht(incvPay(u))+' บาท', '');
+    L.push('• OT '+days.length+' วัน × '+D.otRate+' = '+incvBaht(incvOtPay(u))+' บาท', '   (วันที่ '+days.join(', ')+')');
+  }
+  L.push('', 'รวมทั้งหมด '+incvBaht(incvPay(u)+incvOtPay(u))+' บาท');
+  return L.join('\n');
+}
+
+function incvReport(u){
+  var data=incv.data, dlg=$('incv-rep'), p=incv.month.split('-');
+  var first=new Date(Date.UTC(+p[0], +p[1]-1, 1)).getUTCDay();
+  var cal=['อา','จ','อ','พ','พฤ','ศ','ส'].map(function(n, i){ return '<span'+(i?'':' class="su"')+'>'+n+'</span>'; }).join('');
+  for(var d=1; d<=data.days; d++) cal+='<button type="button" data-otd="'+d+'"'+((first+d-1)%7?'':' class="su"')+(d===1?' style="grid-column:'+(first+1)+'"':'')+' aria-label="OT วันที่ '+d+'">'+d+'</button>';
+  dlg.innerHTML='<h3 id="incv-rep-h" style="margin:0">รายงานรายคน <span class="muted" style="font-weight:400;font-size:14px">'+esc(incvMonthTitle())+'</span></h3>'+
+    '<select id="incv-rep-who" aria-label="เลือกชิปปิ้ง" style="margin-top:10px;font-weight:700">'+data.shippers.map(function(x){ return '<option value="'+esc(x.username)+'"'+(x.username===u?' selected':'')+'>'+esc(x.name)+'</option>'; }).join('')+'</select>'+
+    '<div style="margin:14px 0 6px"><b>1. กดเลือกวันที่มี OT</b> <span class="muted">(วันละ '+data.otRate+' บาท · บันทึกทันที)</span></div>'+
+    '<div class="incv-cal">'+cal+'</div><div id="incv-rep-ot" role="status" style="margin-top:6px;font-weight:600"></div>'+
+    '<label for="incv-rep-t">2. ข้อความรายงาน <span class="muted" style="font-weight:400">(แก้ก่อนคัดลอกได้ · เปลี่ยนวัน OT = สร้างข้อความใหม่)</span></label><textarea id="incv-rep-t"></textarea>'+
+    '<div style="margin-top:14px;display:flex;gap:10px;justify-content:flex-end"><button type="button" class="btn btn-ghost btn-sm" data-x="close">ปิด</button>'+
+    '<button type="button" class="btn btn-primary btn-sm" data-x="copy">📋 คัดลอกข้อความ</button></div>';
+  function paint(){
+    if(incv.data!==data) return;
+    var ot=data.manual.ot, days=incvOtDays(u);
+    Array.prototype.forEach.call(dlg.querySelectorAll('[data-otd]'), function(b){ b.setAttribute('aria-pressed', ot[b.getAttribute('data-otd')+'|'+u] ? 'true' : 'false'); });
+    $('incv-rep-ot').textContent='OT '+days.length+' วัน = '+incvBaht(incvOtPay(u))+' บาท';
+    $('incv-rep-t').value=incvReportText(u);
+    incvPaint();
+  }
+  dlg.onclick=function(e){
+    var b=e.target.closest('button'); if(!b) return;
+    if(b.getAttribute('data-x')==='close') return dlg.close();
+    if(b.getAttribute('data-x')==='copy'){
+      var ta=$('incv-rep-t');
+      return (navigator.clipboard ? navigator.clipboard.writeText(ta.value) : Promise.reject()).then(function(){ b.textContent='✓ คัดลอกแล้ว'; setTimeout(function(){ b.textContent='📋 คัดลอกข้อความ'; }, 1800); },
+        function(){ ta.focus(); ta.select(); b.textContent='กด Ctrl/⌘+C เพื่อคัดลอก'; });
+    }
+    var day=Number(b.getAttribute('data-otd')), key=day+'|'+u, ot=data.manual.ot, on=!ot[key];
+    function set(v){ if(v) ot[key]=1; else delete ot[key]; }
+    set(on); paint();
+    incvSave({ kind:'ot', day:day, username:u, on:on }, function(){
+      set(!on);
+      if(dlg.open && incv.data===data && $('incv-rep-who').value===u){ paint(); $('incv-rep-ot').textContent='⚠️ บันทึก OT วันที่ '+day+' ไม่สำเร็จ — คืนค่าเดิมแล้ว ลองกดใหม่'; }
+    });
+  };
+  $('incv-rep-who').onchange=function(){ incvReport(this.value); };
+  paint(); if(!dlg.open) dlg.showModal();
 }
 
 // ---------------- รูปสรุป (หน้าตาตามชีต) ----------------
