@@ -811,7 +811,7 @@ function plMappingHelp(){
     rows.map(function(r){ return '<tr><td><b>'+r[0]+'</b></td><td>'+esc(r[1])+'</td><td>'+r[2]+'</td><td class="mono">'+esc(r[3])+'</td></tr>'; }).join('')+
     '</tbody></table>'+
     '<div class="muted" style="margin-top:8px;line-height:1.6">รับได้ 2 แบบ: <b>(1) ตาราง</b> 1 แถว = 1 ตู้ หัวคอลัมน์ตามด้านบน (ลำดับคอลัมน์สลับได้) • '+
-    '<b>(2) ข้อความแบบ “หัวข้อ : ค่า”</b> เรียงลงมาทีละตู้ (เช่นข้อความที่ส่งต่อมาจาก LINE) — แต่ละตู้เริ่มที่บรรทัด BL หรือเลขตู้<br>'+
+    '<b>(2) ข้อความแบบ “หัวข้อ : ค่า”</b> เรียงลงมาทีละตู้ (เช่นข้อความที่ส่งต่อมาจาก LINE) — แต่ละตู้เริ่มที่บรรทัด BL หรือเลขตู้ • ชุดหลายตู้เขียน BL / PORT / ปลายทาง ครั้งเดียวที่หัวชุดได้ ระบบใส่ให้ทุกตู้ในชุด<br>'+
     'ตู้ที่ไม่มีในตารางงานวันนั้นจะถูกเพิ่มเป็นแถว “ไฟล์คนขับ” (สีส้ม) ให้ตรวจก่อน Confirm</div>';
 }
 
@@ -1011,6 +1011,7 @@ function plNormHead(v){ return String(v==null?'':v).toLowerCase().replace(/[\s.:
 function plFieldOf(head){
   var h=plNormHead(head); if(!h) return '';
   for(var f in PL_FIELDS){ if(PL_FIELDS[f].indexOf(h)>=0) return f; }
+  if(/^(ชุด|จำนวน|รวม)/.test(h)) return '';   // "ชุด 4 ตู้" / "จำนวนตู้ : 4" ไม่ใช่เลขตู้
   // หัวคอลัมน์ที่เขียนต่างไปเล็กน้อย — เช็คเลขตู้ก่อนเบอร์โทร ("เบอร์ตู้" ต้องไม่กลายเป็นเบอร์โทร)
   if(/ตู้|container|cntr/.test(h)) return 'container';
   if(/พขร|คนขับ|driver/.test(h)) return 'driver';
@@ -1051,17 +1052,28 @@ function plParseRows(aoa){
   return plParseLines(lines);
 }
 
+/**
+ * ข้อความ "หัวข้อ : ค่า" → รายการตู้ · ชุดหลายตู้เขียน BL / PORT / ปลายทาง ครั้งเดียวที่หัวชุด แล้วไล่ 1. 2. 3. ทีละตู้
+ * (รูปแบบที่ผู้ใช้ส่งมา 25 ธ.ค. 69) — หัวชุดใช้กับทุกตู้จนกว่าจะเจอ BL ใหม่ · ตู้ที่เขียนค่าของตัวเองใช้ค่านั้น
+ */
 function plParseLines(lines){
-  var out=[], cur={};
-  function flush(){ if(cur.container || cur.bl) out.push(cur); cur={}; }
+  var out=[], cur={}, head={};
+  function inHead(){ return cur.container==null && !cur.driver && !cur.plate && !cur.phone; }   // ยังไม่ถึงตู้แรกของชุด
+  function flush(){ if(cur.container || cur.bl) out.push(Object.assign({}, head, cur)); cur={}; }
   lines.forEach(function(line){
-    var m=/^\s*([^:：=]{1,40}?)\s*[:：=]+\s*(.*)$/.exec(String(line||''));
+    line=String(line||'');
+    if(/^\s*ชุด/.test(line)){ if(!inHead()){ flush(); head={}; } return; }   // "ชุด 4 ตู้" = ขึ้นชุดใหม่
+    var m=/^\s*([^:：=]{1,40}?)\s*[:：=]+\s*(.*)$/.exec(line);
     if(!m) return;
     var f=plFieldOf(m[1]); if(!f) return;
     var val=m[2].replace(/^[\s:：=]+/,'').trim();
+    if(f==='container' && inHead()) cur={};   // จบหัวชุด (ค่าอยู่ใน head แล้ว) — ตู้แรกเขียน PORT ของตัวเองซ้ำได้
     // เริ่มตู้ใหม่เมื่อเจอหัวข้อซ้ำ หรือเจอ BL/เลขตู้หลังจากตู้ก่อนหน้ามีข้อมูลคนขับแล้ว
     if(cur[f]!=null || ((f==='bl'||f==='container') && (cur.driver||cur.phone||cur.plate))) flush();
+    if(f==='bl') head={};                     // BL ใหม่ = ไม่ใช้หัวชุดเดิม
+    if(f==='container' && head.bl) cur.bl=head.bl;
     cur[f]=val;
+    if(inHead()) ['bl','port','destination'].forEach(function(k){ if(cur[k]) head[k]=cur[k]; });
   });
   flush();
   return out;
@@ -1156,8 +1168,8 @@ function plPasteDialog(){
   var bg=document.createElement('div');
   bg.className='modal-bg';
   bg.innerHTML='<div class="modal" style="max-width:620px"><h3>วางข้อมูลคนขับรถ</h3>'+
-    '<p class="muted" style="margin:-6px 0 10px">วางข้อความแบบ “หัวข้อ : ค่า” ทีละตู้ (เช่นที่ส่งต่อมาจาก LINE) หรือก๊อปทั้งตารางจาก Excel มาวางก็ได้</p>'+
-    '<textarea id="pl-paste-text" rows="12" style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px" placeholder="BL : AMP0564621\nเลขตู้ : SELU4613043\nPORT : KERRY\nปลายทาง : MSFZ\nชื่อ พขร : บุญฤทธิ์ ศรีบุญเรือง\nทะเบียน : 71-1270 ฉะเชิงเทรา - 71-1271 ฉะเชิงเทรา\nโทรศัพท์ : 093-143-8926"></textarea>'+
+    '<p class="muted" style="margin:-6px 0 10px">วางข้อความแบบ “หัวข้อ : ค่า” (เช่นที่ส่งต่อมาจาก LINE) — ชุดหลายตู้เขียน BL / PORT / ปลายทาง ครั้งเดียวที่หัวชุด วางหลายชุดต่อกันได้ • หรือก๊อปทั้งตารางจาก Excel มาวางก็ได้</p>'+
+    '<textarea id="pl-paste-text" rows="16" style="width:100%;font-family:ui-monospace,Menlo,monospace;font-size:13px" placeholder="ชุด 2 ตู้\nBL : 123456789\nPORT : A0\nปลายทาง : แม่สอดฟรีโซน\n\n1.\nเลขตู้ : ABCU1234567\nชื่อ พขร : สมชาย ใจดี\nทะเบียน : 70-0001 ตาก - 70-0002 ตาก\nโทรศัพท์ : 081-000-0001\n\n2.\nเลขตู้ : ABCU7654321\nชื่อ พขร : สมหมาย ใจดี\nทะเบียน : 70-0003 ตาก - 70-0004 ตาก\nโทรศัพท์ : 081-000-0002"></textarea>'+
     '<div class="actions" style="margin-top:12px"><button class="btn btn-ghost btn-sm" data-x>ยกเลิก</button><button class="btn btn-primary btn-sm" data-ok>อ่านข้อมูล</button></div></div>';
   document.body.appendChild(bg);
   var close=function(){ bg.remove(); };
