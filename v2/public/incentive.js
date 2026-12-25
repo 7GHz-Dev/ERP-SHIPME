@@ -337,9 +337,11 @@ function incvDraw(){
     g.fillStyle=INCV_C.head; g.fillRect(mid-70, y, 140, RH); text('รวม', mid-32, y+RH/2+1, { b:1 }); text(incvTableSum(t.key), mid+32, y+RH/2+1, { b:1 });
     g.fillStyle='#111'; g.fillRect(mid-70, y+RH, 140, 1.5); g.fillRect(mid-70, y+RH+3, 140, 1.5);
   });
-  var px=W/2-130, y=yPay, all=0;
-  box(px, y, 260, INCV_C.blue, 'รวมเบี้ยขยัน', { b:1, c:'#ff0000' });
-  D.shippers.forEach(function(s){ var p=incvPay(s.username); all+=p; y+=RH; box(px, y, 145, INCV_C.blue, s.name, { b:1 }); box(px+145, y, 115, INCV_C.blue, incvMoney(p), { b:1, a:'right' }); });
-  y+=RH; box(px, y, 145, INCV_C.blue, 'รวมทั้งหมด', { b:1 }); box(px+145, y, 115, INCV_C.blue, incvMoney(all), { b:1, a:'right' });
+  // ชิปปิ้ง · เบี้ยขยัน · OT · รวม (เหมือนตารางรวมบนหน้าจอ)
+  var cols=[145,125,135,135], px=(W-540)/2, y=yPay, pay=0, otp=0;
+  function payRow(cells, o){ var x=px; cells.forEach(function(c, i){ box(x, y, cols[i], INCV_C.blue, c, { b:1, c:o&&o.c, a:i&&!(o&&o.c)?'right':'center' }); x+=cols[i]; }); y+=RH; }
+  payRow(['ชิปปิ้ง','รวมเบี้ยขยัน','OT ('+D.otRate+'/วัน)','รวมทั้งหมด'], { c:'#ff0000' });
+  D.shippers.forEach(function(s){ var p=incvPay(s.username), o=incvOtPay(s.username); pay+=p; otp+=o; payRow([s.name, incvMoney(p), incvMoney(o), incvMoney(p+o)]); });
+  payRow(['รวมทั้งหมด', incvMoney(pay), incvMoney(otp), incvMoney(pay+otp)]);
   return cv;
 }
